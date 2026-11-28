@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/db/settings"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -261,6 +262,8 @@ func TestGiveBackSourceBusy(t *testing.T) {
 	f := newFixture(t)
 	taken(t, f)
 	addSession(t, f.dev, "lp1", t0.Add(time.Hour), 9)
+	// evcc writes settings at the start (metrics fill version): stored before the lock, as in a running instance
+	require.NoError(t, settings.Persist())
 
 	d, err := openFile(f.devPath)
 	require.NoError(t, err)
@@ -332,4 +335,29 @@ func TestSummaryIsResult(t *testing.T) {
 	sum, err = GetSummary(ctx, DefaultItems)
 	require.NoError(t, err)
 	assert.Equal(t, Summary{Since: sum.Since, To: sum.To}, sum, "the second give back would hand over nothing")
+}
+
+// TestGiveBackDropsRollup: the days evcc rolled up from the test time on are summed
+// again with the given back slots, older days stay
+func TestGiveBackDropsRollup(t *testing.T) {
+	f := newFixture(t)
+	taken(t, f)
+
+	exec(t, f.live, "CREATE TABLE IF NOT EXISTS meters_daily (day integer, meter integer, energy real, PRIMARY KEY (day, meter))")
+	exec(t, f.live, "CREATE TABLE IF NOT EXISTS meters_flows_daily (day integer PRIMARY KEY, data text)")
+	old, day := t0.Add(-72*time.Hour).Truncate(24*time.Hour), t0.Truncate(24*time.Hour)
+	for _, d := range []time.Time{old, day} {
+		exec(t, f.live, "INSERT INTO meters_daily (day, meter, energy) VALUES (?, 1, 1)", d.Unix())
+		exec(t, f.live, "INSERT INTO meters_flows_daily (day, data) VALUES (?, '{}')", d.Unix())
+	}
+
+	addSlot(t, f.dev, "grid", "grid", t0.Add(slot), 8)
+
+	_, err := GiveBack(context.Background(), Items{Energy: true})
+	require.NoError(t, err)
+
+	for _, table := range []string{"meters_daily", "meters_flows_daily"} {
+		assert.Equal(t, 1, count(t, f.live, "SELECT COUNT(*) FROM "+table), table)
+		assert.Equal(t, 1, count(t, f.live, "SELECT COUNT(*) FROM "+table+" WHERE day = ?", old.Unix()), table)
+	}
 }

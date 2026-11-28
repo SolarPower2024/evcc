@@ -221,7 +221,7 @@ func RecalcFeedIn(from, to time.Time) (int64, error) {
 		return 0, err
 	}
 
-	err = db.Instance.Transaction(func(tx *gorm.DB) error {
+	err = writeDays(from, to, func(tx *gorm.DB) error {
 		for _, c := range changes {
 			if err := tx.Exec(`UPDATE meters SET return_energy = ? WHERE meter = ? AND ts = ?`,
 				c.Value, c.Meter, c.Ts).Error; err != nil {

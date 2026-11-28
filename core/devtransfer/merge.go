@@ -133,6 +133,9 @@ func mergeTx(ctx context.Context, dstPath, srcPath string, since time.Time, item
 		if res.Prices, err = mergePrices(ctx, conn, since); err != nil {
 			return res, fmt.Errorf("prices: %w", err)
 		}
+		if err = dropRollup(ctx, conn, since); err != nil {
+			return res, fmt.Errorf("rollup: %w", err)
+		}
 	}
 
 	if items.Peak {
@@ -256,6 +259,26 @@ func mergeSlots(ctx context.Context, conn *sql.Conn, since time.Time) (int, erro
 	}
 
 	return slots, nil
+}
+
+// dropRollup removes the days evcc rolled up (meters_daily, meters_flows_daily) from
+// the day before since on, so evcc sums them again with the added slots. A
+// database without the tables (before evcc 0.320) is left as it is.
+func dropRollup(ctx context.Context, conn *sql.Conn, since time.Time) error {
+	from := since.Add(-24 * time.Hour).Unix() // a local day starts up to a day before since in UTC
+	for _, table := range []string{"meters_daily", "meters_flows_daily"} {
+		cols, err := columns(ctx, conn, "main", table)
+		if err != nil {
+			return err
+		}
+		if len(cols) == 0 {
+			continue
+		}
+		if _, err := conn.ExecContext(ctx, "DELETE FROM main."+table+" WHERE day >= ?", from); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // mergePrices adds the prices of the slots from since on that dst does not have
