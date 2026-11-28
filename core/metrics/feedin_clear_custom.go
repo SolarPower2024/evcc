@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/evcc-io/evcc/db"
 	"gorm.io/gorm"
 )
 
@@ -69,7 +68,7 @@ func ClearFeedIn(from, to time.Time) (int64, error) {
 
 	var rows int64
 
-	err := db.Instance.Transaction(func(tx *gorm.DB) error {
+	err := writeDays(from, to, func(tx *gorm.DB) error {
 		res := tx.Exec(`UPDATE meters SET return_energy = 0
 			WHERE ts >= ? AND ts < ? AND return_energy != 0
 			AND meter IN (SELECT id FROM entities WHERE "group" = ?)`,
