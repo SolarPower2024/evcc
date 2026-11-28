@@ -108,7 +108,7 @@ var forkUiHooks = []struct {
 	{"assets/js/components/Config/PropertyField.vue", []string{"<GridFeeZonesField", "GridFeeZonesField, // custom", "<!-- custom: split grid tariff -->"}},
 	{"assets/js/views/Energy.vue", []string{"gridChartSeries", ":feed-in-eeg=\"feedInEeg\"", "loadFeedInSplit(requestKey)", "withoutFeedInEeg(", "importEegLegends("}},
 	{"assets/js/components/Energy/GroupChart.vue", []string{"this.series.some((s) => s.color)", "ownSeriesColors("}},
-	{"assets/js/components/Energy/GridStats.vue", []string{"feedInEegStats(this.feedInEeg"}},
+	{"assets/js/components/Energy/GridStats.vue", []string{"feedInEegStats(this.feedInEeg", "feedInEegExportKey(this.stats)", "isExportKey(key)"}},
 	{"assets/js/utils/version.ts", []string{"version.replace(/^v/, \"\")"}},
 	{"assets/js/components/AboutModal.vue", []string{"<!-- custom: the fork's tags carry a v", "{{ getShortVersion(installed) }}"}},
 	{"assets/js/types/evcc.ts", []string{"extends LmState", "extends LmConfigLoadpoint", `export type * from "./evcc-lm"`, "powerReason?: string; // custom"}},

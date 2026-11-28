@@ -9,7 +9,13 @@ import formatter from "@/mixins/formatter";
 import colors from "@/colors";
 import { CURRENCY } from "@/types/evcc";
 import type { FlowCost, StatItem } from "./types";
-import { feedInEegStats, type FeedInSplitTotals, type StatFormats } from "./feedInEeg"; // custom
+import {
+	feedInEegExportKey,
+	feedInEegStats,
+	isExportKey,
+	type FeedInSplitTotals,
+	type StatFormats,
+} from "./feedInEeg"; // custom
 
 // what came from and went to the grid, with cost and revenue when there is a tariff
 export default defineComponent({
@@ -37,7 +43,8 @@ export default defineComponent({
 		},
 		selected(): string | undefined {
 			if (!this.direction) return undefined;
-			return this.direction === "export" ? "gridExport" : "gridImport";
+			if (this.direction !== "export") return "gridImport";
+			return feedInEegExportKey(this.stats); // custom: see feedInEeg.ts
 		},
 		stats(): StatItem[] {
 			// custom: see feedInEeg.ts
@@ -66,7 +73,7 @@ export default defineComponent({
 	},
 	methods: {
 		select(key: string) {
-			this.$emit("update:direction", key === "gridExport" ? "export" : "import");
+			this.$emit("update:direction", isExportKey(key) ? "export" : "import"); // custom: see feedInEeg.ts
 		},
 	},
 });

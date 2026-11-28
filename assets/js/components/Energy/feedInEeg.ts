@@ -120,6 +120,17 @@ export function feedInEegStats(
   );
 }
 
+// a tile of the export side: the standard revenue or the EEG revenue
+export function isExportKey(key: string): boolean {
+  return key === "gridExport" || key === "gridExportEeg";
+}
+
+// the tile that stands for the export side: the standard one, or the EEG one when
+// the standard revenue is not shown
+export function feedInEegExportKey(stats: StatItem[]): string {
+  return stats.some((s) => s.key === "gridExport") ? "gridExport" : "gridExportEeg";
+}
+
 // the import from the energy community in the green of self-consumption
 export function importEegColor(): string {
   return colors.self || "";

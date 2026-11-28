@@ -1,7 +1,9 @@
 import { describe, expect, test, vi } from "vite-plus/test";
 import api from "@/api";
 import {
+  feedInEegExportKey,
   feedInEegStats,
+  isExportKey,
   feedInSplitTotals,
   importEegLegends,
   importEegSeries,
@@ -218,5 +220,21 @@ describe("ownSeriesColors", () => {
       "shade 0/2",
       "shade 1/2",
     ]);
+  });
+});
+
+describe("export tiles", () => {
+  test("both revenue tiles select the export side", () => {
+    expect(isExportKey("gridExport")).toBe(true);
+    expect(isExportKey("gridExportEeg")).toBe(true);
+    expect(isExportKey("gridImport")).toBe(false);
+  });
+
+  test("the EEG tile stands for export when the standard revenue is not shown", () => {
+    const tile = (key: string) => ({ key, label: key });
+    expect(
+      feedInEegExportKey([tile("gridImport"), tile("gridExport"), tile("gridExportEeg")])
+    ).toBe("gridExport");
+    expect(feedInEegExportKey([tile("gridImport"), tile("gridExportEeg")])).toBe("gridExportEeg");
   });
 });
