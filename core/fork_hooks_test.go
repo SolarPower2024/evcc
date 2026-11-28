@@ -41,7 +41,7 @@ var forkHooks = []struct {
 	{"core/loadpoint.go", "Loadpoint.pvEnablePhases", []string{"enablePhaseCurrents", "PeekCurrent"}},
 	{"core/loadpoint.go", "Loadpoint.Prepare", []string{"publishPhaseSwitch", "publishStages", "warnPollMode"}},
 	{"core/loadpoint.go", "Loadpoint.UpdateChargePowerAndCurrents", []string{"publishChargePower"}},
-	{"core/loadpoint.go", "Loadpoint.publishChargeProgress", []string{"meteredPower"}},
+	{"core/loadpoint.go", "Loadpoint.updateChargeEnergy", []string{"meteredPower"}},
 	{"core/loadpoint.go", "Loadpoint.Update", []string{"meteredPower"}},
 	{"core/loadpoint.go", "Loadpoint.setLimit", []string{"lmCircuit", "keepsMin", "done"}},
 	{"core/loadpoint.go", "Loadpoint.circuitAllowsPhases", []string{"lmm", "PeekPower"}},
