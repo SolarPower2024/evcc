@@ -119,7 +119,7 @@ func (site *Site) publishPeakTariff() {
 
 	s.mu.Lock()
 	t := s.tariff
-	months := append([]peakMonth(nil), s.months...)
+	months := effectivePeakMonths(s.months)
 	s.mu.Unlock()
 
 	site.publish(keys.PeakTariff, peakTariffState{peakTariff: t, Months: t.months(months)})
