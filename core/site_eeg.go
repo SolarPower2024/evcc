@@ -52,6 +52,7 @@ func (site *Site) restoreEegPrices() {
 func (site *Site) GetEeg() (res site.Eeg) {
 	res.ExportEntity, res.ExportPrice = eegPair(site.eeg())
 	res.ImportEntity, res.ImportPrice = eegPair(site.importEeg())
+	res.BatteryPriceEntity, res.BatteryPrice = site.batteryPriceState()
 	return res
 }
 
@@ -89,11 +90,12 @@ func checkEegPair(name, entity string, price *float64) error {
 	return nil
 }
 
-// SetEeg sets both pairs. A pair needs counter and price or none of them, the
+// SetEeg sets both pairs and the battery price entity. A pair needs counter and price or none of them, the
 // changed counters are checked against Home Assistant; nothing is applied if a check fails.
 func (site *Site) SetEeg(cfg site.Eeg) error {
 	cfg.ExportEntity = strings.TrimSpace(cfg.ExportEntity)
 	cfg.ImportEntity = strings.TrimSpace(cfg.ImportEntity)
+	cfg.BatteryPriceEntity = strings.TrimSpace(cfg.BatteryPriceEntity)
 
 	if err := checkEegPair("export", cfg.ExportEntity, cfg.ExportPrice); err != nil {
 		return err
@@ -115,6 +117,11 @@ func (site *Site) SetEeg(cfg site.Eeg) error {
 			}
 		}
 	}
+	if cfg.BatteryPriceEntity != cur.BatteryPriceEntity {
+		if err := site.checkBatteryPriceEntity(cfg.BatteryPriceEntity); err != nil {
+			return err
+		}
+	}
 
 	// the same state is published whichever way this ends
 	defer site.publishEeg()
@@ -123,6 +130,9 @@ func (site *Site) SetEeg(cfg site.Eeg) error {
 		return err
 	}
 	if err := site.SetImportEegEntity(cfg.ImportEntity); err != nil {
+		return err
+	}
+	if err := site.SetBatteryPriceEntity(cfg.BatteryPriceEntity); err != nil {
 		return err
 	}
 

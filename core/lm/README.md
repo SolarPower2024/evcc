@@ -905,6 +905,17 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   reading for 10 minutes; a counter that goes back or is replaced starts the
   window again. It is the truth over a session, only the moment lags by up to
   the window (the power of the pv system it is set up as is the available one)
+- the home battery has a price of its own, independent of the pairs: the Home
+  Assistant entity `batteryPriceEntity` (sensor or input_number, unit ct/kWh or
+  a currency per kWh such as EUR/kWh) with the mixed price of the stored energy
+  (`POST /api/eeg` takes it with the pairs, checked against Home Assistant when
+  it changes, 400 for another unit; the state `eeg` carries it and the current
+  value `batteryPrice` in the currency per kWh). It is read every cycle
+  (`core/site_battery_price.go`); with no value (unavailable, not a number,
+  negative) there is no price and evcc values the battery's energy at the
+  feed-in tariff as before. The first value of each slot is stored once in
+  `tariffs_eeg.battery`, so a price entered or changed later does not change
+  past slots (`kind=battery` for the fix routes below)
 - the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
   export, `import` the import), once per slot: a price entered later does not
   change past slots, one that is missing in the row of the running slot is added

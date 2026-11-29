@@ -94,6 +94,9 @@ type lmState struct {
 	identUse bool
 	ident    []batteryIdentResult
 	identAt  time.Time
+
+	// price of the home battery's energy, see site_battery_price.go
+	batteryPrice batteryPriceState
 }
 
 // siteCustom is the state of this fork's features, one field in upstream's Site
@@ -122,6 +125,7 @@ func (site *Site) restoreCustom() {
 	site.restoreFeedInEeg()
 	site.restoreImportEeg()
 	site.restoreEegPrices()
+	site.restoreBatteryPrice()
 	site.restoreLogFile()
 	site.restoreSnowCover()
 }
@@ -137,6 +141,7 @@ func (site *Site) updateCustom(state siteState) {
 	site.updateFeedInEeg()
 	site.updateImportEeg()
 	site.persistEegPrices(time.Now())
+	site.updateBatteryPrice()
 	site.updateBatteryIdent()
 	site.updateSnowCover(time.Now())
 	site.saveLmEvents(false)

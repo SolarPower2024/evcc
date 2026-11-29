@@ -76,6 +76,7 @@ var settingKeys = []string{
 	keys.ImportEegEntity,
 	keys.EegExportPrice,
 	keys.EegImportPrice,
+	keys.BatteryPriceEntity,
 	keys.LogFile,
 	keys.SnowCover,
 	keys.SnowAuto,

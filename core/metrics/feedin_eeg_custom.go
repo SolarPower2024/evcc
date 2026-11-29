@@ -29,6 +29,7 @@ type eegPrice struct {
 	Timestamp int64    `gorm:"column:ts;uniqueIndex"` // 15min boundary
 	Price     *float64 `gorm:"column:price"`          // EEG feed-in price, nil = none
 	Import    *float64 `gorm:"column:import"`         // EEG import price, nil = none
+	Battery   *float64 `gorm:"column:battery"`        // price of the home battery's energy, nil = none
 }
 
 func (eegPrice) TableName() string {
@@ -52,6 +53,17 @@ func PersistEegPrices(ts time.Time, export, imp *float64) error {
 			"import": gorm.Expr("COALESCE(tariffs_eeg.import, excluded.import)"),
 		}),
 	}).Create(&eegPrice{Timestamp: ts.Unix(), Price: export, Import: imp}).Error
+}
+
+// PersistBatteryPrice stores the price of the home battery's energy for the slot
+// starting at ts, see core/site_battery_price.go. A price stored before is kept.
+func PersistBatteryPrice(ts time.Time, price float64) error {
+	return db.Instance.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "ts"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"battery": gorm.Expr("COALESCE(tariffs_eeg.battery, excluded.battery)"),
+		}),
+	}).Create(&eegPrice{Timestamp: ts.Unix(), Battery: &price}).Error
 }
 
 // FeedInSplit is the export of one bucket, split by feed-in tariff. Revenue
@@ -181,21 +193,23 @@ func DeleteEegPrices(from, to time.Time, kind string) (int64, error) {
 		rows = res.RowsAffected
 
 		// a row without any price is of no use
-		return tx.Where(`ts >= ? AND ts < ? AND price IS NULL AND "import" IS NULL`, from.Unix(), to.Unix()).Delete(new(eegPrice)).Error
+		return tx.Where(`ts >= ? AND ts < ? AND price IS NULL AND "import" IS NULL AND battery IS NULL`, from.Unix(), to.Unix()).Delete(new(eegPrice)).Error
 	})
 	return rows, err
 }
 
-// ErrInvalidKind is returned for a price kind other than export or import
+// ErrInvalidKind is returned for a price kind other than export, import or battery
 var ErrInvalidKind = errors.New("invalid kind")
 
-// eegPriceColumn maps the kind of a price (export, the default, or import) to its column
+// eegPriceColumn maps the kind of a price (export, the default, import or battery) to its column
 func eegPriceColumn(kind string) (string, error) {
 	switch kind {
 	case "", "export":
 		return "price", nil
 	case "import":
 		return `"import"`, nil
+	case "battery":
+		return "battery", nil
 	}
 	return "", ErrInvalidKind
 }
