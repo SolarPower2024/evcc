@@ -40,7 +40,7 @@ func newDB(t *testing.T, dir, name string) (string, *gorm.DB) {
 	require.NoError(t, db.NewInstance("sqlite", path))
 	g := db.Instance
 
-	require.NoError(t, g.Exec(`CREATE TABLE IF NOT EXISTS tariffs_eeg (ts integer, price real)`).Error)
+	require.NoError(t, g.Exec(`CREATE TABLE IF NOT EXISTS tariffs_eeg (ts integer, price real, "import" real)`).Error)
 	require.NoError(t, g.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS tariffs_eeg_ts ON tariffs_eeg(ts)`).Error)
 	require.NoError(t, g.AutoMigrate(new(session.Session)))
 
