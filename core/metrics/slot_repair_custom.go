@@ -29,8 +29,12 @@ var slotRepairs = []slotRepair{
 }
 
 func init() {
+	// a failed repair is logged and does not stop the start, it is tried again next time
 	db.Register(func(_ *gorm.DB) error {
-		return repairSlots(slotRepairs)
+		if err := repairSlots(slotRepairs); err != nil {
+			log.ERROR.Printf("history repair: %v", err)
+		}
+		return nil
 	})
 }
 
