@@ -109,6 +109,10 @@ func TestResetMonthPeak(t *testing.T) {
 	site.updateGridPeak()
 	assert.InDelta(t, 9000, site.GetGridPeakTarget(), 1e-6)
 
+	// the rest is the own measurement: without a collector
+	site.collectors = nil
+	site.updatePeakLimit()
+
 	// the battery's limit counts the windows since the reset, the statistics every one
 	at, s := site.peakResetAt(), site.peak()
 	s.recordPeakWindow(at.Add(-5*time.Minute), 12500*900, 12500*900)

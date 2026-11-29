@@ -29,16 +29,26 @@ func peakLimitFor(baseline, monthPeak float64) float64 {
 }
 
 // updatePeakLimit takes evcc's limit and the month's peak, once per cycle and on
-// every change. The month's peak is the statistics': it only knows completed
-// quarter hours, so the running one's budget does not move with its own draw.
+// every change. The month's peak is the one of the metrics or, without, the statistics': both only know completed
+// quarter hours, so the running one's budget does not move with its own draw: with
+// a collector evcc's metrics are the source for the limit and the statistics alike
+// (the statistics the real peak, the limit the one since a reset),
+// see site_peak_month.go.
 func (site *Site) updatePeakLimit() {
 	baseline := site.GetGridPeakBaseline()
 
 	s := site.peak()
 
+	mp, fromMetrics := site.metricsMonthPeak()
+
 	s.mu.Lock()
 	var monthPeak float64
-	if month := s.clock.Now().Local().Format("2006-01"); !s.resetAt.IsZero() && s.resetAt.Local().Format("2006-01") == month {
+	var statsChanged bool
+	s.fromMetric = fromMetrics
+	if month := s.clock.Now().Local().Format("2006-01"); fromMetrics {
+		monthPeak = mp.limit
+		statsChanged = s.setMonthPeak(mp.peak, mp.at)
+	} else if !s.resetAt.IsZero() && s.resetAt.Local().Format("2006-01") == month {
 		// reset this month: what counts is the peak since, the statistics keep the real one
 		monthPeak = s.resetPeak
 	} else if len(s.months) > 0 && s.months[0].Month == month {
@@ -51,6 +61,10 @@ func (site *Site) updatePeakLimit() {
 	previous, baselineChanged := s.limit, s.baseline != baseline
 	s.limit, s.baseline = limit, baseline
 	s.mu.Unlock()
+
+	if statsChanged {
+		site.savePeakMonths()
+	}
 
 	if resetPeak != saved {
 		settings.SetFloat(keys.PeakResetPeak, resetPeak)

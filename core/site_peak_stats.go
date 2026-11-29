@@ -127,7 +127,9 @@ func (s *peakState) recordPeakWindow(start time.Time, drawnWs, demandWs float64)
 	window := peak.Window.Seconds()
 	m, _ := s.peakMonthOf(start)
 
-	if avg := drawnWs / window; avg > m.Peak {
+	// the running month's peak is evcc's metrics' when there are some, see site_peak_month.go
+	own := !s.fromMetric || m.Month != s.clock.Now().Local().Format("2006-01")
+	if avg := drawnWs / window; own && avg > m.Peak {
 		m.Peak, m.PeakAt = avg, start
 	}
 	// the statistics keep the real peak; the limits start again at a reset

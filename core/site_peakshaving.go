@@ -69,6 +69,11 @@ type peakState struct {
 	resetPeakSaved float64          // resetPeak as stored
 	resetDays      metrics.PeakDays // the days since the reset, read and written by the site loop only
 
+	monthMu    sync.Mutex            // the month's peak from the metrics, see site_peak_month.go
+	monthPeak  metrics.CompletedPeak // the whole month, cached per slot, locked by monthMu
+	sincePeak  metrics.CompletedPeak // since a reset of the month's peak, likewise
+	fromMetric bool                  // the running month's peak is the metrics', set by updatePeakLimit
+
 	shaving  bool // hysteresis state: below the reserve
 	covering bool // covering a peak right now, for the event log
 
