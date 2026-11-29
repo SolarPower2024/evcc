@@ -20,8 +20,9 @@ func setPeakLimit(site *Site, limit float64) {
 func TestPeakLimitFor(t *testing.T) {
 	assert.Equal(t, 9000.0, peakLimitFor(9000, 0), "no peak yet this month")
 	assert.Equal(t, 9000.0, peakLimitFor(9000, 6320), "peak below the limit")
-	assert.Equal(t, 12300.0, peakLimitFor(9000, 12345), "rounded down to 100 W")
-	assert.Equal(t, 9000.0, peakLimitFor(9000, 9050), "never below the limit")
+	assert.Equal(t, 12340.0, peakLimitFor(9000, 12345), "rounded down to 10 W")
+	assert.Equal(t, 11270.0, peakLimitFor(7000, 11279.9), "not a whole 100 W below the month's peak")
+	assert.Equal(t, 9000.0, peakLimitFor(9000, 9005), "never below the limit")
 	assert.Equal(t, maxPeakLimit, peakLimitFor(9000, 30000), "capped")
 	assert.Equal(t, 25000.0, peakLimitFor(25000, 30000), "a limit above the cap stays")
 	assert.Zero(t, peakLimitFor(0, 6320), "no limit, no peak shaving")
@@ -43,9 +44,9 @@ func TestPeakLimitIsEvccs(t *testing.T) {
 	site.updatePeakLimit()
 	assert.Equal(t, 7000.0, site.GetPeakShavingLimit())
 
-	s.months = []peakMonth{{Month: clk.Now().Local().Format("2006-01"), Peak: 11820}}
+	s.months = []peakMonth{{Month: clk.Now().Local().Format("2006-01"), Peak: 11825}}
 	site.updatePeakLimit()
-	assert.Equal(t, 11800.0, site.GetPeakShavingLimit())
+	assert.Equal(t, 11820.0, site.GetPeakShavingLimit())
 	assert.Equal(t, 7000.0, site.GetGridPeakBaseline(), "evcc's limit stays")
 
 	clk.Set(clk.Now().AddDate(0, 1, 0))
