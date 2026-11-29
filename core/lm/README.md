@@ -1471,8 +1471,9 @@ feed-in routes the admin password like evcc's own deletion routes (`api/db`).
 - **Repair of known bad slots** (at the start, `core/metrics/slot_repair_custom.go`, no ui): a list of
   slots a counter jump wrote wrong (group, slot, column, the bad value, the value instead). A slot
   changes only while it still holds the bad value, so each repair runs once and finds nothing on
-  other databases; it writes through `writeDays` (the rolled up day is dropped) and logs one INFO
-  line. Today: the grid feed-in of 20350.271 kWh in the slot 2026-11-14 18:00 UTC becomes 0. Tests
+  other databases (then nothing is written, the rolled up days stay); a failure is logged and the
+  start goes on. It writes through `writeDays` (the rolled up day is dropped) and logs one INFO
+  line. Today: one grid feed-in slot of a counter jump becomes 0. Tests
   `TestRepairSlots`, `TestSlotRepairsKnown`.
 - **Clear event list** (`DELETE /api/lmevents`): empties the event log of the peak shaving dialog
   and what is stored (`TestClearLmEvents`).
