@@ -1626,7 +1626,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | forecast | `core/site_load_weekday.go`, `core/site_load_manual.go`, `core/metrics/profile_custom.go` |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `assets/js/components/Energy/feedInEeg.ts` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |
@@ -1667,6 +1667,7 @@ tariff template; 16 plans with it only when it is the planner tariff).
 
 | evcc part | Fork feature | Relies on | Test |
 |---|---|---|---|
+| `attribute`, `sinkSlots`, `flowSlot` (`core/metrics/db_flow.go`) | 15 | `QueryEegSummary` reads the slots like evcc's flow calculation and splits pv with `attribute`, without a hook | `TestQueryEegSummaryExample`, `TestQueryEegSummaryCapAndOrder` |
 | order in `Site.update` (meters, `updatePower`, battery) | 2, 10, 11 | the fork's cycle after the power values, battery calls in order | `TestForkUpdateOrder` |
 | `requiredBatteryMode`, `batterySuggestionMode` | 11, 16 | evcc's own decision on hold and the optimizer's mode for the first battery | `TestLmGate*`, peak reserve tests, `TestBatterySuggestionModeContract` |
 | `GetGridPeakBaseline` (Externe Begrenzung → Netzbezugsspitze) | 11 | is the peak limit, 0 is off | `site_peak_limit_test.go` |
@@ -1720,6 +1721,14 @@ unused:
   checkout of the tests is shallow).
 - `TestWatchJsonPathsExist`: every file of `.github/upstream-check/watch.json` exists, every
   `paths` entry is a directory or the start of an existing file name.
+- Energy community (EEG): `TestEegPairRule` and `TestEegRoute` (a pair needs counter and price,
+  one of them alone is refused and changes nothing, 0 is a price, settings survive a restart),
+  `TestEegPersistPrices` and `TestPersistEegImportPrice` (prices once per slot, a later price
+  joins the row), `TestQueryEegSummaryExample` (the example: pv 240 of which 60 EEG, export 50 of
+  which 30 EEG, prices 30/11/14 ct, a battery giving 5 kWh: evcc's savings 37.05 become 35.25),
+  `TestQueryEegSummaryCapAndOrder`, `TestQueryEegSummaryNoPrice`; ui: `utils/eeg.test.ts`,
+  `eegSummary.test.ts` (the same example for rings and savings, without a pair nothing changes).
+  Headless: `testtools/steps_eegsum.mjs` (scenario `eegsum`).
 - `TestForkDeferHooks`: the hook in `restoreSettings` is a deferred call of the
   function body, with no return of evcc before it. A call at the end would be
   skipped by the first failing restore step, and the fork would start without its
@@ -1738,7 +1747,7 @@ unused:
 - Hooks with a name test only until now: `TestUpdateCircuitsIncludesBattery` (`circuitLoads`),
   `TestPreparePublishesPhaseSwitch` (`publishPhaseSwitch`),
   `TestGetLoadpointDynamicConfigPhaseSwitch` (`getLoadpointDynamicConfig`),
-  `TestTariffRefsFeedInEeg` and `TestCleanupTariffRefFeedInEeg` (`FeedInEeg`); the min and max power
+  the min and max power
   use of the per phase limits is in `forkHooks` and `TestEffectiveCurrent1p`.
 - `TestSwitchTemplateRatedPower`: the template *Home Assistant Switch* renders `ratedpower`
   only when given, and the rendered config reaches `SwitchSocket` (the template carries
