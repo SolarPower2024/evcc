@@ -68,6 +68,7 @@ var forkHooks = []struct {
 	{"server/http_config_helper.go", "testInstance", []string{"customTestResults"}},
 	{"charger/switchsocket.go", "NewSwitchSocketFromConfig", []string{"RatedPower"}},
 	{"util/log.go", "newLogger", []string{"Output"}},
+	{"util/homeassistant/zeroconf.go", "init", []string{"Testing", "scan"}},
 	{"cmd/root.go", "runRoot", []string{"CloseFile", "forkUpdateCheck"}},
 }
 
