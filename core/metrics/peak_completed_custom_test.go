@@ -93,3 +93,31 @@ func TestPeakCompletedSince(t *testing.T) {
 	assert.Zero(t, energy)
 	assert.True(t, at.IsZero())
 }
+
+// TestPeakCompletedOtherCollector: the cache belongs to a collector, another one
+// is queried at once
+func TestPeakCompletedOtherCollector(t *testing.T) {
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 11, 3, 12, 20, 0, 0, time.Now().Location()))
+
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	require.NoError(t, SetupSchema())
+
+	a, err := NewCollector(Grid, "grid", "", WithClock(clk))
+	require.NoError(t, err)
+	b, err := NewCollector(GridPeak, GridPeakName, GridPeakName, WithClock(clk))
+	require.NoError(t, err)
+
+	require.NoError(t, persist(a.entity, time.Date(2026, 11, 1, 10, 0, 0, 0, time.Now().Location()), 5.0, 0, nil, false))
+	require.NoError(t, persist(b.entity, time.Date(2026, 11, 2, 10, 0, 0, 0, time.Now().Location()), 2.0, 0, nil, false))
+	a.started, b.started = clk.Now(), clk.Now()
+
+	var cache CompletedPeak
+	energy, _, err := a.PeakCompleted(time.Time{}, &cache)
+	require.NoError(t, err)
+	assert.InDelta(t, 5.0, energy, 1e-9)
+
+	energy, _, err = b.PeakCompleted(time.Time{}, &cache)
+	require.NoError(t, err)
+	assert.InDelta(t, 2.0, energy, 1e-9)
+}

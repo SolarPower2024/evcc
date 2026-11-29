@@ -123,3 +123,40 @@ func TestMonthPeakFallback(t *testing.T) {
 	s.recordPeakWindow(clk.Now().Add(-time.Hour), 11000*900, 11000*900)
 	assert.Equal(t, 11000.0, s.months[0].Peak)
 }
+
+// TestMonthPeakSourceSwitch: a source that starts mid-month knows less than what
+// is stored; the peak of the month does not go down, except by a reset
+func TestMonthPeakSourceSwitch(t *testing.T) {
+	site, _, clk := resetSite(t)
+	s := site.peak()
+	assert.Equal(t, 12000.0, s.months[0].Peak)
+
+	// a circuit meter set up now: its collector has no earlier slot of the month
+	other, err := metrics.NewCollector(metrics.GridPeak, metrics.GridPeakName, metrics.GridPeakName, metrics.WithClock(clk))
+	require.NoError(t, err)
+	site.collectors = map[string]*metrics.Collector{"grid": other}
+	for range 3 {
+		require.NoError(t, other.AddEnergy(nil, nil, 3000))
+		clk.Add(15 * time.Minute)
+	}
+
+	site.updatePeakLimit()
+	assert.Equal(t, 12000.0, s.months[0].Peak, "the stored peak stays")
+	assert.Equal(t, 12000.0, site.GetPeakShavingLimit(), "and the limit with it")
+
+	// a higher one of the new source raises it
+	for range 3 {
+		require.NoError(t, other.AddEnergy(nil, nil, 14000))
+		clk.Add(15 * time.Minute)
+	}
+	site.updatePeakLimit()
+	assert.Equal(t, 14000.0, s.months[0].Peak)
+	assert.Equal(t, 14000.0, site.GetPeakShavingLimit())
+
+	// a reset lets it go down: the limit since is the metrics' and the own measurement's
+	require.NoError(t, site.ResetMonthPeak())
+	s.recordPeakWindow(clk.Now().Add(time.Minute), 9300*900, 9300*900)
+	site.updatePeakLimit()
+	assert.Equal(t, 14000.0, s.months[0].Peak, "the statistics keep the real peak")
+	assert.Equal(t, 9300.0, site.GetPeakShavingLimit(), "the own window since the reset counts")
+}

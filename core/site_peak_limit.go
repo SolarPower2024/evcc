@@ -46,8 +46,12 @@ func (site *Site) updatePeakLimit() {
 	var statsChanged bool
 	s.fromMetric = fromMetrics
 	if month := s.clock.Now().Local().Format("2006-01"); fromMetrics {
-		monthPeak = mp.limit
-		statsChanged = s.setMonthPeak(mp.peak, mp.at)
+		// within a month the known peak does not go down, a reset aside: the battery's
+		// limit since one is the higher of the metrics' and the own measurement's
+		monthPeak, statsChanged = s.setMonthPeak(mp.peak, mp.at)
+		if mp.reset {
+			monthPeak = max(mp.since, s.resetPeak)
+		}
 	} else if !s.resetAt.IsZero() && s.resetAt.Local().Format("2006-01") == month {
 		// reset this month: what counts is the peak since, the statistics keep the real one
 		monthPeak = s.resetPeak
