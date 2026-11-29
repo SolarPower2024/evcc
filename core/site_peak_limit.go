@@ -14,8 +14,10 @@ import (
 	"github.com/evcc-io/evcc/db/settings"
 )
 
-// peakLimitRound is what the month's peak is rounded down to, in W
-const peakLimitRound = 100.0
+// peakLimitRound is what the month's peak is rounded down to, in W: fine enough
+// that the battery does not cover quarter hours below the month's peak (which
+// saves nothing), the step of the battery entities
+const peakLimitRound = 10.0
 
 // peakLimitFor is the battery's limit for evcc's limit and the month's peak
 func peakLimitFor(baseline, monthPeak float64) float64 {
@@ -62,7 +64,7 @@ func (site *Site) updatePeakLimit() {
 		return
 	}
 
-	site.log.DEBUG.Printf("peak shaving limit: %.1f kW (limit %.1f kW, month's peak %.1f kW)", limit/1e3, baseline/1e3, monthPeak/1e3)
+	site.log.DEBUG.Printf("peak shaving limit: %.2f kW (limit %.2f kW, month's peak %.2f kW)", limit/1e3, baseline/1e3, monthPeak/1e3)
 
 	site.publish(keys.PeakShavingLimit, limit)
 	site.Optimize() // custom: the optimizer inputs changed, see core/site_optimizer_lm.go
