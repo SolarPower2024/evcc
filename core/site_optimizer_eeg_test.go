@@ -1,0 +1,204 @@
+package core
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/core/metrics"
+	"github.com/evcc-io/evcc/util"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// eegOptimizerSite is a site with an export pair at 12 ct and a history: per
+// entry the hour of the day, the number of days, the export and the EEG energy
+// of each of these days in kWh
+type eegHistory struct {
+	hour, days  int
+	export, eeg float64
+}
+
+func eegOptimizerSite(t *testing.T, price *float64, history ...eegHistory) (*Site, chan util.Param) {
+	t.Helper()
+
+	site := &Site{log: util.NewLogger("test")}
+	ch := make(chan util.Param, 16)
+	site.valueChan = ch
+
+	if price != nil {
+		s := site.eeg()
+		s.entity, s.price = "sensor.eeg_export", price
+	}
+
+	site.eegOptimizer().history = func(from, to time.Time, aggregate string) ([]metrics.FeedInSplit, error) {
+		require.Equal(t, "hour", aggregate)
+		assert.Equal(t, 28*24*time.Hour, to.Sub(from))
+
+		var rows []metrics.FeedInSplit
+		for _, h := range history {
+			for d := range h.days {
+				start := time.Date(2026, 9, 1+d, h.hour, 0, 0, 0, time.Local)
+				rows = append(rows, metrics.FeedInSplit{Start: start, End: start.Add(time.Hour), Export: h.export, Eeg: h.eeg})
+			}
+		}
+		return rows, nil
+	}
+
+	return site, ch
+}
+
+func hourRates(values map[int]float64) api.Rates {
+	var res api.Rates
+	for h := range 24 {
+		start := time.Date(2026, 10, 10, h, 0, 0, 0, time.Local)
+		res = append(res, api.Rate{Start: start, End: start.Add(time.Hour), Value: values[h]})
+	}
+	return res
+}
+
+func lastPublished(t *testing.T, ch chan util.Param) any {
+	t.Helper()
+	var got util.Param
+	select {
+	case got = <-ch:
+	default:
+		require.Fail(t, "nothing published")
+	}
+	assert.Equal(t, keys.EegOptimizerFeedIn, got.Key)
+	return got.Val
+}
+
+// The blend per hour of the day: the share of the EEG in the export of that hour
+// at the EEG price, the rest at the feed-in tariff of the slot. An hour with fewer
+// than 7 days of export keeps the tariff, the input is not changed.
+func TestEegFeedInRatesBlend(t *testing.T) {
+	site, ch := eegOptimizerSite(t, sitePricePtr(0.12),
+		eegHistory{hour: 12, days: 10, export: 4, eeg: 3},   // 75 %
+		eegHistory{hour: 13, days: 7, export: 2, eeg: 2},    // 100 %
+		eegHistory{hour: 14, days: 7, export: 2, eeg: 0},    // 0 %
+		eegHistory{hour: 18, days: 6, export: 1, eeg: 1},    // too few days
+		eegHistory{hour: 19, days: 10, export: 0, eeg: 0},   // no export
+		eegHistory{hour: 20, days: 10, export: 0.5, eeg: 0}, // regular export only
+	)
+
+	// a dynamic feed-in tariff: the slot's own value counts
+	in := hourRates(map[int]float64{12: 0.08, 13: 0.10, 14: 0.06, 15: 0.09, 18: 0.20, 19: 0.07, 20: 0.07})
+	orig := append(api.Rates(nil), in...)
+
+	out := site.eegFeedInRates(in)
+	require.Len(t, out, 24)
+	assert.Equal(t, orig, in, "the rates of evcc are not changed")
+
+	assert.InDelta(t, 0.75*0.12+0.25*0.08, out[12].Value, 1e-9)
+	assert.InDelta(t, 0.12, out[13].Value, 1e-9)
+	assert.InDelta(t, 0.06, out[14].Value, 1e-9)
+	assert.InDelta(t, 0.09, out[15].Value, 1e-9, "no history")
+	assert.InDelta(t, 0.20, out[18].Value, 1e-9, "fewer than 7 days")
+	assert.InDelta(t, 0.07, out[19].Value, 1e-9)
+	assert.InDelta(t, 0.07, out[20].Value, 1e-9, "share 0: the tariff")
+	for i := range out {
+		assert.Equal(t, in[i].Start, out[i].Start)
+		assert.Equal(t, in[i].End, out[i].End)
+	}
+
+	// the note: energy weighted over the hours that count (12 to 14, 19, 20)
+	pub, ok := lastPublished(t, ch).(eegOptimizerFeedIn)
+	require.True(t, ok)
+	exp := 10*4.0 + 7*2 + 7*2 + 10*0.5
+	assert.InDelta(t, (10*3.0+7*2)/exp, pub.Share, 1e-9)
+	assert.Equal(t, 0.12, pub.EegPrice)
+	var sum float64
+	for _, r := range in {
+		sum += r.Value
+	}
+	assert.InDelta(t, sum/24, pub.FeedInRate, 1e-9)
+}
+
+// Share 0, 0.5 and 1 of the whole export.
+func TestEegFeedInRatesShares(t *testing.T) {
+	for _, tc := range []struct{ eeg, want float64 }{
+		{0, 0.08},
+		{2, 0.10},
+		{4, 0.12},
+	} {
+		site, ch := eegOptimizerSite(t, sitePricePtr(0.12), eegHistory{hour: 12, days: 8, export: 4, eeg: tc.eeg})
+		out := site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}))
+		assert.InDelta(t, tc.want, out[12].Value, 1e-9)
+
+		pub, ok := lastPublished(t, ch).(eegOptimizerFeedIn)
+		require.True(t, ok)
+		assert.InDelta(t, tc.eeg/4, pub.Share, 1e-9)
+	}
+}
+
+// Without an export pair, without a price, without history or with fewer than 7
+// days everywhere the rates are evcc's and nothing is blended: the note is off.
+func TestEegFeedInRatesInactive(t *testing.T) {
+	in := hourRates(map[int]float64{12: 0.08})
+
+	for name, site := range map[string]func() (*Site, chan util.Param){
+		"no pair": func() (*Site, chan util.Param) {
+			return eegOptimizerSite(t, nil, eegHistory{hour: 12, days: 10, export: 4, eeg: 3})
+		},
+		"counter without price": func() (*Site, chan util.Param) {
+			s, ch := eegOptimizerSite(t, sitePricePtr(0.12), eegHistory{hour: 12, days: 10, export: 4, eeg: 3})
+			s.eeg().price = nil
+			return s, ch
+		},
+		"price without counter": func() (*Site, chan util.Param) {
+			s, ch := eegOptimizerSite(t, sitePricePtr(0.12), eegHistory{hour: 12, days: 10, export: 4, eeg: 3})
+			s.eeg().entity = ""
+			return s, ch
+		},
+		"no history": func() (*Site, chan util.Param) { return eegOptimizerSite(t, sitePricePtr(0.12)) },
+		"few days": func() (*Site, chan util.Param) {
+			return eegOptimizerSite(t, sitePricePtr(0.12), eegHistory{hour: 12, days: 6, export: 4, eeg: 3})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, ch := site()
+			assert.Equal(t, in, s.eegFeedInRates(in))
+			assert.Nil(t, lastPublished(t, ch))
+		})
+	}
+
+	// no database, no history function
+	site := &Site{log: util.NewLogger("test")}
+	site.eeg().entity, site.eeg().price = "sensor.x", sitePricePtr(0.12)
+	assert.Equal(t, in, site.eegFeedInRates(in))
+}
+
+// The history is read once per hour.
+func TestEegFeedInRatesCachedPerHour(t *testing.T) {
+	site, _ := eegOptimizerSite(t, sitePricePtr(0.12), eegHistory{hour: 12, days: 8, export: 4, eeg: 4})
+
+	calls := 0
+	read := site.eegOptimizer().history
+	site.eegOptimizer().history = func(from, to time.Time, aggregate string) ([]metrics.FeedInSplit, error) {
+		calls++
+		return read(from, to, aggregate)
+	}
+
+	for range 5 {
+		site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}))
+	}
+	assert.Equal(t, 1, calls)
+}
+
+// The hook in optimizerRequest: the blend is applied to the rates that become PE,
+// the price list of the optimizer, and nothing else uses the rates before.
+func TestEegFeedInRatesHookBeforePE(t *testing.T) {
+	b, err := os.ReadFile("site_optimizer_request.go")
+	require.NoError(t, err)
+	src := string(b)
+
+	feedIn := strings.Index(src, "feedIn := feedInRates(")
+	blend := strings.Index(src, "feedIn = site.eegFeedInRates(feedIn)")
+	pe := strings.Index(src, "PE: scaleAndPrune(feedIn")
+	require.True(t, feedIn > 0 && blend > feedIn && pe > blend, "evcc's feed-in rates, the blend, then PE")
+
+}

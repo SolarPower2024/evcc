@@ -35,7 +35,7 @@ var forkHooks = []struct {
 	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy"}},
 	{"core/metrics/stats.go", "dailyPeakEnergy", []string{"since"}},
 	{"core/metrics/db_flow.go", "accumulate", []string{"eegFlowPrice"}},
-	{"core/site_optimizer_request.go", "Site.optimizerRequest", []string{"optimizerGridTariff", "applyLmOptimizerInputs"}},
+	{"core/site_optimizer_request.go", "Site.optimizerRequest", []string{"optimizerGridTariff", "applyLmOptimizerInputs", "eegFeedInRates"}},
 	{"core/site_optimizer.go", "Site.optimizerUpdate", []string{"lmOptimizerResult"}},
 	{"core/site_optimizer_result.go", "Site.addBatteryForecastTotals", []string{"lmForecastLowest"}},
 	{"core/loadpoint.go", "Loadpoint.syncCharger", []string{"isStagesCharger"}},

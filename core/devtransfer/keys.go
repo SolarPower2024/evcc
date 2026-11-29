@@ -43,6 +43,7 @@ var stateKeys = []string{
 	keys.LmProfileWallboxes,
 	keys.BatteryIdent,
 	keys.Eeg,
+	keys.EegOptimizerFeedIn,
 	keys.SnowAutoAvailable,
 }
 
