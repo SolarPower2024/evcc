@@ -549,7 +549,7 @@
     },
     "eeg": {
       "title": "Energy community",
-      "description": "Energy community: a Home Assistant meter and a price each for import and export. A pair counts with both only. Only meter readings are evaluated, control stays unchanged.",
+      "description": "A meter (Home Assistant) and a price each for import and export. A pair counts with both only, control stays unchanged.",
       "importTitle": "EEG import",
       "exportTitle": "EEG export",
       "entityLabel": "Energy meter",
@@ -1976,6 +1976,12 @@
     "feedInEeg": {
       "eeg": "EEG",
       "revenue": "EEG revenue"
+    },
+    "eegSummary": {
+      "consumption": "Consumption",
+      "export": "EEG export",
+      "import": "EEG import",
+      "fromEeg": "{grid} from grid, {eeg} from EEG"
     }
   },
   "issue": {

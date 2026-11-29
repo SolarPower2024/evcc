@@ -549,7 +549,7 @@
     },
     "eeg": {
       "title": "EEG",
-      "description": "Energiegemeinschaft: je Bezug und Einspeisung ein Home-Assistant-Zähler und ein Preis. Ein Paar wirkt nur mit beidem. Es werden nur Zählerstände ausgewertet, die Regelung bleibt unverändert.",
+      "description": "Je Bezug und Einspeisung ein Zähler (Home Assistant) und ein Preis. Ein Paar wirkt nur mit beidem, die Regelung bleibt unverändert.",
       "importTitle": "EEG-Bezug",
       "exportTitle": "EEG-Einspeisung",
       "entityLabel": "Energiezähler",
@@ -1799,6 +1799,12 @@
     "feedInEeg": {
       "eeg": "EEG",
       "revenue": "EEG-Vergütung"
+    },
+    "eegSummary": {
+      "consumption": "Verbrauch",
+      "export": "EEG-Einspeisung",
+      "import": "EEG-Bezug",
+      "fromEeg": "{grid} aus dem Netz, {eeg} aus der EEG"
     }
   },
   "footer": {

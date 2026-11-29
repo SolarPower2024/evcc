@@ -58,6 +58,7 @@
 						:cost="flow?.cost"
 						:co2="flow?.co2"
 						:currency="currency"
+						:eeg="eegSummaryActive"
 					/>
 					<Card
 						:title="overviewTitle"
@@ -510,6 +511,7 @@ import {
 	type FeedInSplitTotals,
 } from "../components/Energy/feedInEeg";
 import { eegActive } from "../utils/eeg";
+import { loadEegSummary, eegSummaryOf, type EegSummary } from "../components/Energy/eegSummary";
 import settings from "../settings";
 import formatter from "../mixins/formatter";
 import store from "../store";
@@ -632,6 +634,7 @@ export default defineComponent({
 			sourcesDetail: { owner: "", title: "", rows: [] } as SourcesDetail,
 			startDate: new Date(2020, 0, 1),
 			feedInSplit: [] as FeedInSplit[], // custom: see feedInEeg.ts
+			eegSummary: null as EegSummary | null, // custom: see eegSummary.ts
 		};
 	},
 	head() {
@@ -1192,6 +1195,10 @@ export default defineComponent({
 			if (!this.feedInSplit.length || !eegActive(store.state.eeg, "export")) return null;
 			return feedInSplitTotals(this.feedInSplit);
 		},
+		// custom: the energy community in the summary, see eegSummary.ts
+		eegSummaryActive() {
+			return eegSummaryOf(this.eegSummary, store.state.eeg);
+		},
 		// custom: the EEG import as a green bar of its own, only while its counter is set
 		importEegSplit(): FeedInSplit[] {
 			return store.state.eeg?.importEntity ? this.feedInSplit : [];
@@ -1709,6 +1716,8 @@ export default defineComponent({
 				store.state.eeg?.exportEntity || store.state.eeg?.importEntity
 			);
 			if (requestKey === this.fetchKey) this.feedInSplit = split;
+			const eeg = await loadEegSummary(span.from, span.to, store.state.eeg);
+			if (requestKey === this.fetchKey) this.eegSummary = eeg;
 		},
 		fetchFlow(from: Date, to: Date) {
 			return api.get("history/flow", {
