@@ -132,6 +132,24 @@ func (site *Site) updateImportEeg() {
 	entity, get, c, wait := s.entity, s.get, s.collector, now.Before(s.retryAt)
 	s.mu.Unlock()
 
+	// Home Assistant was not reachable when the counter was resolved: resolve again, at
+	// most once per retry period
+	if entity != "" && get == nil && !wait {
+		if err := site.applyImportEegEntity(entity, false); err != nil {
+			s.mu.Lock()
+			warn := !s.failing
+			s.failing, s.retryAt = true, now.Add(eegRetry)
+			s.mu.Unlock()
+			if warn {
+				site.log.WARN.Printf("import eeg: %s: %v", entity, err)
+			}
+			return
+		}
+		s.mu.Lock()
+		get, c = s.get, s.collector
+		s.mu.Unlock()
+	}
+
 	if get == nil || c == nil || wait {
 		return
 	}

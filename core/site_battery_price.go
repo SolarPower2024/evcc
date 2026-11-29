@@ -216,7 +216,29 @@ func (site *Site) updateBatteryPrice() {
 	entity, get, wait := s.entity, s.get, now.Before(s.retryAt)
 	s.mu.Unlock()
 
-	if get == nil || wait {
+	if wait {
+		return
+	}
+
+	// Home Assistant was not reachable when the entity was resolved: resolve again, at
+	// most once per retry period
+	if entity != "" && get == nil {
+		if err := site.applyBatteryPriceEntity(entity); err != nil {
+			s.mu.Lock()
+			warn := !s.failing
+			s.failing, s.retryAt = true, now.Add(eegRetry)
+			s.mu.Unlock()
+			if warn {
+				site.log.WARN.Printf("battery price: %s: %v", entity, err)
+			}
+			return
+		}
+		s.mu.Lock()
+		get = s.get
+		s.mu.Unlock()
+	}
+
+	if get == nil {
 		return
 	}
 

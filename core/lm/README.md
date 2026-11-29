@@ -905,6 +905,8 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   reading for 10 minutes; a counter that goes back or is replaced starts the
   window again. It is the truth over a session, only the moment lags by up to
   the window (the power of the pv system it is set up as is the available one)
+- a counter or the battery entity that could not be resolved at the start (Home
+  Assistant not reachable) is resolved again in a later cycle, once a minute at most
 - the home battery has a price of its own, independent of the pairs: the Home
   Assistant entity `batteryPriceEntity` (sensor or input_number, unit ct/kWh or
   a currency per kWh such as EUR/kWh) with the mixed price of the stored energy

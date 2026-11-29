@@ -152,3 +152,58 @@ func TestBatteryPriceInertWithoutEntity(t *testing.T) {
 	require.NoError(t, db.Instance.Table("tariffs_eeg").Count(&n).Error)
 	assert.Zero(t, n)
 }
+
+// Home Assistant was not reachable at the start: the entity is kept and resolved again
+// in a later cycle, for the battery price and for both EEG counters.
+func TestEegEntitiesResolvedAfterOfflineStart(t *testing.T) {
+	sc, ha := newOmni(t)
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	t.Cleanup(func() { db.Instance = nil })
+	t.Cleanup(func() {
+		for _, k := range []string{keys.BatteryPriceEntity, keys.FeedInEegEntity, keys.ImportEegEntity} {
+			_ = settings.Delete(k)
+		}
+	})
+
+	ha.states["sensor.mix"] = &haEntity{"4.7896", map[string]any{"unit_of_measurement": "ct/kWh"}}
+	ha.states["sensor.eeg_in"] = &haEntity{"10", map[string]any{"unit_of_measurement": "kWh"}}
+	ha.states["sensor.eeg_out"] = &haEntity{"20", map[string]any{"unit_of_measurement": "kWh"}}
+	settings.SetString(keys.BatteryPriceEntity, "sensor.mix")
+	settings.SetString(keys.ImportEegEntity, "sensor.eeg_in")
+	settings.SetString(keys.FeedInEegEntity, "sensor.eeg_out")
+
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 9, 10, 12, 5, 0, 0, time.UTC))
+
+	s := &Site{log: util.NewLogger("test")}
+	s.batteryPrice().clock, s.importEeg().clock, s.eeg().clock = clk, clk, clk
+	s.restoreBatteryPrice()
+	s.restoreImportEeg()
+	s.restoreFeedInEeg()
+	require.Equal(t, "sensor.mix", s.GetEeg().BatteryPriceEntity, "the names are kept")
+
+	update := func() {
+		s.updateBatteryPrice()
+		s.updateImportEeg()
+		s.updateFeedInEeg()
+	}
+
+	update()
+	assert.Nil(t, s.GetBatteryPrice(), "no Home Assistant yet")
+	assert.Nil(t, s.importEeg().get)
+
+	// it is reachable now, but the retry period has not passed
+	s.custom.peak.conn = sc.site.peak().conn
+	clk.Add(10 * time.Second)
+	update()
+	assert.Nil(t, s.GetBatteryPrice())
+
+	clk.Add(time.Minute)
+	update()
+	require.NotNil(t, s.GetBatteryPrice())
+	assert.InDelta(t, 0.047896, *s.GetBatteryPrice(), 1e-12)
+	assert.NotNil(t, s.importEeg().get)
+	assert.NotNil(t, s.eeg().get)
+	assert.NotNil(t, s.importEeg().collector)
+	assert.NotNil(t, s.eeg().collector)
+}
