@@ -114,10 +114,11 @@
       "paths": ["core/", "api/", "assets/js/components/Battery/"]
     },
     {
-      "name": "Zweiter Einspeisetarif (EEG) / Energieseite",
-      "files": ["core/site_feedin_eeg.go", "core/site_import_eeg.go", "core/metrics/feedin_eeg_custom.go"],
+      "name": "Energiegemeinschaft (EEG): Bezug und Einspeisung / Energieseite",
+      "files": ["core/site_eeg.go", "core/site_feedin_eeg.go", "core/site_import_eeg.go", "core/metrics/feedin_eeg_custom.go", "core/metrics/eeg_summary_custom.go"],
       "prs": [33635, 33735],
-      "keywords": ["feedInEeg", "energy community", "Energiegemeinschaft"]
+      "keywords": ["feedInEeg", "energy community", "Energiegemeinschaft"],
+      "paths": ["core/metrics/db_flow.go", "assets/js/components/Energy/Summary.vue"]
     },
     {
       "name": "Monatsspitze aus dem Zähler des Hauptkreises (Hook in updateGridPeak)",

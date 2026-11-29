@@ -547,16 +547,19 @@
       "titleAdd": "Zusätzlichen Zähler hinzufügen",
       "titleEdit": "Zusätzlichen Zähler bearbeiten"
     },
-    "feedineeg": {
-      "title": "EEG-Zähler",
-      "description": "Home-Assistant-Zähler der Einspeisung in die Energiegemeinschaft. Einspeisevergütung = gesamte Einspeisung minus EEG. Es werden nur Zählerstände ausgewertet, die Regelung bleibt unverändert.",
-      "entityLabel": "Energiezähler EEG",
-      "entityHelp": "Sensor in kWh oder Wh. Leer = gesamte Einspeisung zur Einspeisevergütung.",
-      "counterLabel": "EEG-Zähler",
-      "importLabel": "EEG-Bezug",
-      "importHelp": "Energiezähler des Bezugs aus der Energiegemeinschaft. Nur zur Anzeige in der Netz-Grafik.",
+    "eeg": {
+      "title": "EEG",
+      "description": "Je Bezug und Einspeisung ein Zähler (Home Assistant) und ein Preis. Ein Paar wirkt nur mit beidem, die Regelung bleibt unverändert.",
+      "importTitle": "EEG-Bezug",
+      "exportTitle": "EEG-Einspeisung",
+      "entityLabel": "Energiezähler",
+      "importHelp": "Der Bezug muss in evcc als PV-Anlage eingetragen sein.",
+      "exportHelp": "Sensor in kWh, Wh oder MWh.",
+      "priceLabel": "Preis",
+      "pairHint": "Zähler und Preis gehören zusammen.",
       "none": "nicht festgelegt",
-      "isSet": "festgelegt"
+      "incomplete": "unvollständig",
+      "add": "EEG hinzufügen"
     },
     "form": {
       "danger": "Achtung",
@@ -1556,7 +1559,6 @@
       "option": {
         "co2": "CO₂-Vorhersage hinzufügen",
         "feedIn": "Einspeisevergütung hinzufügen",
-        "feedInEeg": "Einspeisevergütung EEG hinzufügen",
         "grid": "Netzbezugstarif hinzufügen",
         "planner": "Planer-Vorhersage hinzufügen",
         "solar": "PV-Vorhersage hinzufügen",
@@ -1587,7 +1589,6 @@
       "type": {
         "co2": "CO₂ Vorhersage",
         "feedIn": "Einspeisetarif",
-        "feedInEeg": "Einspeisetarif EEG",
         "grid": "Netzbezugspreis",
         "planner": "Planer",
         "solar": "PV",
@@ -1613,11 +1614,6 @@
         "timeRangeError": "Startzeit muss vor Endzeit liegen. Um Mitternacht zu überspannen, erstelle zwei separate Zonen.",
         "timeTo": "Bis",
         "weekdays": "Wochentage"
-      },
-      "feedInEeg": {
-        "description": "Fester Preis für die Einspeisung in die Energiegemeinschaft (EEG), 0 ist möglich. Die Menge misst der EEG-Zähler, der Rest der Einspeisung erhält die Einspeisevergütung.",
-        "titleAdd": "Einspeisevergütung EEG hinzufügen",
-        "titleEdit": "Einspeisevergütung EEG bearbeiten"
       }
     },
     "telemetry": {
@@ -1803,6 +1799,12 @@
     "feedInEeg": {
       "eeg": "EEG",
       "revenue": "EEG-Vergütung"
+    },
+    "eegSummary": {
+      "consumption": "Verbrauch",
+      "export": "EEG-Einspeisung",
+      "import": "EEG-Bezug",
+      "fromEeg": "{grid} aus dem Netz, {eeg} aus der EEG"
     }
   },
   "footer": {

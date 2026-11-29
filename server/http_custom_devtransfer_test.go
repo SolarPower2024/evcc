@@ -36,7 +36,7 @@ func devTransferCall(r http.Handler, method, target string) *httptest.ResponseRe
 func newDevTransferDB(t *testing.T, path string) {
 	t.Helper()
 	require.NoError(t, db.NewInstance("sqlite", path))
-	require.NoError(t, db.Instance.Exec(`CREATE TABLE IF NOT EXISTS tariffs_eeg (ts integer, price real)`).Error)
+	require.NoError(t, db.Instance.Exec(`CREATE TABLE IF NOT EXISTS tariffs_eeg (ts integer, price real, "import" real)`).Error)
 	t.Cleanup(func() {
 		if d, err := db.Instance.DB(); err == nil {
 			d.Close()

@@ -35,6 +35,8 @@ func TestGiveBack(t *testing.T) {
 	addSlot(t, f.live, "grid", "grid", t0, 1.5)
 	exec(t, f.live, "INSERT INTO tariffs (ts, grid) VALUES (?, 0.5)", t0.Unix())
 	addSession(t, f.live, "lp1", t0.Add(10*time.Minute), 4)
+	// the real one has the EEG export price of a slot, the test version both prices
+	exec(t, f.live, "INSERT INTO tariffs_eeg (ts, price) VALUES (?, 0.05)", t0.Add(slot).Unix())
 
 	// the test version recorded
 	addSlot(t, f.dev, "grid", "grid", t0.Add(-slot), 99) // before the test time
@@ -43,7 +45,7 @@ func TestGiveBack(t *testing.T) {
 	addSlot(t, f.dev, "battery", "battery", t0.Add(slot), 2) // new entity
 	exec(t, f.dev, "INSERT INTO tariffs (ts, grid) VALUES (?, 0.9)", t0.Unix())
 	exec(t, f.dev, "INSERT INTO tariffs (ts, grid) VALUES (?, 0.7)", t0.Add(slot).Unix())
-	exec(t, f.dev, "INSERT INTO tariffs_eeg (ts, price) VALUES (?, 0.12)", t0.Add(slot).Unix())
+	exec(t, f.dev, "INSERT INTO tariffs_eeg (ts, price, \"import\") VALUES (?, 0.12, 0.14)", t0.Add(slot).Unix())
 	addSession(t, f.dev, "lp1", t0.Add(10*time.Minute), 6) // the real one has it
 	addSession(t, f.dev, "lp1", t0.Add(2*time.Hour), 9)
 	addSession(t, f.dev, "lp1", t0.Add(-time.Hour), 9) // before the test time
@@ -85,6 +87,8 @@ func TestGiveBack(t *testing.T) {
 	}(), 1e-9, "an existing price is not overwritten")
 	assert.Equal(t, 2, count(t, g, "SELECT COUNT(*) FROM tariffs"))
 	assert.Equal(t, 1, count(t, g, "SELECT COUNT(*) FROM tariffs_eeg"))
+	// per column: the price of the real one stays, the import price is added
+	assert.Equal(t, 1, count(t, g, "SELECT COUNT(*) FROM tariffs_eeg WHERE price = 0.05 AND \"import\" = 0.14"))
 
 	// the higher peak of the month, a later month added
 	assert.Equal(t, map[string]float64{"2026-12": 100, "2026-11": 4000, "2026-10": 3000}, months(t, g))

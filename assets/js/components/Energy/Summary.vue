@@ -32,7 +32,10 @@
 							<span v-else class="share fw-bold text-end tabular">{{
 								part.share
 							}}</span>
-							<span class="text-truncate">{{ part.label }}</span>
+							<!-- custom: with the EEG the long labels wrap, see eegSummary.ts -->
+							<span :class="eeg ? 'text-break' : 'text-truncate'">{{
+								part.label
+							}}</span>
 						</li>
 					</ul>
 				</div>
@@ -55,6 +58,7 @@ import { CURRENCY } from "@/types/evcc";
 import { pendingStat, type Flow, type FlowCo2, type FlowCost, type StatItem } from "./types";
 import { sinkCost } from "./mix";
 import { groupColor } from "./groups";
+import { eegRing, eegStats, type EegSummaryActive } from "./eegSummary"; // custom
 
 interface Ring {
 	key: string;
@@ -90,13 +94,15 @@ export default defineComponent({
 		cost: { type: Object as PropType<FlowCost> },
 		co2: { type: Object as PropType<FlowCo2> },
 		currency: { type: String as PropType<CURRENCY>, default: CURRENCY.EUR },
+		// custom: the energy community (EEG), see eegSummary.ts
+		eeg: { type: Object as PropType<EegSummaryActive | null>, default: null },
 	},
 	computed: {
 		rings(): Ring[] {
 			const used = (f: Flow) => f.to === "home" || f.to === "loadpoint";
 			const production = this.ring("production", this.$t("energy.flow.pv"), this.production, [
 				{
-					label: this.$t("main.energyflow.selfConsumption"),
+					label: this.$t("energy.eegSummary.consumption"), // custom: "Verbrauch", see eegSummary.ts
 					color: groupColor("pv"),
 					value: this.sum((f) => f.from === "pv" && used(f)),
 				},
@@ -223,7 +229,16 @@ export default defineComponent({
 			} else {
 				list.push(noCo2);
 			}
-			return list;
+			// custom: the energy community (EEG), see eegSummary.ts
+			return eegStats(list, this.eeg, {
+				flows: this.flows,
+				gridImport: this.gridImport,
+				cost: this.cost,
+				t: (k, p) => this.$t(k, p ?? {}),
+				fmtKWh: (v) => this.fmtKWh(v),
+				fmtPrice: (v) => this.fmtPricePerKWh(v, this.currency, false, false),
+				fmtPriceUnit: (v) => this.fmtPricePerKWh(v, this.currency),
+			});
 		},
 	},
 	methods: {
@@ -240,9 +255,13 @@ export default defineComponent({
 		ring(
 			key: string,
 			label: string,
-			total: number,
-			parts: { label: string; color: string; value: number; hidden?: boolean }[]
+			rawTotal: number, // custom: renamed, see eegSummary.ts
+			rawParts: { label: string; color: string; value: number; hidden?: boolean }[]
 		): Ring {
+			// custom: the energy community (EEG), see eegSummary.ts
+			const { total, parts } = eegRing(key, rawTotal, rawParts, this.eeg, (k, p) =>
+				this.$t(k, p ?? {})
+			);
 			const live = parts.filter((p) => !p.hidden);
 			const sum = live.reduce((acc, p) => acc + p.value, 0);
 			// the unit goes on its own line below the number

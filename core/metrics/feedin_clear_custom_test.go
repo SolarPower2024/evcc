@@ -40,7 +40,7 @@ func TestClearFeedIn(t *testing.T) {
 		require.NoError(t, persist(home, ts, 5, 0, nil, false))
 		require.NoError(t, persist(eeg, ts, 1, 0, nil, false))
 		require.NoError(t, PersistTariffs(ts, price(0.3), price(0.08), nil, nil))
-		require.NoError(t, PersistEegPrice(ts, 0.12))
+		require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.12), nil))
 	}
 
 	// the days 10 and 11 including, as the ui sends them

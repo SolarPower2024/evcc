@@ -76,7 +76,7 @@ func TestEegPriceRoutes(t *testing.T) {
 	slot := func(n int) time.Time { return base.Add(time.Duration(n) * 15 * time.Minute) }
 
 	for n := range 4 {
-		require.NoError(t, metrics.PersistEegPrice(slot(n), 0))
+		require.NoError(t, metrics.PersistEegPrices(slot(n), new(float64), nil))
 	}
 
 	r := mux.NewRouter()
@@ -301,4 +301,68 @@ func TestFeedInRecalcRoutes(t *testing.T) {
 		code, _ = call(method, pw, day, time.Now().AddDate(0, 0, 1))
 		assert.Equal(t, http.StatusBadRequest, code, method+" today")
 	}
+}
+
+// kind=import sets and deletes the import price, the export price stays; an
+// unknown kind is a 400
+func TestEegPriceRoutesKind(t *testing.T) {
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	require.NoError(t, metrics.SetupSchema())
+
+	base := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
+	price, imp := 0.08, 0.14
+	require.NoError(t, metrics.PersistEegPrices(base, &price, &imp))
+
+	r := mux.NewRouter()
+	for _, rt := range customDbRoutes() {
+		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
+	}
+	call := func(method string, extra url.Values) int {
+		q := url.Values{"from": {base.Format(time.RFC3339)}, "to": {base.Add(time.Hour).Format(time.RFC3339)}}
+		for k, v := range extra {
+			q[k] = v
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, "/metrics/tariffs/eeg?"+q.Encode(), nil))
+		return w.Code
+	}
+	row := func() (p, i *float64) {
+		var rows []struct {
+			Price  *float64
+			Import *float64
+		}
+		require.NoError(t, db.Instance.Table("tariffs_eeg").Find(&rows).Error)
+		require.Len(t, rows, 1)
+		return rows[0].Price, rows[0].Import
+	}
+
+	assert.Equal(t, http.StatusOK, call(http.MethodPut, url.Values{"price": {"0.2"}, "kind": {"import"}}))
+	p, i := row()
+	assert.Equal(t, 0.08, *p)
+	assert.Equal(t, 0.2, *i)
+
+	assert.Equal(t, http.StatusBadRequest, call(http.MethodPut, url.Values{"price": {"0.2"}, "kind": {"x"}}))
+	assert.Equal(t, http.StatusBadRequest, call(http.MethodDelete, url.Values{"kind": {"x"}}))
+
+	assert.Equal(t, http.StatusOK, call(http.MethodDelete, url.Values{"kind": {"import"}}))
+	p, i = row()
+	assert.Equal(t, 0.08, *p)
+	assert.Nil(t, i)
+}
+
+// a failing query of the summary is a 500, a bad parameter a 400
+func TestEegSummaryRouteStatus(t *testing.T) {
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	t.Cleanup(func() { db.Instance = nil })
+
+	get := func(q string) int {
+		w := httptest.NewRecorder()
+		eegSummaryHandler(w, httptest.NewRequest(http.MethodGet, "/eegsummary?"+q, nil))
+		return w.Code
+	}
+
+	assert.Equal(t, http.StatusBadRequest, get("from=yesterday"))
+	// no energy tables: the query fails
+	require.NoError(t, db.Instance.Exec("DROP TABLE IF EXISTS meters").Error)
+	assert.Equal(t, http.StatusInternalServerError, get(""))
 }

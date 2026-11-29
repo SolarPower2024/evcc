@@ -58,6 +58,7 @@
 						:cost="flow?.cost"
 						:co2="flow?.co2"
 						:currency="currency"
+						:eeg="eegSummaryActive"
 					/>
 					<Card
 						:title="overviewTitle"
@@ -509,6 +510,8 @@ import {
 	type FeedInSplit,
 	type FeedInSplitTotals,
 } from "../components/Energy/feedInEeg";
+import { eegActive } from "../utils/eeg";
+import { loadEegSummary, eegSummaryOf, type EegSummary } from "../components/Energy/eegSummary";
 import settings from "../settings";
 import formatter from "../mixins/formatter";
 import store from "../store";
@@ -631,6 +634,7 @@ export default defineComponent({
 			sourcesDetail: { owner: "", title: "", rows: [] } as SourcesDetail,
 			startDate: new Date(2020, 0, 1),
 			feedInSplit: [] as FeedInSplit[], // custom: see feedInEeg.ts
+			eegSummary: null as EegSummary | null, // custom: see eegSummary.ts
 		};
 	},
 	head() {
@@ -1188,12 +1192,20 @@ export default defineComponent({
 		},
 		// custom: export split by feed-in tariff, see feedInEeg.ts
 		feedInEeg(): FeedInSplitTotals | null {
-			if (!this.feedInSplit.length || !store.state.feedInEegEntity) return null;
+			if (!this.feedInSplit.length || !eegActive(store.state.eeg, "export")) return null;
 			return feedInSplitTotals(this.feedInSplit);
+		},
+		// custom: changes with the EEG setting, see eegSummary.ts
+		eegKey(): string {
+			return JSON.stringify(store.state.eeg ?? null);
+		},
+		// custom: the energy community in the summary, see eegSummary.ts
+		eegSummaryActive() {
+			return eegSummaryOf(this.eegSummary, store.state.eeg);
 		},
 		// custom: the EEG import as a green bar of its own, only while its counter is set
 		importEegSplit(): FeedInSplit[] {
-			return store.state.importEegEntity ? this.feedInSplit : [];
+			return store.state.eeg?.importEntity ? this.feedInSplit : [];
 		},
 		gridChartSeries(): HistorySeries[] {
 			return importEegSeries(this.gridSeries, this.importEegSplit);
@@ -1566,6 +1578,10 @@ export default defineComponent({
 	},
 	watch: {
 		homeSourcesDetail: "refreshSources",
+		// custom: the state arrives after a direct call, or the setting changes: load again
+		eegKey() {
+			this.loadFeedInSplit(this.fetchKey, this.requested);
+		},
 		// runs before the page re-renders for the new period: the place to note what
 		// the user is looking at
 		fetchKey() {
@@ -1666,6 +1682,7 @@ export default defineComponent({
 			this.loading = true;
 			const requestKey = this.fetchKey;
 			const span = this.requested;
+			this.eegSummary = null; // custom: no summary of another period
 			this.loadFeedInSplit(requestKey, span); // custom: see feedInEeg.ts
 			try {
 				const [flow, energy, tariffs] = await Promise.all([
@@ -1705,9 +1722,11 @@ export default defineComponent({
 				span.from,
 				span.to,
 				aggregateOf(span.period),
-				store.state.feedInEegEntity || store.state.importEegEntity
+				store.state.eeg?.exportEntity || store.state.eeg?.importEntity
 			);
 			if (requestKey === this.fetchKey) this.feedInSplit = split;
+			const eeg = await loadEegSummary(span.from, span.to, store.state.eeg);
+			if (requestKey === this.fetchKey) this.eegSummary = eeg;
 		},
 		fetchFlow(from: Date, to: Date) {
 			return api.get("history/flow", {

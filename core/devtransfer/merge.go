@@ -298,6 +298,44 @@ func mergePrices(ctx context.Context, conn *sql.Conn, since time.Time) (int, err
 		}
 		rows, _ := res.RowsAffected()
 		n += int(rows)
+
+		// the EEG row of a slot has a price per side: one the real one lacks is added
+		if table == "tariffs_eeg" {
+			filled, err := fillEegPrices(ctx, conn, since)
+			if err != nil {
+				return n, err
+			}
+			n += filled
+		}
+	}
+	return n, nil
+}
+
+// fillEegPrices fills the price columns of tariffs_eeg that are empty in dst
+// from src, per column (COALESCE(dst, src)); a price in dst stays
+func fillEegPrices(ctx context.Context, conn *sql.Conn, since time.Time) (int, error) {
+	dst, err := columns(ctx, conn, "main", "tariffs_eeg")
+	if err != nil {
+		return 0, err
+	}
+	src, err := columns(ctx, conn, "src", "tariffs_eeg")
+	if err != nil {
+		return 0, err
+	}
+
+	var n int
+	for _, c := range []string{"price", "import"} {
+		if !slices.Contains(dst, c) || !slices.Contains(src, c) {
+			continue
+		}
+
+		res, err := conn.ExecContext(ctx, fmt.Sprintf(`UPDATE main.tariffs_eeg SET "%[1]s" = (SELECT s."%[1]s" FROM src.tariffs_eeg s WHERE s.ts = main.tariffs_eeg.ts)
+			WHERE ts >= ? AND "%[1]s" IS NULL AND EXISTS (SELECT 1 FROM src.tariffs_eeg s WHERE s.ts = main.tariffs_eeg.ts AND s."%[1]s" IS NOT NULL)`, c), slotSince(since))
+		if err != nil {
+			return n, err
+		}
+		rows, _ := res.RowsAffected()
+		n += int(rows)
 	}
 	return n, nil
 }

@@ -74,12 +74,13 @@ const (
 	LmProfileActive    = "lmProfileActive"
 	LmProfileWallboxes = "lmProfileWallboxes" // loadpoints a profile can set the solar share of
 
-	// export under a second feed-in tariff, see core/site_feedin_eeg.go
+	// energy community (EEG), see core/site_eeg.go: a counter and a price each for
+	// the export (core/site_feedin_eeg.go) and the import (core/site_import_eeg.go)
 	FeedInEegEntity = "feedInEegEntity" // Home Assistant energy counter of the EEG export
-	TariffFeedInEeg = "tariffFeedInEeg" // published: current EEG price
-
-	// import from the energy community, shown in the grid chart, see core/site_import_eeg.go
 	ImportEegEntity = "importEegEntity" // Home Assistant energy counter of the EEG import
+	EegExportPrice  = "eegExportPrice"  // EEG feed-in price, currency per kWh
+	EegImportPrice  = "eegImportPrice"  // EEG import price, currency per kWh
+	Eeg             = "eeg"             // published: both pairs, counter and price
 
 	// log in daily files, see core/site_logfile.go
 	LogFile = "logFile"

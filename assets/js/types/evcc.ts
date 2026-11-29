@@ -1568,14 +1568,7 @@ export type MeterType =
   | "consumer"
   | "circuit";
 export type MeterTemplateUsage = "grid" | "pv" | "battery" | "charge" | "aux";
-export type TariffType =
-  | "grid"
-  | "feedIn"
-  | "feedInEeg" // custom: second feed-in tariff, see core/site_feedin_eeg.go
-  | "co2"
-  | "planner"
-  | "solar"
-  | "temperature";
+export type TariffType = "grid" | "feedIn" | "co2" | "planner" | "solar" | "temperature";
 
 // see https://stackoverflow.com/a/54178819
 type Omit<T, K extends keyof T> = Pick<T, Exclude<keyof T, K>>;

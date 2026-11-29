@@ -56,9 +56,13 @@ func deleteEegPricesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := metrics.DeleteEegPrices(from, to)
+	rows, err := metrics.DeleteEegPrices(from, to, r.URL.Query().Get("kind"))
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, err)
+		status := http.StatusInternalServerError
+		if errors.Is(err, metrics.ErrInvalidKind) {
+			status = http.StatusBadRequest
+		}
+		jsonError(w, status, err)
 		return
 	}
 
@@ -85,10 +89,10 @@ func setEegPricesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := metrics.SetEegPrices(from, to, price)
+	rows, err := metrics.SetEegPrices(from, to, price, r.URL.Query().Get("kind"))
 	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, metrics.ErrInvalidPrice) {
+		if errors.Is(err, metrics.ErrInvalidPrice) || errors.Is(err, metrics.ErrInvalidKind) {
 			status = http.StatusBadRequest
 		}
 		jsonError(w, status, err)

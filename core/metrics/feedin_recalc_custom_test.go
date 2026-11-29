@@ -48,7 +48,7 @@ func TestRecalcFeedIn(t *testing.T) {
 		require.NoError(t, persist(lp2, ts, lpB, 0, nil, false))
 		require.NoError(t, persist(eeg, ts, 1, 0, nil, false))
 		require.NoError(t, PersistTariffs(ts, price(0.3), price(0.08), nil, nil))
-		require.NoError(t, PersistEegPrice(ts, 0.12))
+		require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.12), nil))
 	}
 
 	// 10 + 1 + 2 - 3 - 2 - 1 - 1 = 6
@@ -79,7 +79,7 @@ func TestRecalcFeedIn(t *testing.T) {
 	assert.InDelta(t, 6, sum.NewEnergy, 1e-9)
 	// the EEG counter is 1 per slot, the rest at the standard price
 	assert.InDelta(t, 2*(0.12)+2*0.08, sum.OldRevenue, 1e-9)
-	assert.InDelta(t, 2*0.12+5*0.08, sum.NewRevenue, 1e-9, "the EEG counter stays, as in the history")
+	assert.InDelta(t, 0.12+5*0.08, sum.NewRevenue, 1e-9, "the EEG part is capped at the export of the slot")
 	assert.Zero(t, sum.Skipped)
 
 	// asking changes nothing
@@ -102,7 +102,7 @@ func TestRecalcFeedIn(t *testing.T) {
 	energy, revenue, err := FeedInSummary(from, to)
 	require.NoError(t, err)
 	assert.InDelta(t, 6, energy, 1e-9)
-	assert.InDelta(t, 2*0.12+5*0.08, revenue, 1e-9, "revenue is the new feed-in at the price")
+	assert.InDelta(t, 0.12+5*0.08, revenue, 1e-9, "revenue is the new feed-in at the price")
 
 	// feed-in of the grid: 2 slots outside stay (2 each), the range has 6 and 0
 	after := snapshot()

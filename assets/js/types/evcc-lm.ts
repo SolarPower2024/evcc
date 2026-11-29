@@ -199,6 +199,14 @@ export interface LmStatus {
   events: LmEvent[];
 }
 
+/** The energy community (EEG), see core/site_eeg.go. Prices in currency per kWh, null = not set. */
+export interface EegState {
+  importEntity: string;
+  importPrice: number | null;
+  exportEntity: string;
+  exportPrice: number | null;
+}
+
 /** State fields added by this fork. */
 export interface LmState {
   /** Snow on pv: the optimizer plans without solar yield, see core/site_snow.go. */
@@ -301,12 +309,8 @@ export interface LmState {
   lmAdvanced?: LmAdvanced;
   /** Uploaded load profile for the home consumption forecast, null = none. */
   lmHomeProfile?: LmHomeProfile | null;
-  /** Home Assistant counter of the export under the second feed-in tariff (EEG), empty = off. */
-  feedInEegEntity?: string;
-  /** Home Assistant counter of the import from the energy community (EEG), shown in the grid chart, empty = off. */
-  importEegEntity?: string;
-  /** Current price of the second feed-in tariff. */
-  tariffFeedInEeg?: number;
+  /** The energy community (EEG): counter and price of the import and the export, a pair counts with both. */
+  eeg?: EegState;
   /** Load management overview, only while circuits are configured. */
   lmStatus?: LmStatus;
   /** What peak shaving does with the battery, shown in the dialog of the battery page. */

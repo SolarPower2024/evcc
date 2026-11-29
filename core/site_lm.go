@@ -69,8 +69,8 @@ type lmState struct {
 
 	batteryShedUntil  time.Time      // battery grid charge hold-off after a shed
 	gridOnce          gridChargeOnce // one-time grid charging, see site_lm_once.go
-	eeg               feedInEegState // second feed-in tariff, see site_feedin_eeg.go
-	importEeg         feedInEegState // import from the energy community, see site_import_eeg.go
+	eeg               feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
+	importEeg         feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
 	batteryCircuit    api.Circuit    // resolved from the assignment
 	batteryCircuitRef string         // what batteryCircuit was resolved from
 	batteryLoad       *batteryLoad
@@ -121,13 +121,14 @@ func (site *Site) restoreCustom() {
 	site.publishLmAdvanced()
 	site.restoreFeedInEeg()
 	site.restoreImportEeg()
+	site.restoreEegPrices()
 	site.restoreLogFile()
 	site.restoreSnowCover()
 }
 
 // updateCustom runs the fork's per cycle work once the meters are read, before
 // upstream decides on battery grid charging and the battery mode: peak shaving,
-// the export under the second feed-in tariff, the battery identification and snow on pv
+// the energy community (EEG), the battery identification and snow on pv
 func (site *Site) updateCustom(state siteState) {
 	site.dropOrphanCircuits()
 	site.updatePeakCircuit() // before peak shaving, which takes the reading
@@ -135,6 +136,7 @@ func (site *Site) updateCustom(state siteState) {
 	site.updatePlanPower() // after peak shaving, which holds the limit
 	site.updateFeedInEeg()
 	site.updateImportEeg()
+	site.persistEegPrices(time.Now())
 	site.updateBatteryIdent()
 	site.updateSnowCover(time.Now())
 	site.saveLmEvents(false)

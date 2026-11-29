@@ -24,7 +24,7 @@ Part 1 describes the features, part 2 how the fork is kept maintainable.
 12. [Battery profiles](#12-battery-profiles)
 13. [Home consumption forecast](#13-home-consumption-forecast)
 14. [Battery identification](#14-battery-identification)
-15. [Second feed-in tariff (EEG)](#15-second-feed-in-tariff-eeg)
+15. [Energy community (EEG)](#15-energy-community-eeg)
 16. [Optimizer inputs](#16-optimizer-inputs)
 17. [Advanced settings](#17-advanced-settings)
 18. [Log file](#18-log-file)
@@ -877,56 +877,85 @@ Refreshed every 6 hours. With *Gemessene Werte verwenden* the optimizer and
 one-time grid charging use the measured values. See
 `core/site_battery_ident.go`.
 
-## 15. Second feed-in tariff (EEG)
+## 15. Energy community (EEG)
 
 Part of the export goes to an energy community at a fixed price, the rest gets
-the regular feed-in tariff. Tariffs: *Einspeisevergütung EEG hinzufügen* below
-the feed-in tariff (fixed price, 0 allowed); its card sets the Home Assistant
-counter of the EEG export (kWh, Wh or MWh).
+the regular feed-in tariff; where the plant takes part of its power from the
+community, that import has a price of its own. Everybody enters only the pair
+that applies: *Konfiguration › Tarife › EEG hinzufügen* has two pairs, each a
+Home Assistant counter (kWh, Wh or MWh) and a price (currency per kWh, 0
+allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
 
-- the counter is recorded per 15 minute slot by a collector of group `meter`
-  (`feedin-eeg`), which evcc keeps out of every balance; a changed counter
-  starts a fresh recording
-- the EEG price is stored per slot in `tariffs_eeg`
+- a pair counts only with counter **and** price; with one of them alone evcc
+  calculates as without the community (`POST /api/eeg`, body
+  `{importEntity, importPrice, exportEntity, exportPrice}`, answers 400 for a
+  pair that is not complete, a negative price or a counter Home Assistant does
+  not know as energy counter; nothing is applied then; only a changed counter is
+  checked, so a price can be changed while Home Assistant is down). The state `eeg` carries
+  both pairs, the settings are `feedInEegEntity`, `importEegEntity`,
+  `eegExportPrice` and `eegImportPrice`
+- the prices are fork settings, not an evcc tariff: the tariff type `feedInEeg` of
+  earlier versions is gone, the price is entered once again
+- each counter is recorded per 15 minute slot by a collector of group `meter`
+  (`feedin-eeg`, `import-eeg`), which evcc keeps out of every balance; a changed
+  counter starts a fresh recording
+- the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
+  export, `import` the import), once per slot: a price entered later does not
+  change past slots, one that is missing in the row of the running slot is added
 - `GET /api/feedinsplit?from&to&aggregate` returns per bucket: export, EEG,
-  regular = export − EEG, and the revenue of both
+  regular = export − EEG (the EEG part never exceeds the export of the slot), the revenue of both and the EEG import
+- `GET /api/eegsummary?from&to` returns the part of the energy community of a
+  period for the summary of the energy page (`core/metrics/eeg_summary_custom.go`;
+  evcc's flow calculation is not changed, the slots are read the same way and
+  attributed with evcc's `attribute`):
+  - import: the energy community feeds the plant as a pv system. Per slot the
+    counter, capped at the pv energy that reached home, loadpoints and battery
+    (what is exported is no EEG import), is EEG import: home first, then
+    loadpoints, the rest charges the battery (`importHome`, `importLoadpoint`,
+    `importBattery`)
+  - savings: evcc values own energy at the feed-in price. For the EEG import to
+    home and loadpoints the EEG import price counts instead: `costDelta` =
+    kWh × (import price − feed-in price), only for slots with grid price and
+    import price, without a feed-in price evcc values pv at 0 and so does the
+    delta (`deltaEnergy` is the kWh it covers)
+  - export: of the grid meter's export the counter is EEG (`exportEeg`, of it from
+    pv `exportEegPv`), the rest regular, with the revenue of both; only slots with
+    an export price are split
+  - slots without a price row (before the pair was complete) stay as evcc counts
+    them
 - only counters are used; pv control, load management and peak shaving are
   untouched
 - fix the stored price: the slots are written once, a price entered later does
   not change them. `DELETE /api/db/metrics/tariffs/eeg?from=<rfc3339>&to=<rfc3339>`
   removes the prices of the range (slots without a price count as without
-  revenue), `PUT /api/db/metrics/tariffs/eeg?from=…&to=…&price=0.082` sets the
-  price (currency per kWh, finite and not negative) of the stored slots in the
-  range; slots without a row stay without a price. Both bounds are required, the
-  group needs the admin password or the api key (`ensureDbAuth`), the change
+  revenue; a row without any price goes), `PUT /api/db/metrics/tariffs/eeg?from=…&to=…&price=0.082`
+  sets the price (currency per kWh, finite and not negative) of the stored slots in
+  the range; both take `kind=import` for the import price, the default is `export`; slots without a row stay without a price. Both bounds are required,
+  the group needs the admin password or the api key (`ensureDbAuth`), the change
   cannot be undone: back up first (Configuration, Backup)
 
-The energy page shows the split in the revenue tiles of its grid card: the
-regular feed-in and EEG as separate tiles, also without a grid price (chart and
-legend stay as upstream, one export color and "Einspeisung"); a tile whose revenue
-rounds to 0 is hidden (without a price its hint stays). The counter is not
-listed again among the additional meters (its collector is titled `feedin-eeg`).
-See `core/site_feedin_eeg.go`, `core/metrics/feedin_eeg_custom.go`.
+On the energy page the summary shows the community (only with a complete pair):
+the ring *Erzeugung* counts the own pv only (the EEG import is no production) and
+splits the export in *Einspeisung* and *EEG-Einspeisung*, the part *Verbrauch*
+(evcc's *Eigenverbrauch*) shrinks by the EEG import; the ring
+*Gesamtverbrauch* gets *EEG-Bezug* as a blue part of its own out of the pv. The
+autarky is unchanged (the community is no grid import), its subline names both:
+"225 kWh aus dem Netz, 60 kWh aus der EEG". The savings use the EEG import
+price for that energy: evcc's savings minus `costDelta`, "x statt y ct/kWh" with
+the same cost (`components/Energy/eegSummary.ts`). Without a complete pair the
+page is as evcc's, except for the word *Verbrauch*.
 
-### EEG import in the grid chart
+In the ui: *Konfiguration › Tarife* has the card *EEG* (en *Energy community*) with
+the rows *EEG-Bezug* and *EEG-Einspeisung*, each "x,x ct", "nicht festgelegt" or
+"unvollständig" (red, a pair with counter or price alone). *EEG hinzufügen*
+below the feed-in tariff opens the dialog with a section per pair (counter,
+checked against Home Assistant, and price in ct/kWh); it saves only when each
+section has both or none (`EegCard.vue`, `EegModal.vue`, `utils/eeg.ts`).
+The import needs to be set up in evcc as a pv system (the grid meter is the
+supplier only).
 
-Where the grid meter shows the supplier's import only and the part from the
-energy community is counted as pv, a second Home Assistant counter (kWh, Wh or
-MWh) meters the import from the community. Display only: balances, costs,
-self-sufficiency, charging sessions and every control stay as they are. The
-card of the EEG tariff has a second row *EEG-Bezug* for it (same dialog,
-`POST/DELETE /api/importeegentity`, checked like the export counter).
-
-- recorded per 15 minute slot by a collector of group `meter` (`import-eeg`),
-  which evcc keeps out of every balance, and not listed again among the meters;
-  a changed counter starts afresh (`TestImportEeg*`)
-- `GET /api/feedinsplit` also returns `importEeg` (kWh) per bucket
-- the grid chart shows it as a green bar of its own next to the import (a
-  series with its own color, never added to it) and a legend entry *EEG*, only
-  while the counter is set
-- the chart and legend of the export are as upstream ("Einspeisung")
-
-See `core/site_import_eeg.go`.
+See `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`,
+`core/metrics/feedin_eeg_custom.go`.
 
 ## 16. Optimizer inputs
 
@@ -1417,7 +1446,7 @@ the line of the last give back.
   own connection (`ATTACH` of the own database read only, so it is not locked, 5 s busy timeout, a locked real file is 409 and nothing changes):
   sessions after `since` that have no counterpart (same loadpoint and `created`, without `id`); entities and the
   slots (`meters`, mapped over group and name; counted as quarter hours), `tariffs` and `tariffs_eeg` from the quarter hour `since` lies in where the slot is
-  missing, an existing one is never overwritten; the rolled up days from the local midnight before `since` on are dropped
+  missing, an existing one is never overwritten (in `tariffs_eeg` an empty price or import column of an existing row is filled); the rolled up days from the local midnight before `since` on are dropped
   (`dropRollup`, a database without the tables is left as it is; `TestGiveBackDropsRollup`, `TestRollupTableNames`) (the last readings of an existing entity follow only if the
   test version recorded later than the real file, evcc custom carries on from them); peak: per month from the month of `since` the entry with the higher `peak`; devices:
   `configs` replaced; settings: `settings` replaced except `stateKeys` (`keys.go`: statistics and state of
@@ -1563,27 +1592,27 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `util/log.go` | `newLogger` writes to `logstash.Output` instead of `logstash.DefaultHandler`, which passes every line on to it and to the log file |
 | `cmd/root.go` | `logstash.CloseFile()` at the end of `runRoot`, after the shutdown functions; `forkUpdateCheck()` (always false, `cmd/root_custom.go`) in the condition of the update check: no "new version" hint in the fork, updates come with the add-on |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter |
-| `api/globalconfig/types.go`, `tariff/tariffs.go`, `cmd/setup.go`, `server/http_config_device_handler.go` | `feedInEeg` tariff: ref field, `Used`/`IsConfigured`, one `configureTariff` call, cleared on delete |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance`: the config page shows the switch of each stage of a heater in stages (`server/http_config_custom.go`) |
 | `server/http.go` | `addCustomSiteRoutes`: `api.Use(noCompressLogFiles)` before `handlers.CompressHandler` keeps the log file downloads uncompressed (`TestLogFileDownloadNotCompressed`); a route colliding with an evcc route is left out and logged; `setCustomAuth(auth)` in `RegisterSystemHandler` hands the authentication to the fork's configuration routes (see [Rules](#rules)); `addCustomDbRoutes(routes)` in the `api/db` block adds the EEG price routes and the feed-in routes of the debug area (`server/http_custom_db.go`; `GET`/`DELETE /api/db/metrics/feedin?from&to`, preview and set to 0, admin password like evcc's deletion routes; `TestFeedInRoutes`; `GET`/`POST /api/db/metrics/feedinrecalc?from&to`, recalculation from the energy balance, `TestFeedInRecalcRoutes`), a colliding route is left out and logged |
 | `assets/js/views/App.vue` | mounts `LoadManagement/GlobalModals.vue` |
 | `assets/js/views/Battery.vue` | mounts the battery cards and the profile selection; `gridChargeVisible` passes evcc's own condition through `priceCardVisible` (`utils/gridChargeMode.ts`): the price card is hidden for grid charging by soc only; the soc card has a `v-if` (`socCardShown`) and, like one-time charging, needs a battery that offers the charge mode (`chargeSupported`) and one-time charging a card of its own (`BatteryGridChargeOnceCard`) for price only; contract test: `utils/gridChargeMode.test.ts` and `TestForkHooksInPlace` |
 | `assets/js/views/Log.vue` | mounts `LogFile/LogFileButton.vue` next to the search field (`d-flex gap-2` on its column; beside the download button it did not fit on a phone); below `sm` the update and the search column get a row each (`col-12 col-sm-6`), so neither the update label nor the search is cut |
 | `assets/js/views/Forecast.vue` | `<SnowCoverSwitch />` under the solar chart (snow on pv as one choice); evcc's *adjust* switch stays in the card header |
-| `assets/js/views/Config.vue` | *Lastmanagement-Details* section, `LmConfigModals.vue`, EEG tariff card and add button, the *Debug* button in the System list (`openModal('debug')`, the dialog `DebugModal.vue` is mounted by `LmConfigModals.vue`; contract test `TestForkHooksInPlace`) |
+| `assets/js/views/Config.vue` | *Lastmanagement-Details* section, `LmConfigModals.vue`, the EEG card with its add button (`<EegCard :can-add>`, `EegCard.vue`), the *Debug* button in the System list (`openModal('debug')`, the dialog `DebugModal.vue` is mounted by `LmConfigModals.vue`; contract test `TestForkHooksInPlace`) |
 | `assets/js/components/BottomTabs/MoreMenu.vue` | mounts `LoadManagement/MoreMenuItems.vue` |
 | `assets/js/components/Config/LoadpointModal.vue` | mounts `PhaseSwitchFields.vue`, 3-phase labels and minimum while it is shown; default mode labels Aus/Smart/Ein for a heater in stages (`chargerIsStages`) |
 | `assets/js/components/Loadpoints/Loadpoint.vue`, `Mode.vue` | `chargerStages` prop, mode labels Aus/Smart/Ein for a heater in stages; `chargePowerEstimate` shown as "≈ 6 kW" (whole kW, fits a phone), formatted by `fmtPowerEstimate` (`utils/lmEnergyflow.ts`) |
 | `assets/js/components/Site/Site.vue` | energy flow gets `measuredLoadpoints(…)` (`utils/lmEnergyflow.ts`): a loadpoint with `chargePowerEstimated` is left out |
 | `assets/js/components/Config/DeviceTags.vue` | value `stages` shown as "ein · ein · aus" |
-| `assets/js/components/Config/TariffCard.vue`, `TariffModal.vue` | EEG counter in the EEG card, price templates for `feedInEeg`, planner price hint; `fixed-netz` after `fixed` in the generic list, `defaultPriceTemplate` and `priceTemplatesFor` (`utils/lmGridTariff.ts`): grid offers `fixed-netz` next to `fixed` and a new grid tariff starts with it, other types never offer it (contract test `TestGridFeeTemplateChoice`); `ref="lmBase"`, `provide` `lmGridFee` and `mounted` hand the entered grid fee to the zone form and summary, which show e.g. "10.2 ct − 20 % = 8.16 ct" |
+| `assets/js/components/Config/TariffModal.vue` | planner price hint; `fixed-netz` after `fixed` in the generic list, `defaultPriceTemplate` and `priceTemplatesFor` (`utils/lmGridTariff.ts`): grid offers `fixed-netz` next to `fixed` and a new grid tariff starts with it, other types never offer it (contract test `TestGridFeeTemplateChoice`); `ref="lmBase"`, `provide` `lmGridFee` and `mounted` hand the entered grid fee to the zone form and summary, which show e.g. "10.2 ct − 20 % = 8.16 ct" |
 | `assets/js/components/Config/PropertyField.vue` | `GridFeeZonesField` (`GridFeeZonesField.vue`) for the param `gridfeeZones` of the template `fixed-netz`, before evcc's zones field (contract test `TestGridFeeZonesHook`) |
 | `assets/js/components/ChargingPlans/Preview.vue`, `PlansSettings.vue` | `PlanPowerHint` (`PlanPowerHint.vue`, "(Peak-Grenze)"/"(Lastmanagement)" behind the power of the plan preview, only with a reason), `PlansSettings` hands `plan.powerReason` on (contract tests `PlanPowerHint.test.ts`, `TestForkHooksInPlace`) |
 | `assets/js/components/Energyflow/Energyflow.vue` | "(Netzladen)" label (`batteryChargeLabelKey` in `utils/lmEnergyflow.ts`) |
-| `assets/js/views/Energy.vue`, `assets/js/components/Energy/GridStats.vue` | EEG split of the grid revenue tiles, meters without the EEG counters, the EEG import as a series and legend entry of the grid chart (`gridChartSeries`, `importEegLegends`; chart and legend of the export as upstream); the EEG revenue tile selects the export side; the logic (`feedInEegStats`, `isExportKey`, `feedInEegExportKey`, `importEegSeries`, `importEegLegends`, `loadFeedInSplit`) is in `feedInEeg.ts`, the files only call it |
+| `assets/js/views/Energy.vue`, `assets/js/components/Energy/GridStats.vue` | EEG split of the grid revenue tiles, meters without the EEG counters, the EEG import as a series and legend entry of the grid chart (`gridChartSeries`, `importEegLegends`; chart and legend of the export as upstream); the EEG revenue tile selects the export side; `loadFeedInSplit` also fetches `eegsummary` (`eegSummaryActive`, the `:eeg` prop of the summary); the logic (`feedInEegStats`, `isExportKey`, `feedInEegExportKey`, `importEegSeries`, `importEegLegends`, `loadFeedInSplit`) is in `feedInEeg.ts`, the files only call it |
+| `assets/js/components/Energy/Summary.vue` | the summary of the energy page: `eeg` prop; `ring()` takes its total and parts from `eegRing` (the production ring shows the own pv and splits the export, the consumption ring gets the EEG import as a part of its own), the end of `stats` goes through `eegStats` (subline of the autarky, savings with the EEG import price), the label of the production part is *Verbrauch* (`energy.eegSummary.consumption`; evcc's `selfConsumption` stays on the home page); the logic is in `eegSummary.ts`; the parts are taken by position (used, battery, export / pv, battery, grid), contract tests `eegSummary.test.ts`, `TestForkHooksInPlace` |
 | `assets/js/components/Energy/GroupChart.vue` | `entryColors`: a series with a color of its own (`HistorySeries.color`, the EEG import) keeps it in a group without color picker, the other series are graded as before among themselves (`ownSeriesColors` in `feedInEeg.ts`); contract test `TestForkHooksInPlace` and `feedInEeg.test.ts` |
 | `assets/js/utils/version.ts`, `assets/js/components/AboutModal.vue` | `getShortVersion` drops a leading `v` before it sets one: the fork's tags (`v0.317.1-lm2`) carry it and the more menu and the about dialog showed `vv0.317.1-lm2`; the dialog shows the version as text, the evcc release page of the fork's tag does not exist (nightly keeps its commit link) |
-| `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `feedInEeg` tariff type; `PlanWrapper.powerReason` |
+| `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `PlanWrapper.powerReason` |
 | `i18n/de.json`, `i18n/en.json` | added texts only |
 
 ## Own files
@@ -1599,7 +1628,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | forecast | `core/site_load_weekday.go`, `core/site_load_manual.go`, `core/metrics/profile_custom.go` |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `assets/js/components/Energy/feedInEeg.ts` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |
@@ -1640,6 +1669,7 @@ tariff template; 16 plans with it only when it is the planner tariff).
 
 | evcc part | Fork feature | Relies on | Test |
 |---|---|---|---|
+| `attribute`, `sinkSlots`, `flowSlot` (`core/metrics/db_flow.go`) | 15 | `QueryEegSummary` reads the slots like evcc's flow calculation and splits pv with `attribute`, without a hook | `TestQueryEegSummaryExample`, `TestQueryEegSummaryCapAndOrder` |
 | order in `Site.update` (meters, `updatePower`, battery) | 2, 10, 11 | the fork's cycle after the power values, battery calls in order | `TestForkUpdateOrder` |
 | `requiredBatteryMode`, `batterySuggestionMode` | 11, 16 | evcc's own decision on hold and the optimizer's mode for the first battery | `TestLmGate*`, peak reserve tests, `TestBatterySuggestionModeContract` |
 | `GetGridPeakBaseline` (Externe Begrenzung → Netzbezugsspitze) | 11 | is the peak limit, 0 is off | `site_peak_limit_test.go` |
@@ -1693,6 +1723,14 @@ unused:
   checkout of the tests is shallow).
 - `TestWatchJsonPathsExist`: every file of `.github/upstream-check/watch.json` exists, every
   `paths` entry is a directory or the start of an existing file name.
+- Energy community (EEG): `TestEegPairRule` and `TestEegRoute` (a pair needs counter and price,
+  one of them alone is refused and changes nothing, 0 is a price, settings survive a restart),
+  `TestEegPersistPrices` and `TestPersistEegImportPrice` (prices once per slot, a later price
+  joins the row), `TestQueryEegSummaryExample` (the example: pv 240 of which 60 EEG, export 50 of
+  which 30 EEG, prices 30/11/14 ct, a battery giving 5 kWh: evcc's savings 37.05 become 35.25),
+  `TestQueryEegSummaryCapAndOrder`, `TestQueryEegSummaryNoPrice`; ui: `utils/eeg.test.ts`,
+  `eegSummary.test.ts` (the same example for rings and savings, without a pair nothing changes).
+  Headless: `testtools/steps_eegsum.mjs` (scenario `eegsum`).
 - `TestForkDeferHooks`: the hook in `restoreSettings` is a deferred call of the
   function body, with no return of evcc before it. A call at the end would be
   skipped by the first failing restore step, and the fork would start without its
@@ -1711,7 +1749,7 @@ unused:
 - Hooks with a name test only until now: `TestUpdateCircuitsIncludesBattery` (`circuitLoads`),
   `TestPreparePublishesPhaseSwitch` (`publishPhaseSwitch`),
   `TestGetLoadpointDynamicConfigPhaseSwitch` (`getLoadpointDynamicConfig`),
-  `TestTariffRefsFeedInEeg` and `TestCleanupTariffRefFeedInEeg` (`FeedInEeg`); the min and max power
+  the min and max power
   use of the per phase limits is in `forkHooks` and `TestEffectiveCurrent1p`.
 - `TestSwitchTemplateRatedPower`: the template *Home Assistant Switch* renders `ratedpower`
   only when given, and the rendered config reaches `SwitchSocket` (the template carries

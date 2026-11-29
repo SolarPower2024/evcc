@@ -35,7 +35,6 @@ func (site *Site) restoreImportEeg() {
 		}
 	}
 
-	site.publish(keys.ImportEegEntity, site.GetImportEegEntity())
 }
 
 // GetImportEegEntity returns the Home Assistant counter of the EEG import
@@ -51,10 +50,6 @@ func (site *Site) GetImportEegEntity() string {
 // SetImportEegEntity sets the Home Assistant energy counter of the EEG import,
 // in kWh, Wh or MWh. Empty turns the display off.
 func (site *Site) SetImportEegEntity(entity string) error {
-	if err := site.checkEegEntity(entity); err != nil {
-		return err
-	}
-
 	if entity == site.GetImportEegEntity() {
 		return nil
 	}
@@ -65,7 +60,6 @@ func (site *Site) SetImportEegEntity(entity string) error {
 
 	site.log.DEBUG.Println("set import eeg entity:", entity)
 	settings.SetString(keys.ImportEegEntity, entity)
-	site.publish(keys.ImportEegEntity, entity)
 
 	return nil
 }

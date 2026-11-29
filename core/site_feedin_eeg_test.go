@@ -7,7 +7,6 @@ import (
 	"github.com/benbjohnson/clock"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db"
-	"github.com/evcc-io/evcc/tariff"
 	"github.com/evcc-io/evcc/util"
 	"github.com/stretchr/testify/require"
 )
@@ -23,14 +22,11 @@ func TestFeedInEegInertWithoutCounter(t *testing.T) {
 	require.Empty(t, site.GetFeedInEegEntity())
 }
 
-func TestFeedInEegRecordsCounterAndPrice(t *testing.T) {
+func TestFeedInEegRecordsCounter(t *testing.T) {
 	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
 	t.Cleanup(func() { db.Instance = nil })
 
-	eeg, err := tariff.NewFixedFromConfig(map[string]any{"price": 0.0})
-	require.NoError(t, err)
-
-	site := &Site{log: util.NewLogger("test"), tariffs: &tariff.Tariffs{FeedInEeg: eeg}}
+	site := &Site{log: util.NewLogger("test")}
 	require.NoError(t, site.applyFeedInEegEntity("", false))
 
 	counter := 100.0
@@ -41,16 +37,10 @@ func TestFeedInEegRecordsCounterAndPrice(t *testing.T) {
 	counter += 1.5
 	site.updateFeedInEeg()
 
-	// price of the running slot persisted once, 0 included
+	// no price, no row
 	var count int64
 	require.NoError(t, db.Instance.Table("tariffs_eeg").Count(&count).Error)
-	require.Equal(t, int64(1), count)
-
-	now := time.Now()
-	site.persistFeedInEegPrice(now)
-	site.persistFeedInEegPrice(now.Add(15 * time.Minute))
-	require.NoError(t, db.Instance.Table("tariffs_eeg").Count(&count).Error)
-	require.Equal(t, int64(2), count)
+	require.Zero(t, count)
 
 	// the collector is a monitoring-only meter
 	var groups []string
