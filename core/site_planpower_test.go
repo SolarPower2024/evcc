@@ -35,7 +35,7 @@ func setPlanHome(site *Site, watts ...float64) {
 		req.TimeSeries.Dt = append(req.TimeSeries.Dt, 900)
 		req.TimeSeries.Gt = append(req.TimeSeries.Gt, float32(w/4)) // Wh per quarter hour
 	}
-	site.setPlanHomeForecast(req, site.planPower().now())
+	site.setPlanHomeForecast(req, site.planPower().now(), nil)
 }
 
 // repeat returns n times w

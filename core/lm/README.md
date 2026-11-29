@@ -1461,7 +1461,9 @@ the same where the room is above the wall box (20 A at the main circuit are
 
 `Loadpoint.GetPlanRequiredDuration` takes the plan power (one hook, before its
 lock), so the planner, the plan preview, the optimizer's fixed load, the
-preconditioning and the deadline check count alike. `EffectiveMaxPower` stays
+deadline check count alike. The late charging window evcc 0.320 adds to the
+home draw at the loadpoint power is capped to its circuits (`lmPrecondition` in
+`core/site_optimizer_lm.go`) and left out of the planner home draw. `EffectiveMaxPower` stays
 as it is: control, the optimizer's `CMax` and the site read it too. evcc's
 planner knows one power, not one per slot: a night low and a day high home draw
 is a mean over the window. Known gaps: evcc's choice of the next plan of a

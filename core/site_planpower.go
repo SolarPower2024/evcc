@@ -80,7 +80,10 @@ func (site *Site) updatePlanPower() {
 // per slot in Wh over the slot's seconds, from at on. It holds the home profile
 // without the vehicles the optimizer plans, with heating demand and the load of
 // vehicles it cannot model.
-func (site *Site) setPlanHomeForecast(req optimizer.OptimizationInput, at time.Time) {
+//
+// The late charging window evcc adds as fixed load (precondition, Wh per slot)
+// is the vehicle's own charging and is left out.
+func (site *Site) setPlanHomeForecast(req optimizer.OptimizationInput, at time.Time, precondition []float32) {
 	ts := req.TimeSeries
 
 	res := make([]planHomeSlot, 0, len(ts.Dt))
@@ -93,7 +96,11 @@ func (site *Site) setPlanHomeForecast(req optimizer.OptimizationInput, at time.T
 			continue
 		}
 		end := start.Add(time.Duration(dt) * time.Second)
-		res = append(res, planHomeSlot{start: start, end: end, power: float64(ts.Gt[i]) * 3600 / float64(dt)})
+		gt := ts.Gt[i]
+		if i < len(precondition) {
+			gt = max(gt-precondition[i], 0)
+		}
+		res = append(res, planHomeSlot{start: start, end: end, power: float64(gt) * 3600 / float64(dt)})
 		start = end
 	}
 
