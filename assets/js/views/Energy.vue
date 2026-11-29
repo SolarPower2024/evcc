@@ -1195,6 +1195,10 @@ export default defineComponent({
 			if (!this.feedInSplit.length || !eegActive(store.state.eeg, "export")) return null;
 			return feedInSplitTotals(this.feedInSplit);
 		},
+		// custom: changes with the EEG setting, see eegSummary.ts
+		eegKey(): string {
+			return JSON.stringify(store.state.eeg ?? null);
+		},
 		// custom: the energy community in the summary, see eegSummary.ts
 		eegSummaryActive() {
 			return eegSummaryOf(this.eegSummary, store.state.eeg);
@@ -1574,6 +1578,10 @@ export default defineComponent({
 	},
 	watch: {
 		homeSourcesDetail: "refreshSources",
+		// custom: the state arrives after a direct call, or the setting changes: load again
+		eegKey() {
+			this.loadFeedInSplit(this.fetchKey, this.requested);
+		},
 		// runs before the page re-renders for the new period: the place to note what
 		// the user is looking at
 		fetchKey() {
@@ -1674,6 +1682,7 @@ export default defineComponent({
 			this.loading = true;
 			const requestKey = this.fetchKey;
 			const span = this.requested;
+			this.eegSummary = null; // custom: no summary of another period
 			this.loadFeedInSplit(requestKey, span); // custom: see feedInEeg.ts
 			try {
 				const [flow, energy, tariffs] = await Promise.all([
