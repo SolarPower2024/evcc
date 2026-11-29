@@ -8,7 +8,6 @@ import (
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/metrics"
-	"github.com/evcc-io/evcc/db"
 	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/util"
 	"github.com/stretchr/testify/assert"
@@ -20,8 +19,7 @@ func TestGridPeakTarget(t *testing.T) {
 		_ = settings.Delete(keys.GridPeakBaseline)
 	})
 
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, metrics.SetupSchema())
+	metricsDB(t)
 
 	// one completed slot at 6 kW
 	clock := clock.NewMock()

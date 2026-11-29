@@ -3,9 +3,11 @@ package core
 import (
 	"testing"
 
+	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/core/types"
 	"github.com/evcc-io/evcc/db"
 	"github.com/evcc-io/evcc/db/settings"
+	"github.com/stretchr/testify/require"
 )
 
 // noSettingsDB keeps the settings in memory for the test. A test that leaves
@@ -62,5 +64,20 @@ func keepSettings(t *testing.T) {
 				settings.SetString(s.Key, v)
 			}
 		}
+	})
+}
+
+// metricsDB opens an in-memory database with the metrics tables for the test and
+// closes it afterwards, so it cannot reach tests that run later in a shuffled run
+func metricsDB(t *testing.T) {
+	t.Helper()
+	prev := db.Instance
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	require.NoError(t, metrics.SetupSchema())
+	t.Cleanup(func() {
+		if sqlDB, err := db.Instance.DB(); err == nil {
+			sqlDB.Close()
+		}
+		db.Instance = prev
 	})
 }

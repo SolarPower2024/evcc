@@ -98,7 +98,8 @@ jobs:
     name: Test order
     runs-on: ubuntu-latest
     # evcc's own newDeleteTestSite leaves its database open, which breaks evcc's
-    # TestProfilePercentile in some orders; reported, not blocking
+    # settings tests TestProfilePercentile and TestOptimizerRiskProfile in some
+    # orders; reported, not blocking
     continue-on-error: true
 
     steps:
@@ -113,7 +114,7 @@ jobs:
       - run: mkdir -p dist && touch dist/empty
 
       - name: Shuffled
-        run: CGO_ENABLED=0 go test -count=1 -shuffle=on -skip TestProfilePercentile ./core/ ./core/lm/... ./core/peak/ ./server/ ./util/logstash/ ./core/metrics/ ./core/circuit/
+        run: CGO_ENABLED=0 go test -count=1 -shuffle=on -skip 'TestProfilePercentile|TestOptimizerRiskProfile' ./core/ ./core/lm/... ./core/peak/ ./server/ ./util/logstash/ ./core/metrics/ ./core/circuit/
 
   ui:
     name: UI
