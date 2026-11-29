@@ -94,16 +94,20 @@ type lmState struct {
 	identUse bool
 	ident    []batteryIdentResult
 	identAt  time.Time
+
+	// price of the home battery's energy, see site_battery_price.go
+	batteryPrice batteryPriceState
 }
 
 // siteCustom is the state of this fork's features, one field in upstream's Site
 type siteCustom struct {
-	lm          lmState
-	peak        peakState
-	snow        snowState           // snow on pv, see site_snow.go
-	planPower   planPowerState      // limits and home draw for the charge planner, see site_planpower.go
-	export      exportForecastState // planned grid export as forecast in Home Assistant, see site_lm_export_forecast.go
-	peakCircuit peakCircuitState    // monthly peak from the main circuit meter, see site_peak_circuit.go
+	lm           lmState
+	peak         peakState
+	snow         snowState           // snow on pv, see site_snow.go
+	planPower    planPowerState      // limits and home draw for the charge planner, see site_planpower.go
+	export       exportForecastState // planned grid export as forecast in Home Assistant, see site_lm_export_forecast.go
+	peakCircuit  peakCircuitState    // monthly peak from the main circuit meter, see site_peak_circuit.go
+	eegOptimizer eegOptimizerState   // EEG share of the export for the optimizer, see site_optimizer_eeg.go
 }
 
 // restoreCustom restores the fork's settings, deferred at the start of upstream's
@@ -122,6 +126,7 @@ func (site *Site) restoreCustom() {
 	site.restoreFeedInEeg()
 	site.restoreImportEeg()
 	site.restoreEegPrices()
+	site.restoreBatteryPrice()
 	site.restoreLogFile()
 	site.restoreSnowCover()
 }
@@ -137,6 +142,7 @@ func (site *Site) updateCustom(state siteState) {
 	site.updateFeedInEeg()
 	site.updateImportEeg()
 	site.persistEegPrices(time.Now())
+	site.updateBatteryPrice()
 	site.updateBatteryIdent()
 	site.updateSnowCover(time.Now())
 	site.saveLmEvents(false)

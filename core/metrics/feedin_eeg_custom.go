@@ -29,6 +29,7 @@ type eegPrice struct {
 	Timestamp int64    `gorm:"column:ts;uniqueIndex"` // 15min boundary
 	Price     *float64 `gorm:"column:price"`          // EEG feed-in price, nil = none
 	Import    *float64 `gorm:"column:import"`         // EEG import price, nil = none
+	Battery   *float64 `gorm:"column:battery"`        // price of the home battery's energy, nil = none
 }
 
 func (eegPrice) TableName() string {
@@ -37,8 +38,33 @@ func (eegPrice) TableName() string {
 
 func init() {
 	db.Register(func(_ *gorm.DB) error {
-		return db.Instance.AutoMigrate(new(eegPrice))
+		return migrateEegPrices()
 	})
+}
+
+// migrateEegPrices creates the table. The costs per consumer take the prices of
+// it (eeg_flow_custom.go): days rolled up before the column of the battery price
+// existed were summed without them, so a table with rows and without that column
+// drops the rollup, which is rebuilt.
+func migrateEegPrices() error {
+	m := db.Instance.Migrator()
+	rebuild := false
+	if m.HasTable(new(eegPrice)) && !m.HasColumn(new(eegPrice), "battery") {
+		var n int64
+		if err := db.Instance.Model(new(eegPrice)).Count(&n).Error; err != nil {
+			return err
+		}
+		rebuild = n > 0
+	}
+
+	if err := db.Instance.AutoMigrate(new(eegPrice)); err != nil {
+		return err
+	}
+
+	if rebuild {
+		return ResetRollup()
+	}
+	return nil
 }
 
 // PersistEegPrices stores the EEG feed-in and import price of the slot starting at
@@ -54,6 +80,17 @@ func PersistEegPrices(ts time.Time, export, imp *float64) error {
 	}).Create(&eegPrice{Timestamp: ts.Unix(), Price: export, Import: imp}).Error
 }
 
+// PersistBatteryPrice stores the price of the home battery's energy for the slot
+// starting at ts, see core/site_battery_price.go. A price stored before is kept.
+func PersistBatteryPrice(ts time.Time, price float64) error {
+	return db.Instance.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "ts"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"battery": gorm.Expr("COALESCE(tariffs_eeg.battery, excluded.battery)"),
+		}),
+	}).Create(&eegPrice{Timestamp: ts.Unix(), Battery: &price}).Error
+}
+
 // FeedInSplit is the export of one bucket, split by feed-in tariff. Revenue
 // only covers slots with a known price.
 type FeedInSplit struct {
@@ -67,6 +104,9 @@ type FeedInSplit struct {
 	EegPriced       float64   `json:"eegPriced"` // kWh with a known EEG price
 	StandardPriced  float64   `json:"standardPriced"`
 	ImportEeg       float64   `json:"importEeg"` // kWh, import from the energy community, display only
+	// ExportCounted is the export of the slots that have a row of the EEG counter: the
+	// export before the counter was recorded is no part of an EEG share (not in the route)
+	ExportCounted float64 `json:"-"`
 }
 
 type feedInSlot struct {
@@ -131,6 +171,9 @@ func QueryFeedInSplit(from, to time.Time, aggregate string) ([]FeedInSplit, erro
 		b.Export += s.Export
 		b.Eeg += eeg
 		b.Standard += standard
+		if s.Eeg != nil {
+			b.ExportCounted += s.Export
+		}
 		if s.ImportEeg != nil {
 			b.ImportEeg += *s.ImportEeg
 		}
@@ -170,8 +213,9 @@ func DeleteEegPrices(from, to time.Time, kind string) (int64, error) {
 		return 0, errors.New("missing from/to")
 	}
 
+	// the costs per consumer of rolled up days use these prices, writeDays drops them
 	var rows int64
-	err = db.Instance.Transaction(func(tx *gorm.DB) error {
+	err = writeDays(from, to, func(tx *gorm.DB) error {
 		res := tx.Model(new(eegPrice)).
 			Where("ts >= ? AND ts < ? AND "+col+" IS NOT NULL", from.Unix(), to.Unix()).
 			Update(strings.Trim(col, `"`), nil)
@@ -181,21 +225,23 @@ func DeleteEegPrices(from, to time.Time, kind string) (int64, error) {
 		rows = res.RowsAffected
 
 		// a row without any price is of no use
-		return tx.Where(`ts >= ? AND ts < ? AND price IS NULL AND "import" IS NULL`, from.Unix(), to.Unix()).Delete(new(eegPrice)).Error
+		return tx.Where(`ts >= ? AND ts < ? AND price IS NULL AND "import" IS NULL AND battery IS NULL`, from.Unix(), to.Unix()).Delete(new(eegPrice)).Error
 	})
 	return rows, err
 }
 
-// ErrInvalidKind is returned for a price kind other than export or import
+// ErrInvalidKind is returned for a price kind other than export, import or battery
 var ErrInvalidKind = errors.New("invalid kind")
 
-// eegPriceColumn maps the kind of a price (export, the default, or import) to its column
+// eegPriceColumn maps the kind of a price (export, the default, import or battery) to its column
 func eegPriceColumn(kind string) (string, error) {
 	switch kind {
 	case "", "export":
 		return "price", nil
 	case "import":
 		return `"import"`, nil
+	case "battery":
+		return "battery", nil
 	}
 	return "", ErrInvalidKind
 }
@@ -214,8 +260,13 @@ func SetEegPrices(from, to time.Time, price float64, kind string) (int64, error)
 		return 0, ErrInvalidPrice
 	}
 
-	res := db.Instance.Model(new(eegPrice)).
-		Where("ts >= ? AND ts < ?", from.Unix(), to.Unix()).
-		Update(strings.Trim(col, `"`), price)
-	return res.RowsAffected, res.Error
+	var rows int64
+	err = writeDays(from, to, func(tx *gorm.DB) error {
+		res := tx.Model(new(eegPrice)).
+			Where("ts >= ? AND ts < ?", from.Unix(), to.Unix()).
+			Update(strings.Trim(col, `"`), price)
+		rows = res.RowsAffected
+		return res.Error
+	})
+	return rows, err
 }

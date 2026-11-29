@@ -43,6 +43,7 @@ var stateKeys = []string{
 	keys.LmProfileWallboxes,
 	keys.BatteryIdent,
 	keys.Eeg,
+	keys.EegOptimizerFeedIn,
 	keys.SnowAutoAvailable,
 }
 
@@ -76,6 +77,7 @@ var settingKeys = []string{
 	keys.ImportEegEntity,
 	keys.EegExportPrice,
 	keys.EegImportPrice,
+	keys.BatteryPriceEntity,
 	keys.LogFile,
 	keys.SnowCover,
 	keys.SnowAuto,

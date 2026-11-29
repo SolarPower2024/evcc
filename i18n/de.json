@@ -553,8 +553,12 @@
       "importTitle": "EEG-Bezug",
       "exportTitle": "EEG-Einspeisung",
       "entityLabel": "Energiezähler",
-      "importHelp": "Der Bezug muss in evcc als PV-Anlage eingetragen sein.",
-      "exportHelp": "Sensor in kWh, Wh oder MWh.",
+      "importHelp": "Der Bezug muss in evcc als PV-Anlage eingetragen sein. Ladevorgänge und Kosten je Verbraucher rechnen den EEG-Anteil mit diesem Preis.",
+      "exportHelp": "Sensor in kWh, Wh oder MWh. Der Optimizer rechnet die Einspeisung mit dem EEG-Anteil der letzten 28 Tage.",
+      "batteryTitle": "Hausakku",
+      "batteryLabel": "Mischpreis",
+      "batteryHelp": "Sensor in ct/kWh oder Währung/kWh. Preis je kWh aus dem Akku für Ladevorgänge und Kosten je Verbraucher. Leer oder ohne Wert: Einspeisetarif.",
+      "batteryNoValue": "kein Wert",
       "priceLabel": "Preis",
       "pairHint": "Zähler und Preis gehören zusammen.",
       "none": "nicht festgelegt",
@@ -1666,6 +1670,9 @@
         "price": "Preis"
       }
     }
+  },
+  "eegFeedIn": {
+    "note": "Einspeisung im Plan mit Mischpreis: im Schnitt {share} % EEG ({eeg}) und {rest} % Einspeisetarif ({feedin}), aus den letzten 28 Tagen."
   },
   "energy": {
     "battery": {

@@ -28,12 +28,14 @@ var forkHooks = []struct {
 	{"core/site.go", "Site.collectMeters", []string{"setPeakMeterRead"}},
 	{"core/site.go", "Site.update", []string{"updateCustom", "batteryGridChargeRequested", "updateBatteryModePeakAware"}},
 	{"core/site.go", "Site.updateLoadpoints", []string{"meteredPower"}},
+	{"core/site.go", "Site.updatePower", []string{"eegEffectivePrice"}},
 	{"core/site_battery.go", "Site.updateBatteryMode", []string{"lmGateBatteryMode"}},
 	{"core/site_circuits.go", "Site.updateCircuits", []string{"circuitLoads"}},
 	{"core/site_load_predictor.go", "Site.homeProfile", []string{"homeProfileCustom"}},
 	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy"}},
 	{"core/metrics/stats.go", "dailyPeakEnergy", []string{"since"}},
-	{"core/site_optimizer_request.go", "Site.optimizerRequest", []string{"optimizerGridTariff", "applyLmOptimizerInputs"}},
+	{"core/metrics/db_flow.go", "accumulate", []string{"eegFlowPrice"}},
+	{"core/site_optimizer_request.go", "Site.optimizerRequest", []string{"optimizerGridTariff", "applyLmOptimizerInputs", "eegFeedInRates"}},
 	{"core/site_optimizer.go", "Site.optimizerUpdate", []string{"lmOptimizerResult"}},
 	{"core/site_optimizer_result.go", "Site.addBatteryForecastTotals", []string{"lmForecastLowest"}},
 	{"core/loadpoint.go", "Loadpoint.syncCharger", []string{"isStagesCharger"}},
@@ -86,6 +88,7 @@ var forkUiHooks = []struct {
 	text []string
 }{
 	{"core/loadpoint.go", []string{"// custom: warned in Prepare"}},
+	{"assets/js/views/Optimize.vue", []string{"<EegFeedInNote", "EegFeedInNote, // custom"}},
 	{"assets/js/views/App.vue", []string{"<LmGlobalModals"}},
 	{"assets/js/components/Config/HemsModal.vue", []string{"=== \"static\"; // custom: the battery card", "=== \"static\" // custom: the battery card"}},
 	{"assets/js/views/Config.vue", []string{"<PeakShavingConfig", "<LmConfigModals", "<EegCard", "openModal('debug')"}},

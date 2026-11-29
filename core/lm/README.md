@@ -899,11 +899,70 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
 - each counter is recorded per 15 minute slot by a collector of group `meter`
   (`feedin-eeg`, `import-eeg`), which evcc keeps out of every balance; a changed
   counter starts a fresh recording
+- the import counter also gives the power the plant takes from the community
+  (`importEegPower`, W): the counter difference over the last 5 minutes of
+  readings, at least a minute apart, 0 without a complete pair or without a
+  reading for 10 minutes; a counter that goes back or is replaced starts the
+  window again. It is the truth over a session, only the moment lags by up to
+  the window (the power of the pv system it is set up as is the available one)
+- a counter or the battery entity that could not be resolved at the start (Home
+  Assistant not reachable) is resolved again in a later cycle, once a minute at most
+- the home battery has a price of its own, independent of the pairs: the Home
+  Assistant entity `batteryPriceEntity` (sensor or input_number, unit ct/kWh or
+  the plant's currency per kWh as code or sign such as EUR/kWh or €/kWh; Rp. or another currency is refused) with the mixed price of the stored energy
+  (`POST /api/eeg` takes it with the pairs, checked against Home Assistant when
+  it changes, 400 for another unit; the state `eeg` carries it and the current
+  value `batteryPrice` in the currency per kWh). It is read every cycle
+  (`core/site_battery_price.go`); with no value (unavailable, not a number,
+  negative) there is no price and evcc values the battery's energy at the
+  feed-in tariff as before. The first value of each slot is stored once in
+  `tariffs_eeg.battery`, so a price entered or changed later does not change
+  past slots (`kind=battery` for the fix routes below)
+- charging sessions: evcc prices what the loadpoints draw per cycle as grid share
+  × grid tariff + green share × feed-in tariff (`effectivePrice`, which gives the
+  price and the average price of a session). With a complete import pair or a
+  battery price the green part is split (`core/site_eeg_price.go`,
+  `eegEffectivePrice`): the EEG import that reaches the loadpoints (home first,
+  then loadpoints, the rest charges the battery; the power is `importEegPower`)
+  at the EEG import price, the discharge of the home battery at the battery
+  price (without a value: feed-in tariff), the rest (own pv) at the feed-in
+  tariff. pv and discharge split the green power as the energy page attributes it
+  (`metrics.LoadpointSources`: pv goes to the export and the home first, the battery
+  covers the rest), so the session and the costs per consumer agree. Without a pair and without a battery price it is evcc's price; the
+  solar share of a session and sessions already stored are not touched
 - the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
   export, `import` the import), once per slot: a price entered later does not
   change past slots, one that is missing in the row of the running slot is added
 - `GET /api/feedinsplit?from&to&aggregate` returns per bucket: export, EEG,
   regular = export − EEG (the EEG part never exceeds the export of the slot), the revenue of both and the EEG import
+- costs per consumer: evcc values every own energy at the feed-in tariff of the
+  slot. For the consumers and loadpoints of the energy page
+  (`core/metrics/eeg_flow_custom.go`, `eegFlowPrice`, called at the end of evcc's
+  `accumulate`) a slot with a row of EEG prices adds the difference to evcc's
+  cost (price − feed-in price, 0 without one, only slots with a grid price):
+  the EEG import that reached home and loadpoints at the EEG import price (the
+  split of the summary below, so the corrections of all consumers add up to its
+  `costDelta`; each consumer gets its part of the pv of its sink), the energy
+  from the battery to home and loadpoints at the battery price of the slot
+  (`tariffs_eeg.battery`, slots without one stay at the feed-in tariff). The
+  EEG part stays out of the flows of the whole site, because the savings of the
+  summary correct them with `costDelta`; the battery part is in both. Rolled up
+  days hold these costs: `PUT`/`DELETE` on the prices drop the rolled up days of
+  the range, and the first start with the battery column drops the whole
+  rollup once if the table has rows (it is rebuilt)
+- optimizer (`core/site_optimizer_eeg.go`): the optimizer gets a feed-in price per
+  slot (`PE`). With a complete export pair it is the blend of the EEG share of the
+  export of that hour of the day over the last 28 days (`QueryFeedInSplit` per
+  hour, read once per hour; a failing read keeps the last values, is tried again in the next hour and warned once) at the EEG price and the rest at the feed-in tariff of
+  the slot, so a dynamic tariff works too (`eegFeedInRates`, called right after
+  evcc's `feedInRates`). An hour with the export of fewer than 7 days keeps the
+  tariff. The blend never exceeds the grid price of the slot (else the optimizer
+  buys from the grid to sell to the community); without an export pair the request
+  is evcc's. The blend is published as
+  `eegOptimizerFeedIn` (`share` of the export that is EEG, `eegPrice`,
+  `feedInPrice`, the mean tariff of the plan; null while it is not used), the
+  optimizer page says so in one line (`EegFeedInNote.vue`). The value of the
+  battery's energy for the optimizer and the end of horizon value are not changed
 - `GET /api/eegsummary?from&to` returns the part of the energy community of a
   period for the summary of the energy page (`core/metrics/eeg_summary_custom.go`;
   evcc's flow calculation is not changed, the slots are read the same way and
@@ -950,7 +1009,11 @@ the rows *EEG-Bezug* and *EEG-Einspeisung*, each "x,x ct", "nicht festgelegt" or
 "unvollständig" (red, a pair with counter or price alone). *EEG hinzufügen*
 below the feed-in tariff opens the dialog with a section per pair (counter,
 checked against Home Assistant, and price in ct/kWh); it saves only when each
-section has both or none (`EegCard.vue`, `EegModal.vue`, `utils/eeg.ts`).
+section has both or none (`EegCard.vue`, `EegModal.vue`, `utils/eeg.ts`). A
+third section *Hausakku* (en *Home battery*) holds the entity of the battery's
+mixed price (field *Mischpreis*, empty = off, it needs no pair); the card shows
+a third row *Hausakku* with the current price ("4,8 ct"), "nicht festgelegt" or
+"kein Wert", and the card is there as soon as a pair or the entity is entered.
 The import needs to be set up in evcc as a pv system (the grid meter is the
 supplier only).
 
@@ -1573,14 +1636,15 @@ Every change in an evcc file. Check these when merging a new evcc version.
 
 | File | Change |
 | --- | --- |
-| `core/site.go` | `custom` field; `meteredPower` in `updateLoadpoints` (an assumed heater power stays in the home consumption); `restoreCustom` deferred at the start of `restoreSettings` (after the guard for tests, so it also runs when an evcc restore step returns an error); `updateCustom` after `updatePower`; `setPeakGridEnergy` in `updateGridMeter` (with `powerRead`: whether the grid power was read, evcc keeps the old value for a meter that is not available); `setPeakMeterRead` in `collectMeters` (the result of each power read: evcc leaves a failed read at 0 W without a mark); `batteryGridChargeRequested` and `updateBatteryModePeakAware` in place of evcc's calls |
+| `core/site.go` | `custom` field; `meteredPower` in `updateLoadpoints` (an assumed heater power stays in the home consumption); `restoreCustom` deferred at the start of `restoreSettings` (after the guard for tests, so it also runs when an evcc restore step returns an error); `updateCustom` after `updatePower`; `setPeakGridEnergy` in `updateGridMeter` (with `powerRead`: whether the grid power was read, evcc keeps the old value for a meter that is not available); `setPeakMeterRead` in `collectMeters` (the result of each power read: evcc leaves a failed read at 0 W without a mark); `batteryGridChargeRequested` and `updateBatteryModePeakAware` in place of evcc's calls; `updatePower` hands the loadpoints `eegEffectivePrice(...)` in place of `effectivePrice(greenShareLoadpoints)` (the EEG import and the battery at their own price, [section 15](#15-energy-community-eeg); contract tests `TestEegEffectivePriceLikeEvccWithoutConfig` (evcc's price without a pair and battery price), `TestEegEffectivePriceHookInUpdatePower`; follows evcc's `effectivePrice`, see `watch.json`) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` right after evcc decided the mode, before its §14a check (optimizer automatic mode; returns the mode unchanged without it) |
 | `core/site_circuits.go` | `circuitLoads()` instead of `loadpointsAsCircuitDevices()` (adds the battery) |
 | `core/site_load_predictor.go` | `homeProfileCustom` call in `homeProfile` |
 | `core/site_gridpeak.go` | `updateGridPeak` reads the collector through `gridPeakCollector` and gets the days of the month's peak from `gridPeakEnergy` (`core/site_peak_reset.go`: evcc's `DailyPeakEnergy`, or the quarter hours since a reset of the month's peak, one query per slot from the cache of the site, never both) |
 | `core/metrics/stats.go` | `dailyPeakEnergy` takes a start (`since`) next to the slot: the quarter hours before a reset of the month's peak do not count; zero = the whole month as evcc (`DailyPeakEnergySince` in `peak_reset_custom.go` with a cache of the caller, contract tests `TestDailyPeakEnergySince`, `TestDailyPeakEnergySinceCache`; follows evcc's `dailyPeakEnergy`, see `watch.json`) |
+| `core/metrics/db_flow.go` | `eegFlowPrice(acc, slots, perSlot, from, to)` at the end of `accumulate`: adds the difference of the EEG import price and the battery price to evcc's cost of the consumers and loadpoints (`core/metrics/eeg_flow_custom.go`, [section 15](#15-energy-community-eeg); contract tests `TestEegFlowPriceSumsToCostDelta`, `TestEegFlowPriceWithoutRows` (no price row: evcc's flows), `TestEegFlowPriceInRollup`; follows evcc's `accumulate`, `attribute` and `flowEntity.share`, see `watch.json`) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental` and `peakLimitAvailable` also on the static tab: the battery card links there |
-| `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff` for the grid price and `applyLmOptimizerInputs` where the request is assembled (`site_optimizer_request.go`), `lmOptimizerResult` after the solve (`site_optimizer.go`), `lmForecastLowest` for the forecast (`site_optimizer_result.go`) |
+| `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff` for the grid price, `eegFeedInRates` right after `feedInRates` (the export price with the EEG share, `core/site_optimizer_eeg.go`, [section 15](#15-energy-community-eeg); contract test `TestEegFeedInRatesHookBeforePE`, scenario `TestLmOptimizerScenarios/export_at_the_EEG_price`, follows evcc's `feedInRates` and the `PE` list, see `watch.json`) and `applyLmOptimizerInputs` where the request is assembled (`site_optimizer_request.go`), `lmOptimizerResult` after the solve (`site_optimizer.go`), `lmForecastLowest` for the forecast (`site_optimizer_result.go`) |
 | `core/site/api.go` | embeds `CustomAPI` |
 | `core/loadpoint.go` | `loadpointCustom` field; `setLimit` checks against `lp.lmCircuit()` and calls `done`, evcc's rule that a charging loadpoint keeps its minimum on a full circuit asks `keepsMin` (with the priorities on top, what a higher priority waits for is still shed); three `lp.lmm().Peek*` probes; `pvEnablePhases` (the phases a disabled charger starts on) decides on `enablePhaseCurrents`, `pvMaxCurrent` then takes the limits of those phases; 1p currents: restore and publish calls, phase scaling (`pvScalePhases`, `pvMaxCurrent`, `fastChargingPhases`, `boostPower`) asks `effectiveMinCurrentFor`/`effectiveMaxCurrentFor` (the 1p check in `pvScalePhases` through `min1pCurrentOr`: evcc's `minCurrent` without 1p values), `scalePhases` drops to `minCurrentScaleUp` before scaling up (3p min if above the 1p min), `pvMaxCurrent` projects a pending 1p switch with `projectPhaseSwitch1p` (wraps evcc's `projectPhaseSwitch`), `holdStage` (in front of the disable branch, behind the always-charge/battery return) keeps a heater in stages on its running stages until the disable delay has passed, the phase timers take `phaseScaleDelay` (scaling down: `phaseScaleDelay1p`, the disable delay when 1p is not sustainable and evcc disables instead), `batterySupported` projects a pending 1p switch with `projectPhaseSwitch1p`; `publishStages` after `publishPhaseSwitch`; `publishChargePower` instead of publishing `chargePower`, `meteredPower` for the energy collector and the charge rater (heater in stages without a power sensor); `NewLoadpointFromConfig` leaves out evcc's warning "poll mode may deplete your battery" (marked `// custom: warned in Prepare`, checked as a text mark in `forkUiHooks`, `TestLoadConfigDoesNotWarnPollMode`), `Prepare` calls `warnPollMode` in place of that warning (a vehicle from Home Assistant is polled from Home Assistant only: the warning stays only if a vehicle of the site is not one; none: silent; `TestWarnPollMode`, `TestWarnPollModeHomeAssistantTypes`, `TestWarnPollModeBehindWrapper`); `syncCharger` leaves out evcc's warning "current mismatch" in the branch that reads the current back from the charger when `isStagesCharger()` (a heater in stages reports its own current on purpose; the current is still adopted and published; contract test `TestSyncChargerStagesNoMismatchWarning`, other chargers keep the warning) |
 | `core/loadpoint_effective.go` | `effectiveMinCurrent`/`effectiveMaxCurrent` split per phase count (as in evcc PR 32505), min/max power use it |
@@ -1597,6 +1661,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/views/App.vue` | mounts `LoadManagement/GlobalModals.vue` |
 | `assets/js/views/Battery.vue` | mounts the battery cards and the profile selection; `gridChargeVisible` passes evcc's own condition through `priceCardVisible` (`utils/gridChargeMode.ts`): the price card is hidden for grid charging by soc only; the soc card has a `v-if` (`socCardShown`) and, like one-time charging, needs a battery that offers the charge mode (`chargeSupported`) and one-time charging a card of its own (`BatteryGridChargeOnceCard`) for price only; contract test: `utils/gridChargeMode.test.ts` and `TestForkHooksInPlace` |
 | `assets/js/views/Log.vue` | mounts `LogFile/LogFileButton.vue` next to the search field (`d-flex gap-2` on its column; beside the download button it did not fit on a phone); below `sm` the update and the search column get a row each (`col-12 col-sm-6`), so neither the update label nor the search is cut |
+| `assets/js/views/Optimize.vue` | `<EegFeedInNote />` (`components/Optimize/EegFeedInNote.vue`) under the header card, one line `small text-muted` while the plan values the export at a blended price (state `eegOptimizerFeedIn`, [section 15](#15-energy-community-eeg); `forkUiHooks`, `TestForkHooksInPlace`) |
 | `assets/js/views/Forecast.vue` | `<SnowCoverSwitch />` under the solar chart (snow on pv as one choice); evcc's *adjust* switch stays in the card header |
 | `assets/js/views/Config.vue` | *Lastmanagement-Details* section, `LmConfigModals.vue`, the EEG card with its add button (`<EegCard :can-add>`, `EegCard.vue`), the *Debug* button in the System list (`openModal('debug')`, the dialog `DebugModal.vue` is mounted by `LmConfigModals.vue`; contract test `TestForkHooksInPlace`) |
 | `assets/js/components/BottomTabs/MoreMenu.vue` | mounts `LoadManagement/MoreMenuItems.vue` |
@@ -1628,7 +1693,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | forecast | `core/site_load_weekday.go`, `core/site_load_manual.go`, `core/metrics/profile_custom.go` |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |
@@ -1731,6 +1796,17 @@ unused:
   `TestQueryEegSummaryCapAndOrder`, `TestQueryEegSummaryNoPrice`; ui: `utils/eeg.test.ts`,
   `eegSummary.test.ts` (the same example for rings and savings, without a pair nothing changes).
   Headless: `testtools/steps_eegsum.mjs` (scenario `eegsum`).
+  EEG in the bills: `TestImportEegPower*` (power from the counter: steady, window,
+  reset, stale), `TestBatteryPrice*` (units ct/kWh and EUR/kWh, wrong unit,
+  unavailable, restart, once per slot), `TestEegEffectivePrice*`/`TestEegBlend`
+  (charging price, evcc's without a pair and battery price),
+  `TestEegChargingPriceScenario` (only EEG 11 ct, only battery 4.8 ct, own pv 0),
+  `TestEegFlowPrice*` (corrections of the consumers add up to `costDelta`, battery
+  at the slot's price, rollup), `TestMigrateEegPrices*`, `TestEegFeedInRates*`
+  (blend per hour, fewer than 7 days, cached), scenario
+  `TestLmOptimizerScenarios/export_at_the_EEG_price`; ui: `utils/eeg.test.ts`;
+  headless `testtools/steps_eegbill_setup.mjs` once, then `steps_eegbill.mjs`
+  (scenario `eegbill`, local optimizer, binary from `build-ldflags.sh`).
 - `TestForkDeferHooks`: the hook in `restoreSettings` is a deferred call of the
   function body, with no return of evcc before it. A call at the end would be
   skipped by the first failing restore step, and the fork would start without its

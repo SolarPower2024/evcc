@@ -324,7 +324,7 @@ func fillEegPrices(ctx context.Context, conn *sql.Conn, since time.Time) (int, e
 	}
 
 	var n int
-	for _, c := range []string{"price", "import"} {
+	for _, c := range []string{"price", "import", "battery"} {
 		if !slices.Contains(dst, c) || !slices.Contains(src, c) {
 			continue
 		}

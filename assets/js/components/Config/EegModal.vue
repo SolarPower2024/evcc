@@ -67,6 +67,26 @@
 				</p>
 			</div>
 
+			<div class="mb-4" data-testid="eeg-section-battery">
+				<h6 class="mb-3">{{ $t("config.eeg.batteryTitle") }}</h6>
+
+				<FormRow
+					id="eeg-battery-entity"
+					:label="$t('config.eeg.batteryLabel')"
+					:help="$t('config.eeg.batteryHelp')"
+					optional
+				>
+					<input
+						id="eeg-battery-entity"
+						v-model="battery"
+						type="text"
+						class="form-control"
+						placeholder="sensor.battery_price"
+						data-testid="eeg-battery-entity"
+					/>
+				</FormRow>
+			</div>
+
 			<div class="mt-4 d-flex justify-content-between gap-2 flex-column flex-sm-row">
 				<button
 					type="button"
@@ -103,6 +123,7 @@ import formatter from "@/mixins/formatter";
 import store from "@/store";
 import api from "@/api";
 import {
+	eegBattery,
 	eegPair,
 	eegPairValid,
 	eegPriceFromInput,
@@ -132,6 +153,7 @@ export default defineComponent({
 				import: { entity: "", price: "" },
 				export: { entity: "", price: "" },
 			} as Record<EegSide, Pair>,
+			battery: "", // the mixed price of the home battery, an entity
 			initial: "",
 		};
 	},
@@ -146,7 +168,7 @@ export default defineComponent({
 			return this.pricePerKWhUnit(this.currency);
 		},
 		changed(): boolean {
-			return JSON.stringify(this.form) !== this.initial;
+			return JSON.stringify([this.form, this.battery]) !== this.initial;
 		},
 		valid(): boolean {
 			return this.sides.every((side) => this.pairOk(side) && this.priceOk(side));
@@ -170,7 +192,8 @@ export default defineComponent({
 				const { entity, price } = eegPair(store.state?.eeg, side);
 				this.form[side] = { entity, price: eegPriceToInput(price, this.factor) };
 			}
-			this.initial = JSON.stringify(this.form);
+			this.battery = eegBattery(store.state?.eeg).entity;
+			this.initial = JSON.stringify([this.form, this.battery]);
 		},
 		async save() {
 			this.saving = true;
@@ -182,6 +205,7 @@ export default defineComponent({
 					importPrice: this.priceOf("import"),
 					exportEntity: this.form.export.entity.trim(),
 					exportPrice: this.priceOf("export"),
+					batteryPriceEntity: this.battery.trim(),
 				});
 				(this.$refs["modal"] as unknown as { close(): void }).close();
 			} catch (e: any) {

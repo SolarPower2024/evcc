@@ -85,6 +85,7 @@ func (site *Site) optimizerRequest(battery []types.Measurement) (optimizer.Optim
 	grid := currentRates(site.optimizerGridTariff()) // custom: planner price, see core/site_optimizer_lm.go
 	planner := currentRates(site.GetTariff(api.TariffUsagePlanner))
 	feedIn := feedInRates(site.GetTariff(api.TariffUsageFeedIn), grid)
+	feedIn = site.eegFeedInRates(feedIn, grid) // custom: EEG share of the export at the EEG price, see core/site_optimizer_eeg.go
 
 	minLen := lo.Min([]int{len(grid), len(feedIn)})
 	if solarTariff != nil {

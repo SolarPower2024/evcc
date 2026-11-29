@@ -38,6 +38,7 @@ type feedInEegState struct {
 	priceSlot time.Time               // last slot whose price was persisted (export state only)
 	failing   bool                    // a failing read was logged
 	retryAt   time.Time               // no read before, after a timeout
+	readings  []eegReading            // recent counter readings, for the power (import state only)
 	clock     clock.Clock             // for tests, nil = real time
 }
 
@@ -179,6 +180,24 @@ func (site *Site) updateFeedInEeg() {
 	s.mu.Lock()
 	entity, get, c, wait := s.entity, s.get, s.collector, now.Before(s.retryAt)
 	s.mu.Unlock()
+
+	// Home Assistant was not reachable when the counter was resolved: resolve again, at
+	// most once per retry period
+	if entity != "" && get == nil && !wait {
+		if err := site.applyFeedInEegEntity(entity, false); err != nil {
+			s.mu.Lock()
+			warn := !s.failing
+			s.failing, s.retryAt = true, now.Add(eegRetry)
+			s.mu.Unlock()
+			if warn {
+				site.log.WARN.Printf("feed-in eeg: %s: %v", entity, err)
+			}
+			return
+		}
+		s.mu.Lock()
+		get, c = s.get, s.collector
+		s.mu.Unlock()
+	}
 
 	if get == nil || c == nil || wait {
 		return

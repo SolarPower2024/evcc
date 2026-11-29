@@ -31,6 +31,20 @@
 					{{ statusText(side) }}
 				</button>
 			</div>
+			<div class="eeg-row mt-2 d-flex gap-2 align-items-baseline" data-testid="eeg-battery">
+				<div class="label flex-grow-1 text-truncate">
+					{{ $t("config.eeg.batteryTitle") }}
+				</div>
+				<button
+					type="button"
+					class="btn btn-link p-0 value text-nowrap"
+					:title="battery.entity || undefined"
+					data-testid="eeg-battery-open"
+					@click.stop="openModal('eeg')"
+				>
+					{{ batteryText }}
+				</button>
+			</div>
 		</template>
 	</DeviceCard>
 	<NewDeviceButton
@@ -49,7 +63,14 @@ import NewDeviceButton from "./NewDeviceButton.vue";
 import formatter from "@/mixins/formatter";
 import store from "@/store";
 import { openModal } from "@/configModal";
-import { eegConfigured, eegPair, eegPairStatus, type EegSide } from "@/utils/eeg";
+import {
+	eegBattery,
+	eegBatteryStatus,
+	eegConfigured,
+	eegPair,
+	eegPairStatus,
+	type EegSide,
+} from "@/utils/eeg";
 
 // Custom extension: the card of the energy community (EEG) in the tariffs, a
 // pair each for import and export, see core/site_eeg.go. Without an entry it is
@@ -71,6 +92,20 @@ export default defineComponent({
 		},
 		currency() {
 			return store.state?.currency;
+		},
+		battery() {
+			return eegBattery(store.state?.eeg);
+		},
+		// the mixed price of the home battery, no pair needed
+		batteryText(): string {
+			switch (eegBatteryStatus(store.state?.eeg)) {
+				case "set":
+					return this.fmtPricePerKWh(this.battery.price ?? 0, this.currency, true);
+				case "noValue":
+					return this.$t("config.eeg.batteryNoValue");
+				default:
+					return this.$t("config.eeg.none");
+			}
 		},
 	},
 	methods: {

@@ -82,6 +82,12 @@ const (
 	EegImportPrice  = "eegImportPrice"  // EEG import price, currency per kWh
 	Eeg             = "eeg"             // published: both pairs, counter and price
 
+	// price of the home battery's energy, see core/site_battery_price.go
+	BatteryPriceEntity = "batteryPriceEntity" // Home Assistant entity of the mixed price per kWh
+
+	// published: the blended export price of the optimizer, see core/site_optimizer_eeg.go
+	EegOptimizerFeedIn = "eegOptimizerFeedIn"
+
 	// log in daily files, see core/site_logfile.go
 	LogFile = "logFile"
 

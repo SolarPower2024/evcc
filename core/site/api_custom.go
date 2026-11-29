@@ -112,10 +112,14 @@ type CustomAPI interface {
 
 // Eeg is the energy community (EEG): a pair of Home Assistant energy counter and
 // price (currency per kWh) for the import and one for the export. A pair counts
-// only with both, see core/site_eeg.go.
+// only with both, see core/site_eeg.go. The home battery's mixed price is an
+// entity of its own that does not depend on the pairs (core/site_battery_price.go);
+// BatteryPrice is its current value (currency per kWh), read only.
 type Eeg struct {
-	ImportEntity string   `json:"importEntity"`
-	ImportPrice  *float64 `json:"importPrice"`
-	ExportEntity string   `json:"exportEntity"`
-	ExportPrice  *float64 `json:"exportPrice"`
+	ImportEntity       string   `json:"importEntity"`
+	ImportPrice        *float64 `json:"importPrice"`
+	ExportEntity       string   `json:"exportEntity"`
+	ExportPrice        *float64 `json:"exportPrice"`
+	BatteryPriceEntity string   `json:"batteryPriceEntity"`
+	BatteryPrice       *float64 `json:"batteryPrice"`
 }
