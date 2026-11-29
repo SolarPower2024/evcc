@@ -916,6 +916,17 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   feed-in tariff as before. The first value of each slot is stored once in
   `tariffs_eeg.battery`, so a price entered or changed later does not change
   past slots (`kind=battery` for the fix routes below)
+- charging sessions: evcc prices what the loadpoints draw per cycle as grid share
+  × grid tariff + green share × feed-in tariff (`effectivePrice`, which gives the
+  price and the average price of a session). With a complete import pair or a
+  battery price the green part is split (`core/site_eeg_price.go`,
+  `eegEffectivePrice`): the EEG import that reaches the loadpoints (home first,
+  then loadpoints, the rest charges the battery; the power is `importEegPower`)
+  at the EEG import price, the discharge of the home battery at the battery
+  price (without a value: feed-in tariff), the rest (own pv) at the feed-in
+  tariff. pv and discharge share the green power in the proportion of their
+  power. Without a pair and without a battery price it is evcc's price; the
+  solar share of a session and sessions already stored are not touched
 - the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
   export, `import` the import), once per slot: a price entered later does not
   change past slots, one that is missing in the row of the running slot is added
@@ -1590,7 +1601,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 
 | File | Change |
 | --- | --- |
-| `core/site.go` | `custom` field; `meteredPower` in `updateLoadpoints` (an assumed heater power stays in the home consumption); `restoreCustom` deferred at the start of `restoreSettings` (after the guard for tests, so it also runs when an evcc restore step returns an error); `updateCustom` after `updatePower`; `setPeakGridEnergy` in `updateGridMeter` (with `powerRead`: whether the grid power was read, evcc keeps the old value for a meter that is not available); `setPeakMeterRead` in `collectMeters` (the result of each power read: evcc leaves a failed read at 0 W without a mark); `batteryGridChargeRequested` and `updateBatteryModePeakAware` in place of evcc's calls |
+| `core/site.go` | `custom` field; `meteredPower` in `updateLoadpoints` (an assumed heater power stays in the home consumption); `restoreCustom` deferred at the start of `restoreSettings` (after the guard for tests, so it also runs when an evcc restore step returns an error); `updateCustom` after `updatePower`; `setPeakGridEnergy` in `updateGridMeter` (with `powerRead`: whether the grid power was read, evcc keeps the old value for a meter that is not available); `setPeakMeterRead` in `collectMeters` (the result of each power read: evcc leaves a failed read at 0 W without a mark); `batteryGridChargeRequested` and `updateBatteryModePeakAware` in place of evcc's calls; `updatePower` hands the loadpoints `eegEffectivePrice(...)` in place of `effectivePrice(greenShareLoadpoints)` (the EEG import and the battery at their own price, [section 15](#15-energy-community-eeg); contract tests `TestEegEffectivePriceLikeEvccWithoutConfig` (evcc's price without a pair and battery price), `TestEegEffectivePriceHookInUpdatePower`; follows evcc's `effectivePrice`, see `watch.json`) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` right after evcc decided the mode, before its §14a check (optimizer automatic mode; returns the mode unchanged without it) |
 | `core/site_circuits.go` | `circuitLoads()` instead of `loadpointsAsCircuitDevices()` (adds the battery) |
 | `core/site_load_predictor.go` | `homeProfileCustom` call in `homeProfile` |
@@ -1645,7 +1656,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | forecast | `core/site_load_weekday.go`, `core/site_load_manual.go`, `core/metrics/profile_custom.go` |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |
