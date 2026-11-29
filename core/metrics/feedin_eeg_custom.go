@@ -10,6 +10,7 @@ package metrics
 import (
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/evcc-io/evcc/db"
@@ -77,14 +78,15 @@ type feedInSlot struct {
 	ImportEeg *float64
 }
 
-// splitSlot divides a slot's export: EEG as metered, the rest at the standard
-// feed-in tariff
+// splitSlot divides a slot's export: EEG as metered, at most the export, the rest
+// at the standard feed-in tariff
 func splitSlot(export float64, eeg *float64) (float64, float64) {
 	var e float64
 	if eeg != nil {
 		e = *eeg
 	}
-	return e, max(0, export-e)
+	e = max(0, min(e, export))
+	return e, export - e
 }
 
 // QueryFeedInSplit returns the export in [from,to) per bucket of the energy
@@ -159,18 +161,52 @@ var ErrInvalidPrice = errors.New("invalid price")
 // DeleteEegPrices removes the stored EEG prices of the slots in [from,to). The
 // count is the number of removed rows. Slots without a price count as without
 // revenue in the statistics.
-func DeleteEegPrices(from, to time.Time) (int64, error) {
+func DeleteEegPrices(from, to time.Time, kind string) (int64, error) {
+	col, err := eegPriceColumn(kind)
+	if err != nil {
+		return 0, err
+	}
 	if from.IsZero() || to.IsZero() {
 		return 0, errors.New("missing from/to")
 	}
 
-	res := db.Instance.Where("ts >= ? AND ts < ?", from.Unix(), to.Unix()).Delete(new(eegPrice))
-	return res.RowsAffected, res.Error
+	var rows int64
+	err = db.Instance.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(new(eegPrice)).
+			Where("ts >= ? AND ts < ? AND "+col+" IS NOT NULL", from.Unix(), to.Unix()).
+			Update(strings.Trim(col, `"`), nil)
+		if res.Error != nil {
+			return res.Error
+		}
+		rows = res.RowsAffected
+
+		// a row without any price is of no use
+		return tx.Where(`ts >= ? AND ts < ? AND price IS NULL AND "import" IS NULL`, from.Unix(), to.Unix()).Delete(new(eegPrice)).Error
+	})
+	return rows, err
+}
+
+// ErrInvalidKind is returned for a price kind other than export or import
+var ErrInvalidKind = errors.New("invalid kind")
+
+// eegPriceColumn maps the kind of a price (export, the default, or import) to its column
+func eegPriceColumn(kind string) (string, error) {
+	switch kind {
+	case "", "export":
+		return "price", nil
+	case "import":
+		return `"import"`, nil
+	}
+	return "", ErrInvalidKind
 }
 
 // SetEegPrices sets the price of the stored slots in [from,to). Slots without a
 // row stay without a price. The count is the number of changed rows.
-func SetEegPrices(from, to time.Time, price float64) (int64, error) {
+func SetEegPrices(from, to time.Time, price float64, kind string) (int64, error) {
+	col, err := eegPriceColumn(kind)
+	if err != nil {
+		return 0, err
+	}
 	if from.IsZero() || to.IsZero() {
 		return 0, errors.New("missing from/to")
 	}
@@ -180,6 +216,6 @@ func SetEegPrices(from, to time.Time, price float64) (int64, error) {
 
 	res := db.Instance.Model(new(eegPrice)).
 		Where("ts >= ? AND ts < ?", from.Unix(), to.Unix()).
-		Update("price", price)
+		Update(strings.Trim(col, `"`), price)
 	return res.RowsAffected, res.Error
 }

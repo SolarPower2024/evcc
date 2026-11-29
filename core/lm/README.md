@@ -890,7 +890,8 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   calculates as without the community (`POST /api/eeg`, body
   `{importEntity, importPrice, exportEntity, exportPrice}`, answers 400 for a
   pair that is not complete, a negative price or a counter Home Assistant does
-  not know as energy counter; nothing is applied then). The state `eeg` carries
+  not know as energy counter; nothing is applied then; only a changed counter is
+  checked, so a price can be changed while Home Assistant is down). The state `eeg` carries
   both pairs, the settings are `feedInEegEntity`, `importEegEntity`,
   `eegExportPrice` and `eegImportPrice`
 - the prices are fork settings, not an evcc tariff: the tariff type `feedInEeg` of
@@ -902,7 +903,7 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   export, `import` the import), once per slot: a price entered later does not
   change past slots, one that is missing in the row of the running slot is added
 - `GET /api/feedinsplit?from&to&aggregate` returns per bucket: export, EEG,
-  regular = export − EEG, the revenue of both and the EEG import
+  regular = export − EEG (the EEG part never exceeds the export of the slot), the revenue of both and the EEG import
 - `GET /api/eegsummary?from&to` returns the part of the energy community of a
   period for the summary of the energy page (`core/metrics/eeg_summary_custom.go`;
   evcc's flow calculation is not changed, the slots are read the same way and
@@ -914,8 +915,9 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
     `importBattery`)
   - savings: evcc values own energy at the feed-in price. For the EEG import to
     home and loadpoints the EEG import price counts instead: `costDelta` =
-    kWh × (import price − feed-in price), only for slots with grid price, feed-in
-    price and import price (`deltaEnergy` is the kWh it covers)
+    kWh × (import price − feed-in price), only for slots with grid price and
+    import price, without a feed-in price evcc values pv at 0 and so does the
+    delta (`deltaEnergy` is the kWh it covers)
   - export: of the grid meter's export the counter is EEG (`exportEeg`, of it from
     pv `exportEegPv`), the rest regular, with the revenue of both; only slots with
     an export price are split
@@ -926,9 +928,9 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
 - fix the stored price: the slots are written once, a price entered later does
   not change them. `DELETE /api/db/metrics/tariffs/eeg?from=<rfc3339>&to=<rfc3339>`
   removes the prices of the range (slots without a price count as without
-  revenue), `PUT /api/db/metrics/tariffs/eeg?from=…&to=…&price=0.082` sets the
-  export price (currency per kWh, finite and not negative) of the stored slots in
-  the range; slots without a row stay without a price. Both bounds are required,
+  revenue; a row without any price goes), `PUT /api/db/metrics/tariffs/eeg?from=…&to=…&price=0.082`
+  sets the price (currency per kWh, finite and not negative) of the stored slots in
+  the range; both take `kind=import` for the import price, the default is `export`; slots without a row stay without a price. Both bounds are required,
   the group needs the admin password or the api key (`ensureDbAuth`), the change
   cannot be undone: back up first (Configuration, Backup)
 
@@ -1444,7 +1446,7 @@ the line of the last give back.
   own connection (`ATTACH` of the own database read only, so it is not locked, 5 s busy timeout, a locked real file is 409 and nothing changes):
   sessions after `since` that have no counterpart (same loadpoint and `created`, without `id`); entities and the
   slots (`meters`, mapped over group and name; counted as quarter hours), `tariffs` and `tariffs_eeg` from the quarter hour `since` lies in where the slot is
-  missing, an existing one is never overwritten; the rolled up days from the local midnight before `since` on are dropped
+  missing, an existing one is never overwritten (in `tariffs_eeg` an empty price or import column of an existing row is filled); the rolled up days from the local midnight before `since` on are dropped
   (`dropRollup`, a database without the tables is left as it is; `TestGiveBackDropsRollup`, `TestRollupTableNames`) (the last readings of an existing entity follow only if the
   test version recorded later than the real file, evcc custom carries on from them); peak: per month from the month of `since` the entry with the higher `peak`; devices:
   `configs` replaced; settings: `settings` replaced except `stateKeys` (`keys.go`: statistics and state of
