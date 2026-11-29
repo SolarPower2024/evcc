@@ -24,8 +24,10 @@
 							:key="part.label"
 							class="d-flex align-items-baseline gap-2"
 						>
+							<!-- custom: with the EEG a wrapped label keeps the dot on its first line -->
 							<span
-								class="dot rounded-circle flex-shrink-0 align-self-center"
+								class="dot rounded-circle flex-shrink-0"
+								:class="eeg ? 'eeg-dot' : 'align-self-center'"
 								:style="{ backgroundColor: part.color }"
 							></span>
 							<span v-if="pending" class="share skeleton-value"></span>
@@ -294,5 +296,10 @@ export default defineComponent({
 }
 .share {
 	min-width: 2.5rem;
+}
+/* custom: centered on the first line of a wrapped label, see eegSummary.ts */
+.eeg-dot {
+	align-self: flex-start;
+	margin-top: calc((1lh - 0.75rem) / 2);
 }
 </style>
