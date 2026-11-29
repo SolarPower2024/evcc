@@ -312,3 +312,25 @@ func TestEegHoursFailureCachedPerHour(t *testing.T) {
 	in := hourRates(map[int]float64{12: 0.08})
 	assert.Equal(t, in, fresh.eegFeedInRates(in, nil))
 }
+
+// The cap finds the grid price when the tariffs have another raster: hourly feed-in
+// against a grid price per 15 minutes takes the lowest quarter of the hour, a
+// feed-in quarter the hour of the grid price that covers it.
+func TestEegFeedInRatesCapOtherRaster(t *testing.T) {
+	site, _ := eegOptimizerSite(t, sitePricePtr(0.14), eegHistory{hour: 12, days: 8, export: 4, eeg: 4})
+
+	noon := time.Date(2026, 10, 10, 12, 0, 0, 0, time.Local)
+	var quarters api.Rates
+	for i, v := range []float64{0.30, 0.11, 0.25, 0.30} {
+		start := noon.Add(time.Duration(i) * 15 * time.Minute)
+		quarters = append(quarters, api.Rate{Start: start, End: start.Add(15 * time.Minute), Value: v})
+	}
+
+	in := api.Rates{{Start: noon, End: noon.Add(time.Hour), Value: 0.08}}
+	out := site.eegFeedInRates(in, quarters)
+	assert.InDelta(t, 0.11, out[0].Value, 1e-9, "hourly feed-in: lowest grid quarter")
+
+	q := api.Rates{{Start: noon.Add(15 * time.Minute), End: noon.Add(30 * time.Minute), Value: 0.08}}
+	out = site.eegFeedInRates(q, hourRates(map[int]float64{12: 0.10}))
+	assert.InDelta(t, 0.10, out[0].Value, 1e-9, "feed-in quarter: the covering grid hour")
+}

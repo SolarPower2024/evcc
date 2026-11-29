@@ -138,11 +138,6 @@ func (site *Site) eegFeedInRates(feedIn, grid api.Rates) api.Rates {
 		return feedIn
 	}
 
-	gridAt := make(map[time.Time]float64, len(grid))
-	for _, g := range grid {
-		gridAt[g.Start] = g.Value
-	}
-
 	res := make(api.Rates, len(feedIn))
 	for i, r := range feedIn {
 		plain += r.Value
@@ -151,7 +146,7 @@ func (site *Site) eegFeedInRates(feedIn, grid api.Rates) api.Rates {
 			blend := share**price + (1-share)*r.Value
 			// never above the grid price of the slot: the optimizer would buy at the
 			// grid price to sell at the blend
-			if g, ok := gridAt[r.Start]; ok {
+			if g, ok := eegGridCap(grid, r); ok {
 				blend = min(blend, max(g, r.Value))
 			}
 			r.Value = blend
@@ -166,4 +161,22 @@ func (site *Site) eegFeedInRates(feedIn, grid api.Rates) api.Rates {
 	})
 
 	return res
+}
+
+// eegGridCap is the lowest grid price in the time of the feed-in slot r. The two
+// tariffs need not share a raster (15 minutes and an hour, or shifted).
+func eegGridCap(grid api.Rates, r api.Rate) (float64, bool) {
+	end := r.End
+	if !end.After(r.Start) {
+		end = r.Start.Add(time.Nanosecond)
+	}
+
+	var res float64
+	var ok bool
+	for _, g := range grid {
+		if g.Start.Before(end) && g.End.After(r.Start) && (!ok || g.Value < res) {
+			res, ok = g.Value, true
+		}
+	}
+	return res, ok
 }
