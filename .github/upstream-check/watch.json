@@ -128,6 +128,12 @@
       "paths": ["core/metrics/"]
     },
     {
+      "name": "Eine Monatsspitze: abgeschlossene Viertelstunden aus den Metriken (Batterie-Grenze und Statistik)",
+      "files": ["core/site_peak_month.go", "core/metrics/peak_completed_custom.go", "core/site_peak_limit.go"],
+      "keywords": ["dailyPeakEnergy", "DailyPeakEnergy", "recovered", "slotRecovered", "slotMeasured", "SlotDuration"],
+      "paths": ["core/metrics/stats.go", "core/metrics/db.go", "core/metrics/collector.go", "core/site_gridpeak.go"]
+    },
+    {
       "name": "Optimizer: Automatikmodus und Planer",
       "files": [
         "core/site_optimizer_lm.go",
