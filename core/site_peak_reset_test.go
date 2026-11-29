@@ -25,8 +25,7 @@ func resetSite(t *testing.T) (*Site, *metrics.Collector, *clock.Mock) {
 		_ = settings.Delete(keys.PeakMonths)
 	})
 
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, metrics.SetupSchema())
+	metricsDB(t)
 
 	clk := clock.NewMock()
 	clk.Set(time.Date(2026, 10, 24, 12, 0, 0, 0, time.Local))
