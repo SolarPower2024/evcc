@@ -909,7 +909,7 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   Assistant not reachable) is resolved again in a later cycle, once a minute at most
 - the home battery has a price of its own, independent of the pairs: the Home
   Assistant entity `batteryPriceEntity` (sensor or input_number, unit ct/kWh or
-  a currency per kWh such as EUR/kWh) with the mixed price of the stored energy
+  the plant's currency per kWh as code or sign such as EUR/kWh or €/kWh; Rp. or another currency is refused) with the mixed price of the stored energy
   (`POST /api/eeg` takes it with the pairs, checked against Home Assistant when
   it changes, 400 for another unit; the state `eeg` carries it and the current
   value `batteryPrice` in the currency per kWh). It is read every cycle

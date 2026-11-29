@@ -46,13 +46,32 @@ func (site *Site) batteryPrice() *batteryPriceState {
 	return &site.lms().batteryPrice
 }
 
-// batteryPriceFactor is the factor from the unit of the entity to currency per
-// kWh: cents are a hundredth of the currency, a currency code or sign per kWh is
-// the currency itself
-func batteryPriceFactor(unit string) (float64, error) {
+// currencySymbols are the signs a price may carry in front of /kWh next to the code
+var currencySymbols = map[string]string{"EUR": "€", "USD": "$", "GBP": "£", "CHF": "Fr."}
+
+// currencyCode is the currency of the plant, EUR where none is set
+func (site *Site) currencyCode() string {
+	site.RLock()
+	defer site.RUnlock()
+
+	if site.tariffs != nil {
+		if code := site.tariffs.Currency.String(); code != "" && code != "XXX" {
+			return code
+		}
+	}
+	return "EUR"
+}
+
+// batteryPriceFactor is the factor from the unit of the entity to the currency per
+// kWh: cents are a hundredth of the currency, the currency of the plant (code or
+// sign) per kWh is the currency itself. Other units are refused: a price in another
+// currency or subunit would be taken for a wrong amount.
+func batteryPriceFactor(unit, currency string) (float64, error) {
+	invalid := fmt.Errorf("must be a price per kWh in ct or %s, not %q", currency, unit)
+
 	cur, ok := strings.CutSuffix(unit, "/kWh")
 	if !ok || cur == "" {
-		return 0, fmt.Errorf("must be a price per kWh (ct/kWh or EUR/kWh), not %q", unit)
+		return 0, invalid
 	}
 
 	switch strings.ToLower(cur) {
@@ -60,20 +79,17 @@ func batteryPriceFactor(unit string) (float64, error) {
 		return 0.01, nil
 	}
 
-	// a currency: letters of a code (EUR, USD) or a sign
-	for _, r := range cur {
-		if r >= '0' && r <= '9' {
-			return 0, fmt.Errorf("must be a price per kWh (ct/kWh or EUR/kWh), not %q", unit)
-		}
+	if strings.EqualFold(cur, currency) || (currencySymbols[currency] != "" && cur == currencySymbols[currency]) {
+		return 1, nil
 	}
 
-	return 1, nil
+	return 0, invalid
 }
 
 // batteryPriceOf is the price per kWh in the currency a state says. A state
 // that is not a number (unavailable, unknown), not finite or negative is none.
-func batteryPriceOf(state homeassistant.StateResponse) (float64, error) {
-	factor, err := batteryPriceFactor(state.Attributes.UnitOfMeasurement)
+func batteryPriceOf(state homeassistant.StateResponse, currency string) (float64, error) {
+	factor, err := batteryPriceFactor(state.Attributes.UnitOfMeasurement, currency)
 	if err != nil {
 		return 0, err
 	}
@@ -164,7 +180,7 @@ func (site *Site) checkBatteryPriceEntity(entity string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", entity, err)
 	}
-	if _, err := batteryPriceFactor(state.Attributes.UnitOfMeasurement); err != nil {
+	if _, err := batteryPriceFactor(state.Attributes.UnitOfMeasurement, site.currencyCode()); err != nil {
 		return fmt.Errorf("%s %w", entity, err)
 	}
 
@@ -190,7 +206,7 @@ func (site *Site) applyBatteryPriceEntity(entity string) error {
 			if err != nil {
 				return 0, err
 			}
-			return batteryPriceOf(state)
+			return batteryPriceOf(state, site.currencyCode())
 		}
 	}
 

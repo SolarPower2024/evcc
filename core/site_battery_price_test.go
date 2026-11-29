@@ -25,6 +25,17 @@ func priceState(state, unit string) homeassistant.StateResponse {
 // ct/kWh is a hundredth of the currency, a currency per kWh is taken as it is,
 // everything else is no price. A value that is no number, negative or not finite is none.
 func TestBatteryPriceUnits(t *testing.T) {
+	// the currency of the plant counts: a franc plant takes CHF and Fr., not EUR
+	chf, err := batteryPriceOf(priceState("0.048", "CHF/kWh"), "CHF")
+	require.NoError(t, err)
+	assert.InDelta(t, 0.048, chf, 1e-12)
+	_, err = batteryPriceOf(priceState("0.048", "Fr./kWh"), "CHF")
+	assert.NoError(t, err)
+	_, err = batteryPriceOf(priceState("0.048", "EUR/kWh"), "CHF")
+	assert.Error(t, err)
+	_, err = batteryPriceOf(priceState("0.048", "€/kWh"), "EUR")
+	assert.NoError(t, err)
+
 	for _, tc := range []struct {
 		state, unit string
 		want        float64
@@ -34,7 +45,12 @@ func TestBatteryPriceUnits(t *testing.T) {
 		{"4.7896", "Cent/kWh", 0.047896, true},
 		{"0.048", "EUR/kWh", 0.048, true},
 		{"0.048", "€/kWh", 0.048, true},
-		{"0.048", "CHF/kWh", 0.048, true},
+		{"0.048", "eur/kWh", 0.048, true},
+		{"4.8", "Rp./kWh", 0, false},
+		{"0.048", "CHF/kWh", 0, false},
+		{"0.048", "USD/kWh", 0, false},
+		{"0.048", "$/kWh", 0, false},
+		{"0.048", "/kWh", 0, false},
 		{"0", "ct/kWh", 0, true},
 		{"400", "kWh", 0, false},
 		{"400", "W", 0, false},
@@ -46,7 +62,7 @@ func TestBatteryPriceUnits(t *testing.T) {
 		{"NaN", "ct/kWh", 0, false},
 		{"Inf", "EUR/kWh", 0, false},
 	} {
-		v, err := batteryPriceOf(priceState(tc.state, tc.unit))
+		v, err := batteryPriceOf(priceState(tc.state, tc.unit), "EUR")
 		if !tc.ok {
 			assert.Error(t, err, "%s %s", tc.state, tc.unit)
 			continue
