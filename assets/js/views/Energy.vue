@@ -1195,9 +1195,18 @@ export default defineComponent({
 			if (!this.feedInSplit.length || !eegActive(store.state.eeg, "export")) return null;
 			return feedInSplitTotals(this.feedInSplit);
 		},
-		// custom: changes with the EEG setting, see eegSummary.ts
+		// custom: changes with the EEG setting, see eegSummary.ts; not with the live
+		// battery price, the history keeps the price stored per slot
 		eegKey(): string {
-			return JSON.stringify(store.state.eeg ?? null);
+			const e = store.state.eeg;
+			if (!e) return "null";
+			return JSON.stringify([
+				e.importEntity,
+				e.importPrice,
+				e.exportEntity,
+				e.exportPrice,
+				e.batteryPriceEntity,
+			]);
 		},
 		// custom: the energy community in the summary, see eegSummary.ts
 		eegSummaryActive() {
