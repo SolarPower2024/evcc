@@ -1664,6 +1664,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `core/circuit/circuit.go` | over power logged via `overPowerLog()` (info, no ui notification) |
 | `charger/switchsocket.go` | `RatedPower` config field |
 | `util/log.go` | `newLogger` writes to `logstash.Output` instead of `logstash.DefaultHandler`, which passes every line on to it and to the log file |
+| `util/homeassistant/zeroconf.go` | `init` starts the Home Assistant discovery only outside test binaries (`testing.Testing()`): its goroutine reads `time.Local`, which the metrics tests set, so the race detector of the fork tests failed at random (contract test `TestForkHooksInPlace`) |
 | `cmd/root.go` | `logstash.CloseFile()` at the end of `runRoot`, after the shutdown functions; `forkUpdateCheck()` (always false, `cmd/root_custom.go`) in the condition of the update check: no "new version" hint in the fork, updates come with the add-on |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance`: the config page shows the switch of each stage of a heater in stages (`server/http_config_custom.go`) |

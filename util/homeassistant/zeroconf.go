@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"testing"
 
 	"github.com/evcc-io/evcc/util"
 	"github.com/libp2p/zeroconf/v2"
@@ -16,6 +17,10 @@ var (
 )
 
 func init() {
+	// custom: no discovery in test binaries, its goroutine reads time.Local while tests set it (race detector)
+	if testing.Testing() {
+		return
+	}
 	go scan()
 }
 
