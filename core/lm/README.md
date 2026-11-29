@@ -903,6 +903,24 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   change past slots, one that is missing in the row of the running slot is added
 - `GET /api/feedinsplit?from&to&aggregate` returns per bucket: export, EEG,
   regular = export − EEG, the revenue of both and the EEG import
+- `GET /api/eegsummary?from&to` returns the part of the energy community of a
+  period for the summary of the energy page (`core/metrics/eeg_summary_custom.go`;
+  evcc's flow calculation is not changed, the slots are read the same way and
+  attributed with evcc's `attribute`):
+  - import: the energy community feeds the plant as a pv system. Per slot the
+    counter, capped at the pv energy that reached home, loadpoints and battery
+    (what is exported is no EEG import), is EEG import: home first, then
+    loadpoints, the rest charges the battery (`importHome`, `importLoadpoint`,
+    `importBattery`)
+  - savings: evcc values own energy at the feed-in price. For the EEG import to
+    home and loadpoints the EEG import price counts instead: `costDelta` =
+    kWh × (import price − feed-in price), only for slots with grid price, feed-in
+    price and import price (`deltaEnergy` is the kWh it covers)
+  - export: of the grid meter's export the counter is EEG (`exportEeg`, of it from
+    pv `exportEegPv`), the rest regular, with the revenue of both; only slots with
+    an export price are split
+  - slots without a price row (before the pair was complete) stay as evcc counts
+    them
 - only counters are used; pv control, load management and peak shaving are
   untouched
 - fix the stored price: the slots are written once, a price entered later does

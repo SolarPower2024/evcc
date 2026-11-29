@@ -61,7 +61,7 @@ var customOperateRoutes = []string{
 	"batterysocgridcharge", "batterysocgridchargestart", "batterysocgridchargestop",
 	"batterygridchargeonce", "batterygridchargeonceuntil", "batterygridchargeoncecancel",
 	"lmprofileapply", "snowcover", "snowauto",
-	"peakshaving", "peakshavingreserve", "peakshavingevents", "feedinsplit",
+	"peakshaving", "peakshavingreserve", "peakshavingevents", "feedinsplit", "eegsummary",
 }
 
 // customAuth is the authentication of the http server, set by
@@ -201,6 +201,7 @@ func customSiteRoutes(site site.API) map[string]route {
 		// energy community (EEG): counters and prices, see core/site_eeg.go
 		"eeg":         {"POST", "/eeg", eegHandler(site)},
 		"feedinsplit": {"GET", "/feedinsplit", feedInSplitHandler},
+		"eegsummary":  {"GET", "/eegsummary", eegSummaryHandler},
 
 		// the events of the peak status in the battery page, see core/site_lm_events.go
 		"peakshavingevents": {"GET", "/peakshaving/events", peakEventsHandler(site)},
@@ -585,4 +586,22 @@ func eegHandler(s site.API) http.HandlerFunc {
 
 		jsonWrite(w, s.GetEeg())
 	}
+}
+
+// eegSummaryHandler returns the part of the energy community in a period, for the
+// summary of the energy page
+func eegSummaryHandler(w http.ResponseWriter, r *http.Request) {
+	from, to, ok := historyRange(w, r)
+	if !ok {
+		return
+	}
+
+	res, err := metrics.QueryEegSummary(from, to)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	cacheUntilNextSlot(w)
+	jsonWrite(w, res)
 }
