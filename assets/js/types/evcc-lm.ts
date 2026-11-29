@@ -205,6 +205,20 @@ export interface EegState {
   importPrice: number | null;
   exportEntity: string;
   exportPrice: number | null;
+  /** Home Assistant entity with the mixed price per kWh of the home battery's energy, empty = off. */
+  batteryPriceEntity?: string;
+  /** Its current value in currency per kWh, null = no value. */
+  batteryPrice?: number | null;
+}
+
+/** What the optimizer plans the export with, see core/site_optimizer_eeg.go. */
+export interface EegOptimizerFeedIn {
+  /** Share of the export that is EEG, 0 to 1, on average. */
+  share: number;
+  /** EEG price, currency per kWh. */
+  eegPrice: number;
+  /** Mean feed-in tariff of the plan, currency per kWh. */
+  feedInPrice: number;
 }
 
 /** State fields added by this fork. */
@@ -311,6 +325,8 @@ export interface LmState {
   lmHomeProfile?: LmHomeProfile | null;
   /** The energy community (EEG): counter and price of the import and the export, a pair counts with both. */
   eeg?: EegState;
+  /** The optimizer plans the export at a blended price, null while it does not. */
+  eegOptimizerFeedIn?: EegOptimizerFeedIn | null;
   /** Load management overview, only while circuits are configured. */
   lmStatus?: LmStatus;
   /** What peak shaving does with the battery, shown in the dialog of the battery page. */

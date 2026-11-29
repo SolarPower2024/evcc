@@ -88,6 +88,7 @@ var forkUiHooks = []struct {
 	text []string
 }{
 	{"core/loadpoint.go", []string{"// custom: warned in Prepare"}},
+	{"assets/js/views/Optimize.vue", []string{"<EegFeedInNote", "EegFeedInNote, // custom"}},
 	{"assets/js/views/App.vue", []string{"<LmGlobalModals"}},
 	{"assets/js/components/Config/HemsModal.vue", []string{"=== \"static\"; // custom: the battery card", "=== \"static\" // custom: the battery card"}},
 	{"assets/js/views/Config.vue", []string{"<PeakShavingConfig", "<LmConfigModals", "<EegCard", "openModal('debug')"}},

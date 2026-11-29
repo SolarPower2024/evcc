@@ -1004,7 +1004,11 @@ the rows *EEG-Bezug* and *EEG-Einspeisung*, each "x,x ct", "nicht festgelegt" or
 "unvollständig" (red, a pair with counter or price alone). *EEG hinzufügen*
 below the feed-in tariff opens the dialog with a section per pair (counter,
 checked against Home Assistant, and price in ct/kWh); it saves only when each
-section has both or none (`EegCard.vue`, `EegModal.vue`, `utils/eeg.ts`).
+section has both or none (`EegCard.vue`, `EegModal.vue`, `utils/eeg.ts`). A
+third section *Hausakku* (en *Home battery*) holds the entity of the battery's
+mixed price (field *Mischpreis*, empty = off, it needs no pair); the card shows
+a third row *Hausakku* with the current price ("4,8 ct"), "nicht festgelegt" or
+"kein Wert", and the card is there as soon as a pair or the entity is entered.
 The import needs to be set up in evcc as a pv system (the grid meter is the
 supplier only).
 
@@ -1652,6 +1656,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/views/App.vue` | mounts `LoadManagement/GlobalModals.vue` |
 | `assets/js/views/Battery.vue` | mounts the battery cards and the profile selection; `gridChargeVisible` passes evcc's own condition through `priceCardVisible` (`utils/gridChargeMode.ts`): the price card is hidden for grid charging by soc only; the soc card has a `v-if` (`socCardShown`) and, like one-time charging, needs a battery that offers the charge mode (`chargeSupported`) and one-time charging a card of its own (`BatteryGridChargeOnceCard`) for price only; contract test: `utils/gridChargeMode.test.ts` and `TestForkHooksInPlace` |
 | `assets/js/views/Log.vue` | mounts `LogFile/LogFileButton.vue` next to the search field (`d-flex gap-2` on its column; beside the download button it did not fit on a phone); below `sm` the update and the search column get a row each (`col-12 col-sm-6`), so neither the update label nor the search is cut |
+| `assets/js/views/Optimize.vue` | `<EegFeedInNote />` (`components/Optimize/EegFeedInNote.vue`) under the header card, one line `small text-muted` while the plan values the export at a blended price (state `eegOptimizerFeedIn`, [section 15](#15-energy-community-eeg); `forkUiHooks`, `TestForkHooksInPlace`) |
 | `assets/js/views/Forecast.vue` | `<SnowCoverSwitch />` under the solar chart (snow on pv as one choice); evcc's *adjust* switch stays in the card header |
 | `assets/js/views/Config.vue` | *Lastmanagement-Details* section, `LmConfigModals.vue`, the EEG card with its add button (`<EegCard :can-add>`, `EegCard.vue`), the *Debug* button in the System list (`openModal('debug')`, the dialog `DebugModal.vue` is mounted by `LmConfigModals.vue`; contract test `TestForkHooksInPlace`) |
 | `assets/js/components/BottomTabs/MoreMenu.vue` | mounts `LoadManagement/MoreMenuItems.vue` |
@@ -1683,7 +1688,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | forecast | `core/site_load_weekday.go`, `core/site_load_manual.go`, `core/metrics/profile_custom.go` |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |

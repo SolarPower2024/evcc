@@ -22,9 +22,31 @@ export function eegPairStatus(eeg: EegState | undefined, side: EegSide): EegPair
   return "incomplete";
 }
 
-/** At least one pair is entered, complete or not: the card shows. */
+/** Entity and current price of the home battery, price null = no value (feed-in tariff counts). */
+export function eegBattery(eeg: EegState | undefined) {
+  return { entity: eeg?.batteryPriceEntity || "", price: eeg?.batteryPrice ?? null };
+}
+
+/** The battery price is entered with an entity, it has a value or not (yet). */
+export function eegBatteryStatus(eeg: EegState | undefined): "set" | "none" | "noValue" {
+  const { entity, price } = eegBattery(eeg);
+  if (!entity) return "none";
+  return price === null ? "noValue" : "set";
+}
+
+/** Something is entered, a pair (complete or not) or the battery price: the card shows. */
 export function eegConfigured(eeg: EegState | undefined): boolean {
-  return eegPairStatus(eeg, "import") !== "none" || eegPairStatus(eeg, "export") !== "none";
+  return (
+    eegPairStatus(eeg, "import") !== "none" ||
+    eegPairStatus(eeg, "export") !== "none" ||
+    eegBatteryStatus(eeg) !== "none"
+  );
+}
+
+/** The share of the export that is EEG in whole percent, and the rest. */
+export function eegFeedInPercent(share: number): { eeg: number; rest: number } {
+  const eeg = Math.min(100, Math.max(0, Math.round(share * 100)));
+  return { eeg, rest: 100 - eeg };
 }
 
 /** The pair affects the calculation. */

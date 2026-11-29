@@ -45,6 +45,7 @@
 			/>
 			<AutomaticModeStrip :automatic="optimizerAutomatic" @change="openOptimizerModal" />
 		</Card>
+		<EegFeedInNote v-if="evopt" /><!-- custom: the export in the plan at a blended price -->
 		<div v-if="hasResult && evopt" class="row">
 			<main class="col-12">
 				<div>
@@ -198,6 +199,7 @@ import ChargeChart from "../components/Optimize/ChargeChart.vue";
 import TimeSeriesDataTable from "../components/Optimize/TimeSeriesDataTable.vue";
 import CopyButton from "../components/Optimize/CopyButton.vue";
 import PlanExplanation from "../components/Optimize/PlanExplanation.vue";
+import EegFeedInNote from "../components/Optimize/EegFeedInNote.vue"; // custom
 import { formatCompactJson } from "../components/Optimize/compactJson";
 import { loadpointTitle, type Titled } from "../components/Optimize/chart";
 import api from "../api";
@@ -226,6 +228,7 @@ export default defineComponent({
 		PlanExplanation,
 		AutomaticModeStrip,
 		OptimizerModal,
+		EegFeedInNote, // custom
 	},
 	mixins: [formatter],
 	data() {
