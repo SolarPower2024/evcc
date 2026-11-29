@@ -139,3 +139,9 @@ func TestImportEegPowerNeedsPair(t *testing.T) {
 	site.importEeg().price = nil
 	assert.Zero(t, site.importEegPower())
 }
+
+func newEegClock() *clock.Mock {
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC))
+	return clk
+}

@@ -1791,6 +1791,17 @@ unused:
   `TestQueryEegSummaryCapAndOrder`, `TestQueryEegSummaryNoPrice`; ui: `utils/eeg.test.ts`,
   `eegSummary.test.ts` (the same example for rings and savings, without a pair nothing changes).
   Headless: `testtools/steps_eegsum.mjs` (scenario `eegsum`).
+  EEG in the bills: `TestImportEegPower*` (power from the counter: steady, window,
+  reset, stale), `TestBatteryPrice*` (units ct/kWh and EUR/kWh, wrong unit,
+  unavailable, restart, once per slot), `TestEegEffectivePrice*`/`TestEegBlend`
+  (charging price, evcc's without a pair and battery price),
+  `TestEegChargingPriceScenario` (only EEG 11 ct, only battery 4.8 ct, own pv 0),
+  `TestEegFlowPrice*` (corrections of the consumers add up to `costDelta`, battery
+  at the slot's price, rollup), `TestMigrateEegPrices*`, `TestEegFeedInRates*`
+  (blend per hour, fewer than 7 days, cached), scenario
+  `TestLmOptimizerScenarios/export_at_the_EEG_price`; ui: `utils/eeg.test.ts`;
+  headless `testtools/steps_eegbill_setup.mjs` once, then `steps_eegbill.mjs`
+  (scenario `eegbill`, local optimizer, binary from `build-ldflags.sh`).
 - `TestForkDeferHooks`: the hook in `restoreSettings` is a deferred call of the
   function body, with no return of evcc before it. A call at the end would be
   skipped by the first failing restore step, and the fork would start without its
