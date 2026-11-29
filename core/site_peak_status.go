@@ -287,7 +287,7 @@ func (site *Site) peakStatusWith(mode api.BatteryMode) peakStatus {
 
 	month := s.clock.Now().Local().Format("2006-01")
 	if i := slices.IndexFunc(s.months, func(m peakMonth) bool { return m.Month == month }); i >= 0 {
-		m := s.months[i]
+		m := s.months[i].effective()
 		st.Month = &peakStatusMonth{Peak: m.Peak, PeakAt: m.PeakAt, Interventions: m.Interventions}
 	}
 

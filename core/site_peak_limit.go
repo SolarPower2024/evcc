@@ -9,6 +9,7 @@ package core
 
 import (
 	"math"
+	"time"
 
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/db/settings"
@@ -29,34 +30,34 @@ func peakLimitFor(baseline, monthPeak float64) float64 {
 }
 
 // updatePeakLimit takes evcc's limit and the month's peak, once per cycle and on
-// every change. The month's peak is the one of the metrics or, without, the statistics': both only know completed
-// quarter hours, so the running one's budget does not move with its own draw: with
-// a collector evcc's metrics are the source for the limit and the statistics alike
-// (the statistics the real peak, the limit the one since a reset),
-// see site_peak_month.go.
+// every change. The month's peak is the higher of the own measurement's and, with a
+// collector, evcc's metrics', see site_peak_month.go: both only know completed quarter
+// hours, so the running one's budget does not move with its own draw.
 func (site *Site) updatePeakLimit() {
 	baseline := site.GetGridPeakBaseline()
 
 	s := site.peak()
 
-	mp, fromMetrics := site.metricsMonthPeak()
+	mp, state := site.metricsMonthPeak()
 
 	s.mu.Lock()
 	var monthPeak float64
 	var statsChanged bool
-	s.fromMetric = fromMetrics
-	if month := s.clock.Now().Local().Format("2006-01"); fromMetrics {
-		// within a month the known peak does not go down, a reset aside: the battery's
-		// limit since one is the higher of the metrics' and the own measurement's
-		monthPeak, statsChanged = s.setMonthPeak(mp.peak, mp.at)
-		if mp.reset {
-			monthPeak = max(mp.since, s.resetPeak)
-		}
-	} else if !s.resetAt.IsZero() && s.resetAt.Local().Format("2006-01") == month {
+	switch state {
+	case metricsOK:
+		statsChanged = s.setMetricsPeak(mp.peak, mp.at)
+	case metricsNone:
+		statsChanged = s.setMetricsPeak(0, time.Time{})
+	}
+
+	if month := s.clock.Now().Local().Format("2006-01"); !s.resetAt.IsZero() && s.resetAt.Local().Format("2006-01") == month {
 		// reset this month: what counts is the peak since, the statistics keep the real one
 		monthPeak = s.resetPeak
+		if state == metricsOK {
+			monthPeak = max(mp.since, s.resetPeak)
+		}
 	} else if len(s.months) > 0 && s.months[0].Month == month {
-		monthPeak = s.months[0].Peak
+		monthPeak = s.months[0].effective().Peak
 	}
 	resetPeak, saved := s.resetPeak, s.resetPeakSaved
 	s.resetPeakSaved = resetPeak

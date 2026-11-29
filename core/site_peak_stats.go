@@ -19,13 +19,15 @@ const peakMonthsKept = 24
 
 // peakMonth is one month of peak statistics
 type peakMonth struct {
-	Month         string    `json:"month"`              // YYYY-MM, local time
-	Peak          float64   `json:"peak"`               // highest quarter hour average of the grid draw in W
-	PeakAt        time.Time `json:"peakAt"`             // start of that quarter hour
-	Demand        float64   `json:"demand"`             // highest quarter hour average without the battery in W
-	DemandAt      time.Time `json:"demandAt"`           // start of that quarter hour
-	Interventions int       `json:"interventions"`      // peaks the battery covered
-	Baseline      float64   `json:"baseline,omitempty"` // highest limit set by hand in the month in W, 0 = none
+	Month         string    `json:"month"`                 // YYYY-MM, local time
+	Peak          float64   `json:"peak"`                  // highest quarter hour average of the grid draw in W
+	PeakAt        time.Time `json:"peakAt"`                // start of that quarter hour
+	MetricsPeak   float64   `json:"metricsPeak,omitempty"` // highest completed quarter hour of evcc's metrics in W, see site_peak_month.go
+	MetricsPeakAt time.Time `json:"metricsPeakAt"`         // start of that quarter hour
+	Demand        float64   `json:"demand"`                // highest quarter hour average without the battery in W
+	DemandAt      time.Time `json:"demandAt"`              // start of that quarter hour
+	Interventions int       `json:"interventions"`         // peaks the battery covered
+	Baseline      float64   `json:"baseline,omitempty"`    // highest limit set by hand in the month in W, 0 = none
 }
 
 // restorePeakMonths loads the statistics
@@ -68,6 +70,9 @@ func mergePeakMonths(in []peakMonth) ([]peakMonth, bool) {
 		e := &out[i]
 		if m.Peak > e.Peak {
 			e.Peak, e.PeakAt = m.Peak, m.PeakAt
+		}
+		if m.MetricsPeak > e.MetricsPeak {
+			e.MetricsPeak, e.MetricsPeakAt = m.MetricsPeak, m.MetricsPeakAt
 		}
 		if m.Demand > e.Demand {
 			e.Demand, e.DemandAt = m.Demand, m.DemandAt
@@ -127,9 +132,7 @@ func (s *peakState) recordPeakWindow(start time.Time, drawnWs, demandWs float64)
 	window := peak.Window.Seconds()
 	m, _ := s.peakMonthOf(start)
 
-	// the running month's peak is evcc's metrics' when there are some, see site_peak_month.go
-	own := !s.fromMetric || m.Month != s.clock.Now().Local().Format("2006-01")
-	if avg := drawnWs / window; own && avg > m.Peak {
+	if avg := drawnWs / window; avg > m.Peak {
 		m.Peak, m.PeakAt = avg, start
 	}
 	// the statistics keep the real peak; the limits start again at a reset
@@ -207,6 +210,6 @@ func (site *Site) savePeakMonths() {
 		site.log.ERROR.Printf("peak statistics: %v", err)
 	}
 
-	site.publish(keys.PeakMonths, months)
+	site.publish(keys.PeakMonths, effectivePeakMonths(months)) // one number, see site_peak_month.go
 	site.publishPeakTariff()
 }
