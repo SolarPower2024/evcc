@@ -89,7 +89,7 @@ func TestEegFeedInRatesBlend(t *testing.T) {
 	in := hourRates(map[int]float64{12: 0.08, 13: 0.10, 14: 0.06, 15: 0.09, 18: 0.20, 19: 0.07, 20: 0.07})
 	orig := append(api.Rates(nil), in...)
 
-	out := site.eegFeedInRates(in)
+	out := site.eegFeedInRates(in, nil)
 	require.Len(t, out, 24)
 	assert.Equal(t, orig, in, "the rates of evcc are not changed")
 
@@ -126,7 +126,7 @@ func TestEegFeedInRatesShares(t *testing.T) {
 		{4, 0.12},
 	} {
 		site, ch := eegOptimizerSite(t, sitePricePtr(0.12), eegHistory{hour: 12, days: 8, export: 4, eeg: tc.eeg})
-		out := site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}))
+		out := site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}), nil)
 		assert.InDelta(t, tc.want, out[12].Value, 1e-9)
 
 		pub, ok := lastPublished(t, ch).(eegOptimizerFeedIn)
@@ -161,7 +161,7 @@ func TestEegFeedInRatesInactive(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, ch := site()
-			assert.Equal(t, in, s.eegFeedInRates(in))
+			assert.Equal(t, in, s.eegFeedInRates(in, nil))
 			assert.Nil(t, lastPublished(t, ch))
 		})
 	}
@@ -169,7 +169,7 @@ func TestEegFeedInRatesInactive(t *testing.T) {
 	// no database, no history function
 	site := &Site{log: util.NewLogger("test")}
 	site.eeg().entity, site.eeg().price = "sensor.x", sitePricePtr(0.12)
-	assert.Equal(t, in, site.eegFeedInRates(in))
+	assert.Equal(t, in, site.eegFeedInRates(in, nil))
 }
 
 // The history is read once per hour.
@@ -184,7 +184,7 @@ func TestEegFeedInRatesCachedPerHour(t *testing.T) {
 	}
 
 	for range 5 {
-		site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}))
+		site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}), nil)
 	}
 	assert.Equal(t, 1, calls)
 }
@@ -197,8 +197,29 @@ func TestEegFeedInRatesHookBeforePE(t *testing.T) {
 	src := string(b)
 
 	feedIn := strings.Index(src, "feedIn := feedInRates(")
-	blend := strings.Index(src, "feedIn = site.eegFeedInRates(feedIn)")
+	blend := strings.Index(src, "feedIn = site.eegFeedInRates(feedIn, grid)")
 	pe := strings.Index(src, "PE: scaleAndPrune(feedIn")
 	require.True(t, feedIn > 0 && blend > feedIn && pe > blend, "evcc's feed-in rates, the blend, then PE")
 
+}
+
+// The blend is capped at the grid price of the slot (the optimizer would buy to sell);
+// a slot without a grid rate, or with a grid price above the blend, is not capped.
+func TestEegFeedInRatesCappedAtGridPrice(t *testing.T) {
+	site, _ := eegOptimizerSite(t, sitePricePtr(0.14), eegHistory{hour: 12, days: 8, export: 4, eeg: 4})
+
+	in := hourRates(map[int]float64{11: 0.08, 12: 0.08, 13: 0.08})
+	grid := hourRates(map[int]float64{11: 0.30, 12: 0.10, 13: 0.10})
+
+	out := site.eegFeedInRates(in, grid)
+	assert.InDelta(t, 0.08, out[11].Value, 1e-9, "no history at 11:00")
+	assert.InDelta(t, 0.10, out[12].Value, 1e-9, "blend 14 ct above the grid price 10 ct: capped")
+
+	out = site.eegFeedInRates(in, hourRates(map[int]float64{12: 0.30}))
+	assert.InDelta(t, 0.14, out[12].Value, 1e-9, "grid price above the blend")
+
+	// a feed-in tariff above the grid price is evcc's, not lowered
+	high := hourRates(map[int]float64{12: 0.12})
+	out = site.eegFeedInRates(high, hourRates(map[int]float64{12: 0.10}))
+	assert.InDelta(t, 0.12, out[12].Value, 1e-9)
 }

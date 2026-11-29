@@ -691,18 +691,20 @@ func TestLmOptimizerScenarios(t *testing.T) {
 		}
 	})
 
-	// a plant that sells its export to the energy community at 14 ct (feed-in
-	// tariff 8 ct, grid 10 ct): the optimizer plans with the blend, the plan sells
-	// more than with the tariff alone, as buying at 10 ct pays for selling at 14 ct
+	// a plant that sells its export to the energy community at 14 ct (feed-in tariff
+	// 8 ct): the optimizer plans with the blend, capped at the grid price of the slot
 	t.Run("export at the EEG price", func(t *testing.T) {
 		base := time.Date(2026, 10, 10, 18, 0, 0, 0, time.Local)
-		var rates api.Rates
-		for i := range winter.steps {
-			start := base.Add(time.Duration(i) * 15 * time.Minute)
-			rates = append(rates, api.Rate{Start: start, End: start.Add(15 * time.Minute), Value: 0.08})
+		rates := func(v float64) api.Rates {
+			var res api.Rates
+			for i := range winter.steps {
+				start := base.Add(time.Duration(i) * 15 * time.Minute)
+				res = append(res, api.Rate{Start: start, End: start.Add(15 * time.Minute), Value: v})
+			}
+			return res
 		}
 
-		blended := func(share float64, days int) api.Rates {
+		blended := func(share float64, days int, gridPrice float64) api.Rates {
 			site := &Site{log: util.NewLogger("scenario")}
 			site.eeg().entity, site.eeg().price = "sensor.eeg_export", sitePricePtr(0.14)
 			site.eegOptimizer().history = func(_, _ time.Time, _ string) ([]metrics.FeedInSplit, error) {
@@ -715,34 +717,54 @@ func TestLmOptimizerScenarios(t *testing.T) {
 				}
 				return rows, nil
 			}
-			return site.eegFeedInRates(rates)
+			return site.eegFeedInRates(rates(0.08), rates(gridPrice))
 		}
 
-		plan := func(r api.Rates) scenarioResult {
+		plan := func(r api.Rates, gridPrice float64) scenarioResult {
 			day := winter
-			day.price = flat(0.10)
+			day.price = flat(gridPrice)
 			day.feedIn = func(i int) float64 { return r[i].Value }
 			return run(t, day, 50, scenarioSettings{}, opts{})
 		}
 
-		plain := plan(rates)
-		mixed := plan(blended(1, 10))
-		few := plan(blended(1, 3))
-
+		// grid 20 ct above the blend: the plan is made with 14 ct
+		plain := plan(rates(0.08), 0.20)
+		mixed := plan(blended(1, 10, 0.20), 0.20)
+		few := plan(blended(1, 3, 0.20), 0.20)
 		for i, v := range mixed.req.TimeSeries.PE {
 			require.InDelta(t, 0.14/1000, v, 1e-9, "blended price at step %d", i)
 		}
 		for i, v := range few.req.TimeSeries.PE {
 			require.InDelta(t, 0.08/1000, v, 1e-9, "fewer than 7 days: the tariff at step %d", i)
 		}
-
-		t.Logf("export: tariff %.0f Wh, blended %.0f Wh", plain.export(), mixed.export())
-		assert.Greater(t, mixed.export(), plain.export()+1000, "sells more at the higher price")
+		t.Logf("grid 20 ct, export: tariff %.0f Wh, blended %.0f Wh", plain.export(), mixed.export())
+		assert.GreaterOrEqual(t, mixed.export(), plain.export()-1, "sells at least as much at the higher price")
 		assert.InDelta(t, plain.export(), few.export(), 1, "without enough history the plan is the same")
+
+		// grid 10 ct below the blend: capped at 10 ct, so no grid charging to sell at 14 ct
+		capped := plan(blended(1, 10, 0.10), 0.10)
+		for i, v := range capped.req.TimeSeries.PE {
+			require.InDelta(t, 0.10/1000, v, 1e-9, "capped at the grid price at step %d", i)
+		}
+		// the same plan without the cap buys from the grid to sell at 14 ct
+		uncapped := plan(rates(0.14), 0.10)
+		t.Logf("grid 10 ct: grid import capped %.0f Wh, uncapped %.0f Wh; export capped %.0f Wh, uncapped %.0f Wh",
+			capped.gridImport(), uncapped.gridImport(), capped.export(), uncapped.export())
+		assert.Greater(t, uncapped.gridImport(), capped.gridImport()+1000, "without the cap grid charging to sell")
+		assert.Greater(t, uncapped.export(), capped.export()+1000)
 	})
 }
 
 func pct(wh float32) float64 { return float64(wh) / scenarioCapacity * 100 }
+
+// gridImport is the energy bought in the plan in Wh
+func (r scenarioResult) gridImport() float64 {
+	var res float64
+	for _, v := range r.res.GridImport {
+		res += float64(v)
+	}
+	return res
+}
 
 // export is the energy sold in the plan in Wh
 func (r scenarioResult) export() float64 {

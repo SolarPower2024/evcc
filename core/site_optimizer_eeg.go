@@ -11,7 +11,9 @@ package core
 // the EEG share of the export of that hour of the day over the last 28 days at
 // the EEG price and the rest at the feed-in tariff of the slot (also for a
 // dynamic tariff). An hour with the export of fewer than 7 days keeps the
-// feed-in tariff. Without an export pair the rates are evcc's.
+// feed-in tariff. The blend never exceeds the grid price of the slot, else the
+// optimizer would buy from the grid to sell to the community. Without an export
+// pair the rates are evcc's.
 //
 // The share is read from the persisted slots (the EEG counter and the grid
 // meter's export, QueryFeedInSplit), once per hour. The blend is published as
@@ -106,7 +108,7 @@ func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
 // eegFeedInRates returns the feed-in rates with the EEG share of the export at the
 // EEG price. Without a complete export pair, or without an hour of enough days,
 // it is the rates it was given.
-func (site *Site) eegFeedInRates(feedIn api.Rates) api.Rates {
+func (site *Site) eegFeedInRates(feedIn, grid api.Rates) api.Rates {
 	price := eegPairPrice(site.eeg())
 	if price == nil || len(feedIn) == 0 {
 		site.publish(keys.EegOptimizerFeedIn, nil)
@@ -132,12 +134,23 @@ func (site *Site) eegFeedInRates(feedIn api.Rates) api.Rates {
 		return feedIn
 	}
 
+	gridAt := make(map[time.Time]float64, len(grid))
+	for _, g := range grid {
+		gridAt[g.Start] = g.Value
+	}
+
 	res := make(api.Rates, len(feedIn))
 	for i, r := range feedIn {
 		plain += r.Value
 		if h := hours[r.Start.Local().Hour()]; h.days >= eegFeedInMinDays && h.export > 0 {
 			share := h.eeg / h.export
-			r.Value = share**price + (1-share)*r.Value
+			blend := share**price + (1-share)*r.Value
+			// never above the grid price of the slot: the optimizer would buy at the
+			// grid price to sell at the blend
+			if g, ok := gridAt[r.Start]; ok {
+				blend = min(blend, max(g, r.Value))
+			}
+			r.Value = blend
 		}
 		res[i] = r
 	}

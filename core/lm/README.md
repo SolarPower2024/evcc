@@ -953,7 +953,9 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   hour, read once per hour) at the EEG price and the rest at the feed-in tariff of
   the slot, so a dynamic tariff works too (`eegFeedInRates`, called right after
   evcc's `feedInRates`). An hour with the export of fewer than 7 days keeps the
-  tariff; without an export pair the request is evcc's. The blend is published as
+  tariff. The blend never exceeds the grid price of the slot (else the optimizer
+  buys from the grid to sell to the community); without an export pair the request
+  is evcc's. The blend is published as
   `eegOptimizerFeedIn` (`share` of the export that is EEG, `eegPrice`,
   `feedInPrice`, the mean tariff of the plan; null while it is not used), the
   optimizer page says so in one line (`EegFeedInNote.vue`). The value of the
