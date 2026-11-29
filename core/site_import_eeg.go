@@ -9,8 +9,12 @@ package core
 // "import-eeg"), which upstream keeps out of every balance, and shown as a green
 // bar of its own in the grid chart of the energy page (route feedinsplit).
 //
-// Display only: balances, costs, self-sufficiency, charging sessions and every
-// control stay as they are. Without a counter nothing here runs.
+// The counter is also the truth for the power drawn from the community (importEegPower),
+// which prices the charging sessions (site_eeg_price.go), and its slots are the EEG
+// import of the summary and the costs per consumer of the energy page
+// (core/metrics/eeg_summary_custom.go, eeg_flow_custom.go). Balances,
+// self-sufficiency and every control stay as they are. Without a counter nothing
+// here runs.
 
 import (
 	"errors"
