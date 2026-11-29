@@ -509,6 +509,7 @@ import {
 	type FeedInSplit,
 	type FeedInSplitTotals,
 } from "../components/Energy/feedInEeg";
+import { eegActive } from "../utils/eeg";
 import settings from "../settings";
 import formatter from "../mixins/formatter";
 import store from "../store";
@@ -1188,12 +1189,12 @@ export default defineComponent({
 		},
 		// custom: export split by feed-in tariff, see feedInEeg.ts
 		feedInEeg(): FeedInSplitTotals | null {
-			if (!this.feedInSplit.length || !store.state.feedInEegEntity) return null;
+			if (!this.feedInSplit.length || !eegActive(store.state.eeg, "export")) return null;
 			return feedInSplitTotals(this.feedInSplit);
 		},
 		// custom: the EEG import as a green bar of its own, only while its counter is set
 		importEegSplit(): FeedInSplit[] {
-			return store.state.importEegEntity ? this.feedInSplit : [];
+			return store.state.eeg?.importEntity ? this.feedInSplit : [];
 		},
 		gridChartSeries(): HistorySeries[] {
 			return importEegSeries(this.gridSeries, this.importEegSplit);
@@ -1705,7 +1706,7 @@ export default defineComponent({
 				span.from,
 				span.to,
 				aggregateOf(span.period),
-				store.state.feedInEegEntity || store.state.importEegEntity
+				store.state.eeg?.exportEntity || store.state.eeg?.importEntity
 			);
 			if (requestKey === this.fetchKey) this.feedInSplit = split;
 		},

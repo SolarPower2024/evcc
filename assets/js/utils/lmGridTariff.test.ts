@@ -13,7 +13,7 @@ describe("priceTemplatesFor", () => {
     ]);
   });
   test("other tariff types never see the split template", () => {
-    for (const type of ["feedIn", "feedInEeg", "planner", "co2", undefined]) {
+    for (const type of ["feedIn", "planner", "co2", undefined]) {
       expect(names(priceTemplatesFor(generic, type))).toEqual(["fixed", "fixed-zones"]);
     }
   });
@@ -23,7 +23,6 @@ describe("defaultPriceTemplate", () => {
   test("grid starts with the split template, feed-in as before", () => {
     expect(defaultPriceTemplate("grid")).toBe("fixed-netz");
     expect(defaultPriceTemplate("feedIn")).toBe("fixed");
-    expect(defaultPriceTemplate("feedInEeg")).toBeUndefined();
     expect(defaultPriceTemplate(null)).toBeUndefined();
   });
 });

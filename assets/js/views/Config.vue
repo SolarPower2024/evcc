@@ -270,25 +270,8 @@
 							@edit="openModal('tariff', { type: 'feedIn', id: feedInTariff.id })"
 							@enable="handleDisable('tariff', feedInTariff.id, false)"
 						/>
-						<!-- custom: second feed-in tariff, see core/site_feedin_eeg.go -->
-						<TariffCard
-							v-if="feedInEegTariff"
-							:tariff="feedInEegTariff"
-							tariff-type="feedInEeg"
-							:has-error="hasDeviceError('tariff', feedInEegTariff.name)"
-							:tags="deviceTags('tariff', feedInEegTariff.name)"
-							:currency="currency"
-							@edit="
-								openModal('tariff', { type: 'feedInEeg', id: feedInEegTariff.id })
-							"
-							@enable="handleDisable('tariff', feedInEegTariff.id, false)"
-						/>
-						<NewDeviceButton
-							v-if="feedInTariff && !feedInEegTariff"
-							:title="$t('config.tariff.option.feedInEeg')"
-							data-testid="add-tariff-feedInEeg"
-							@click="openModal('tariff', { type: 'feedInEeg' })"
-						/>
+						<!-- custom: energy community (EEG), see core/site_eeg.go -->
+						<EegCard :can-add="!!feedInTariff" />
 						<NewDeviceButton
 							v-if="possibleTariffTypes.length"
 							:title="$t('config.tariff.addTariff')"
@@ -719,6 +702,7 @@ import formatter from "../mixins/formatter";
 import GeneralConfig from "../components/Config/GeneralConfig.vue";
 import PeakShavingConfig from "../components/Config/PeakShavingConfig.vue"; // custom
 import LmConfigModals from "../components/Config/LmConfigModals.vue"; // custom
+import EegCard from "../components/Config/EegCard.vue"; // custom
 import HemsIcon from "../components/MaterialIcon/Hems.vue";
 import HemsModal from "../components/Config/HemsModal.vue";
 import ShmIcon from "../components/MaterialIcon/Shm.vue";
@@ -844,6 +828,7 @@ export default defineComponent({
 		GeneralConfig,
 		PeakShavingConfig, // custom
 		LmConfigModals, // custom
+		EegCard, // custom
 		HemsIcon,
 		HemsModal,
 		ShmModal,
@@ -917,7 +902,6 @@ export default defineComponent({
 				planner: "",
 				solar: [] as string[],
 				temperature: "",
-				feedInEeg: "", // custom: see core/site_feedin_eeg.go
 			},
 			site: {
 				grid: "",
@@ -1198,11 +1182,6 @@ export default defineComponent({
 		},
 		feedInTariff() {
 			const name = this.tariffRefs?.feedIn;
-			return name ? this.tariffs.find((t) => t.name === name) : null;
-		},
-		// custom: second feed-in tariff, see core/site_feedin_eeg.go
-		feedInEegTariff() {
-			const name = this.tariffRefs?.feedInEeg;
 			return name ? this.tariffs.find((t) => t.name === name) : null;
 		},
 		co2Tariff() {

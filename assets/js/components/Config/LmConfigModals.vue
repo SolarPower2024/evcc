@@ -5,7 +5,7 @@
 	<LmShedGuardModal />
 	<LmAdvancedModal />
 	<LmProfilesModal />
-	<FeedInEegModal />
+	<EegModal />
 	<DebugModal />
 </template>
 
@@ -17,11 +17,11 @@ import LmPrioritiesModal from "./LmPrioritiesModal.vue";
 import LmShedGuardModal from "./LmShedGuardModal.vue";
 import LmAdvancedModal from "./LmAdvancedModal.vue";
 import LmProfilesModal from "./LmProfilesModal.vue";
-import FeedInEegModal from "./FeedInEegModal.vue";
+import EegModal from "./EegModal.vue";
 import DebugModal from "./DebugModal.vue";
 
 // Custom extension: the dialogs of the load management details section, the
-// EEG tariff and the debug area, mounted once on the config page, see core/lm/README.md
+// energy community (EEG) and the debug area, mounted once on the config page, see core/lm/README.md
 export default defineComponent({
 	name: "LmConfigModals",
 	components: {
@@ -31,7 +31,7 @@ export default defineComponent({
 		LmShedGuardModal,
 		LmAdvancedModal,
 		LmProfilesModal,
-		FeedInEegModal,
+		EegModal,
 		DebugModal,
 	},
 });

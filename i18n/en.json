@@ -547,16 +547,19 @@
       "titleAdd": "Add Additional Meter",
       "titleEdit": "Edit Additional Meter"
     },
-    "feedineeg": {
-      "title": "EEG counter",
-      "description": "Home Assistant counter of the export to the energy community. Export tariff = total export minus EEG. Only counters are evaluated, control stays unchanged.",
-      "entityLabel": "EEG energy counter",
-      "entityHelp": "Sensor in kWh or Wh. Empty = all export at the export tariff.",
-      "counterLabel": "EEG counter",
-      "importLabel": "EEG import",
-      "importHelp": "Energy meter of the import from the energy community. Display in the grid chart only.",
+    "eeg": {
+      "title": "Energy community",
+      "description": "Energy community: a Home Assistant meter and a price each for import and export. A pair counts with both only. Only meter readings are evaluated, control stays unchanged.",
+      "importTitle": "EEG import",
+      "exportTitle": "EEG export",
+      "entityLabel": "Energy meter",
+      "importHelp": "The import must be set up in evcc as a PV system.",
+      "exportHelp": "Sensor in kWh, Wh or MWh.",
+      "priceLabel": "Price",
+      "pairHint": "Meter and price go together.",
       "none": "not set",
-      "isSet": "set"
+      "incomplete": "incomplete",
+      "add": "Add EEG"
     },
     "form": {
       "danger": "Danger",
@@ -1556,7 +1559,6 @@
       "option": {
         "co2": "Add CO₂ forecast",
         "feedIn": "Add grid export tariff",
-        "feedInEeg": "Add EEG export tariff",
         "grid": "Add grid import tariff",
         "planner": "Add planner forecast",
         "solar": "Add solar forecast",
@@ -1587,7 +1589,6 @@
       "type": {
         "co2": "CO₂ Intensity",
         "feedIn": "Grid Export Price",
-        "feedInEeg": "Grid export tariff EEG",
         "grid": "Grid Import Price",
         "planner": "Planner",
         "solar": "Solar",
@@ -1613,11 +1614,6 @@
         "timeRangeError": "Start time must be before end time. To span midnight, create two separate zones.",
         "timeTo": "To",
         "weekdays": "Weekdays"
-      },
-      "feedInEeg": {
-        "description": "Fixed price for export to the energy community (EEG), 0 is allowed. The EEG counter meters the amount, the rest of the export gets the export tariff.",
-        "titleAdd": "Add EEG Export Tariff",
-        "titleEdit": "Edit EEG Export Tariff"
       }
     },
     "telemetry": {

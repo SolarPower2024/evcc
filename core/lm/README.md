@@ -932,6 +932,15 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   the group needs the admin password or the api key (`ensureDbAuth`), the change
   cannot be undone: back up first (Configuration, Backup)
 
+In the ui: *Konfiguration › Tarife* has the card *EEG* (en *Energy community*) with
+the rows *EEG-Bezug* and *EEG-Einspeisung*, each "x,x ct", "nicht festgelegt" or
+"unvollständig" (red, a pair with counter or price alone). *EEG hinzufügen*
+below the feed-in tariff opens the dialog with a section per pair (counter,
+checked against Home Assistant, and price in ct/kWh); it saves only when each
+section has both or none (`EegCard.vue`, `EegModal.vue`, `utils/eeg.ts`).
+The import needs to be set up in evcc as a pv system (the grid meter is the
+supplier only).
+
 See `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`,
 `core/metrics/feedin_eeg_custom.go`.
 
@@ -1576,20 +1585,20 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/views/Battery.vue` | mounts the battery cards and the profile selection; `gridChargeVisible` passes evcc's own condition through `priceCardVisible` (`utils/gridChargeMode.ts`): the price card is hidden for grid charging by soc only; the soc card has a `v-if` (`socCardShown`) and, like one-time charging, needs a battery that offers the charge mode (`chargeSupported`) and one-time charging a card of its own (`BatteryGridChargeOnceCard`) for price only; contract test: `utils/gridChargeMode.test.ts` and `TestForkHooksInPlace` |
 | `assets/js/views/Log.vue` | mounts `LogFile/LogFileButton.vue` next to the search field (`d-flex gap-2` on its column; beside the download button it did not fit on a phone); below `sm` the update and the search column get a row each (`col-12 col-sm-6`), so neither the update label nor the search is cut |
 | `assets/js/views/Forecast.vue` | `<SnowCoverSwitch />` under the solar chart (snow on pv as one choice); evcc's *adjust* switch stays in the card header |
-| `assets/js/views/Config.vue` | *Lastmanagement-Details* section, `LmConfigModals.vue`, EEG tariff card and add button, the *Debug* button in the System list (`openModal('debug')`, the dialog `DebugModal.vue` is mounted by `LmConfigModals.vue`; contract test `TestForkHooksInPlace`) |
+| `assets/js/views/Config.vue` | *Lastmanagement-Details* section, `LmConfigModals.vue`, the EEG card with its add button (`<EegCard :can-add>`, `EegCard.vue`), the *Debug* button in the System list (`openModal('debug')`, the dialog `DebugModal.vue` is mounted by `LmConfigModals.vue`; contract test `TestForkHooksInPlace`) |
 | `assets/js/components/BottomTabs/MoreMenu.vue` | mounts `LoadManagement/MoreMenuItems.vue` |
 | `assets/js/components/Config/LoadpointModal.vue` | mounts `PhaseSwitchFields.vue`, 3-phase labels and minimum while it is shown; default mode labels Aus/Smart/Ein for a heater in stages (`chargerIsStages`) |
 | `assets/js/components/Loadpoints/Loadpoint.vue`, `Mode.vue` | `chargerStages` prop, mode labels Aus/Smart/Ein for a heater in stages; `chargePowerEstimate` shown as "≈ 6 kW" (whole kW, fits a phone), formatted by `fmtPowerEstimate` (`utils/lmEnergyflow.ts`) |
 | `assets/js/components/Site/Site.vue` | energy flow gets `measuredLoadpoints(…)` (`utils/lmEnergyflow.ts`): a loadpoint with `chargePowerEstimated` is left out |
 | `assets/js/components/Config/DeviceTags.vue` | value `stages` shown as "ein · ein · aus" |
-| `assets/js/components/Config/TariffCard.vue`, `TariffModal.vue` | EEG counter in the EEG card, price templates for `feedInEeg`, planner price hint; `fixed-netz` after `fixed` in the generic list, `defaultPriceTemplate` and `priceTemplatesFor` (`utils/lmGridTariff.ts`): grid offers `fixed-netz` next to `fixed` and a new grid tariff starts with it, other types never offer it (contract test `TestGridFeeTemplateChoice`); `ref="lmBase"`, `provide` `lmGridFee` and `mounted` hand the entered grid fee to the zone form and summary, which show e.g. "10.2 ct − 20 % = 8.16 ct" |
+| `assets/js/components/Config/TariffModal.vue` | planner price hint; `fixed-netz` after `fixed` in the generic list, `defaultPriceTemplate` and `priceTemplatesFor` (`utils/lmGridTariff.ts`): grid offers `fixed-netz` next to `fixed` and a new grid tariff starts with it, other types never offer it (contract test `TestGridFeeTemplateChoice`); `ref="lmBase"`, `provide` `lmGridFee` and `mounted` hand the entered grid fee to the zone form and summary, which show e.g. "10.2 ct − 20 % = 8.16 ct" |
 | `assets/js/components/Config/PropertyField.vue` | `GridFeeZonesField` (`GridFeeZonesField.vue`) for the param `gridfeeZones` of the template `fixed-netz`, before evcc's zones field (contract test `TestGridFeeZonesHook`) |
 | `assets/js/components/ChargingPlans/Preview.vue`, `PlansSettings.vue` | `PlanPowerHint` (`PlanPowerHint.vue`, "(Peak-Grenze)"/"(Lastmanagement)" behind the power of the plan preview, only with a reason), `PlansSettings` hands `plan.powerReason` on (contract tests `PlanPowerHint.test.ts`, `TestForkHooksInPlace`) |
 | `assets/js/components/Energyflow/Energyflow.vue` | "(Netzladen)" label (`batteryChargeLabelKey` in `utils/lmEnergyflow.ts`) |
 | `assets/js/views/Energy.vue`, `assets/js/components/Energy/GridStats.vue` | EEG split of the grid revenue tiles, meters without the EEG counters, the EEG import as a series and legend entry of the grid chart (`gridChartSeries`, `importEegLegends`; chart and legend of the export as upstream); the EEG revenue tile selects the export side; the logic (`feedInEegStats`, `isExportKey`, `feedInEegExportKey`, `importEegSeries`, `importEegLegends`, `loadFeedInSplit`) is in `feedInEeg.ts`, the files only call it |
 | `assets/js/components/Energy/GroupChart.vue` | `entryColors`: a series with a color of its own (`HistorySeries.color`, the EEG import) keeps it in a group without color picker, the other series are graded as before among themselves (`ownSeriesColors` in `feedInEeg.ts`); contract test `TestForkHooksInPlace` and `feedInEeg.test.ts` |
 | `assets/js/utils/version.ts`, `assets/js/components/AboutModal.vue` | `getShortVersion` drops a leading `v` before it sets one: the fork's tags (`v0.317.1-lm2`) carry it and the more menu and the about dialog showed `vv0.317.1-lm2`; the dialog shows the version as text, the evcc release page of the fork's tag does not exist (nightly keeps its commit link) |
-| `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `feedInEeg` tariff type; `PlanWrapper.powerReason` |
+| `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `PlanWrapper.powerReason` |
 | `i18n/de.json`, `i18n/en.json` | added texts only |
 
 ## Own files
