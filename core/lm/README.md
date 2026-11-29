@@ -1355,10 +1355,13 @@ feed-in routes the admin password like evcc's own deletion routes (`api/db`).
   the dialog takes a first and a last day (local time, last day at most yesterday; the client sends
   `[first 00:00, last + 1 day 00:00)`), asks for the admin password and shows what is removed (a missing login is told before anything is sent, a 200 always ends in "Erledigt"; `utils/debugFeedIn.ts`)
   ("Einspeisung 23,4 kWh, Erlös 1,87 €", the numbers of the energy view, nothing changes), then
-  sets `return_energy` of the grid meter's slots to 0. The revenue, the EEG split and the energy
-  flow are worked out from it, so they follow; draw, home consumption and the prices stay. The
+  sets `return_energy` of the grid meter's slots to 0, through evcc's `writeDays`, which drops the
+  rolled up days (`meters_daily`, `meters_flows_daily`, since evcc 0.320) of the range. The revenue,
+  the EEG split and the energy flow are worked out from it, so they follow; draw, home consumption
+  and the prices stay. The
   EEG counter, a share of the feed-in, is set to 0 with it. Cannot be undone, download a backup
-  first. Tests `TestClearFeedIn`, `TestFeedInRoutes`.
+  first. Tests `TestClearFeedIn`, `TestFeedInRoutes`, `TestFeedInToolsDropRollup` (also for the
+  recalculation, which writes through `writeDays` as well).
 - **Recalculate feed-in** (`GET`/`POST /api/db/metrics/feedinrecalc?from&to`, `core/metrics/feedin_recalc_custom.go`):
   for a feed-in stored wrong (e.g. the export sensor of the grid meter held the import sensor). Same
   range, password and preview as "Delete feed-in" (the section shares the date fields), the preview
@@ -1414,7 +1417,8 @@ the line of the last give back.
   own connection (`ATTACH` of the own database read only, so it is not locked, 5 s busy timeout, a locked real file is 409 and nothing changes):
   sessions after `since` that have no counterpart (same loadpoint and `created`, without `id`); entities and the
   slots (`meters`, mapped over group and name; counted as quarter hours), `tariffs` and `tariffs_eeg` from the quarter hour `since` lies in where the slot is
-  missing, an existing one is never overwritten (the last readings of an existing entity follow only if the
+  missing, an existing one is never overwritten; the rolled up days from the local midnight before `since` on are dropped
+  (`dropRollup`, a database without the tables is left as it is; `TestGiveBackDropsRollup`, `TestRollupTableNames`) (the last readings of an existing entity follow only if the
   test version recorded later than the real file, evcc custom carries on from them); peak: per month from the month of `since` the entry with the higher `peak`; devices:
   `configs` replaced; settings: `settings` replaced except `stateKeys` (`keys.go`: statistics and state of
   the fork keys, `TestForkKeysClassified` makes every key of `core/keys/site_custom.go` a setting or a state);
