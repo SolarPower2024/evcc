@@ -9,9 +9,9 @@ package metrics
 // as pv. Per slot the counter's share of the pv energy that reached home,
 // loadpoints and battery is EEG import (it cannot be exported); home first, then
 // loadpoints, then the battery. What the EEG import to home and loadpoints cost
-// differs from evcc's calculation, which values pv at the feed-in price: costDelta
-// is the difference, only for slots that carry grid price, feed-in price and
-// EEG import price.
+// differs from evcc's calculation, which values pv at the feed-in price (0 where
+// there is none): costDelta is the difference, only for slots that carry grid
+// price and EEG import price.
 //
 // Export: of the grid meter's export the EEG counter's part is EEG export, the
 // rest regular. Only slots with an EEG export price are split.
@@ -85,9 +85,13 @@ func (r *EegSummary) add(s eegSlot) {
 		r.ImportLoadpoint += lp
 		r.ImportBattery += bat
 
-		// evcc prices pv at the feed-in price, the EEG import has its own
-		if s.Grid != nil && s.FeedIn != nil {
-			r.CostDelta += (home + lp) * (*s.ImportPrice - *s.FeedIn)
+		// evcc prices pv at the feed-in price (0 without one), the EEG import has its own
+		if s.Grid != nil {
+			var feedIn float64
+			if s.FeedIn != nil {
+				feedIn = *s.FeedIn
+			}
+			r.CostDelta += (home + lp) * (*s.ImportPrice - feedIn)
 			r.DeltaEnergy += home + lp
 		}
 	}

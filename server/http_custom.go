@@ -598,7 +598,7 @@ func eegSummaryHandler(w http.ResponseWriter, r *http.Request) {
 
 	res, err := metrics.QueryEegSummary(from, to)
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, err)
+		jsonError(w, http.StatusInternalServerError, err)
 		return
 	}
 

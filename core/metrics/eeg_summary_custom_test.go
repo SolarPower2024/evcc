@@ -148,8 +148,8 @@ func TestQueryEegSummaryCapAndOrder(t *testing.T) {
 	require.InDelta(t, 9, res.DeltaEnergy, 1e-9)
 }
 
-// A slot without EEG import price, without grid or feed-in price stays as evcc
-// counts it: no correction. Without any price row the summary is empty.
+// A slot without EEG import price or grid price stays as evcc counts it: no
+// correction; without a feed-in price evcc values pv at 0. Without any price row the summary is empty.
 func TestQueryEegSummaryNoPrice(t *testing.T) {
 	f := newEegFixture(t)
 
@@ -162,14 +162,14 @@ func TestQueryEegSummaryNoPrice(t *testing.T) {
 	// export price only: no import part; import price without grid price: energy counted, no delta
 	f.put(1, eegSlotData{pv: 10, gridOut: 2, home: 8, importEeg: val(5), exportEeg: val(1), exportPrice: val(0.08), feedIn: val(0.1)})
 	f.put(2, eegSlotData{pv: 10, gridOut: 2, home: 8, importEeg: val(5), importPrice: val(0.2), feedIn: val(0.1)})
-	// no feed-in price
+	// no feed-in price: evcc values pv at 0, the delta is the whole import price
 	f.put(3, eegSlotData{pv: 10, gridOut: 2, home: 8, importEeg: val(5), importPrice: val(0.2), grid: val(0.3)})
 
 	res, err = QueryEegSummary(time.Time{}, time.Time{})
 	require.NoError(t, err)
 	require.InDelta(t, 10, res.ImportHome, 1e-9)
-	require.Zero(t, res.CostDelta)
-	require.Zero(t, res.DeltaEnergy)
+	require.InDelta(t, 5*0.2, res.CostDelta, 1e-9)
+	require.InDelta(t, 5, res.DeltaEnergy, 1e-9)
 	require.InDelta(t, 1, res.ExportEeg, 1e-9)
 	require.InDelta(t, 1, res.ExportStandard, 1e-9)
 	require.InDelta(t, 0.08, res.EegRevenue, 1e-9)
