@@ -39,12 +39,21 @@ func repairSlots(repairs []slotRepair) error {
 	for _, r := range repairs {
 		from := time.Unix(r.ts, 0)
 
+		where := `ts = ? AND ABS(` + r.column + ` - ?) < 0.001
+			AND meter IN (SELECT id FROM entities WHERE "group" = ?)`
+
+		// a repaired slot or another database: nothing to do, the rolled up day stays
+		var n int64
+		if err := db.Instance.Model(new(meter)).Where(where, r.ts, r.bad, r.group).Count(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			continue
+		}
+
 		var rows int64
 		if err := writeDays(from, from.Add(15*time.Minute), func(tx *gorm.DB) error {
-			res := tx.Exec(`UPDATE meters SET `+r.column+` = ?
-				WHERE ts = ? AND ABS(`+r.column+` - ?) < 0.001
-				AND meter IN (SELECT id FROM entities WHERE "group" = ?)`,
-				r.value, r.ts, r.bad, r.group)
+			res := tx.Model(new(meter)).Where(where, r.ts, r.bad, r.group).Update(r.column, r.value)
 			rows = res.RowsAffected
 			return res.Error
 		}); err != nil {

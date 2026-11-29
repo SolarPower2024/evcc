@@ -58,10 +58,13 @@ func TestRepairSlots(t *testing.T) {
 	require.Len(t, days, 1, "only the repaired day is dropped")
 	assert.Equal(t, dayStart(other).Unix(), days[0].Start)
 
-	// a second run finds nothing, a value written later stays
+	// a second run finds nothing: a value written later and the rolled up day stay
+	require.NoError(t, db.Instance.Create(&energySum{Start: dayStart(slot).Unix(), Meter: grid.Id}).Error)
 	require.NoError(t, db.Instance.Exec(`UPDATE meters SET return_energy = 0.5 WHERE meter = ? AND ts = ?`, grid.Id, slot.Unix()).Error)
 	require.NoError(t, repairSlots(repairs))
 	assert.InDelta(t, 0.5, get(grid, slot).ReturnEnergy, 1e-9)
+	require.NoError(t, db.Instance.Find(&days).Error)
+	assert.Len(t, days, 2, "nothing to repair, no rolled up day is dropped")
 }
 
 // TestSlotRepairsKnown: the listed repair is the one bad slot of 2026-11-14
