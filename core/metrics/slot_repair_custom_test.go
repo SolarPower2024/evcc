@@ -16,10 +16,6 @@ func TestRepairSlots(t *testing.T) {
 	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
 	require.NoError(t, SetupSchema())
 
-	local := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = local })
-
 	grid, err := createEntity(Grid, Grid, Grid)
 	require.NoError(t, err)
 	bat, err := createEntity(Battery, "battery", "battery")
