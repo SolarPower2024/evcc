@@ -59,3 +59,31 @@ func TestEegPricesKindBattery(t *testing.T) {
 	require.InDelta(t, 0.08, *res[0].Price, 1e-9)
 	require.Nil(t, res[0].Battery)
 }
+
+// The export of slots without a row of the EEG counter is not counted for an EEG share.
+func TestQueryFeedInSplitExportCounted(t *testing.T) {
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	require.NoError(t, SetupSchema())
+	require.NoError(t, db.Instance.AutoMigrate(new(tariffValue), new(eegPrice)))
+
+	grid, err := createEntity(Grid, Grid, Grid)
+	require.NoError(t, err)
+	eeg, err := createEntity(Meter, FeedInEeg, "EEG")
+	require.NoError(t, err)
+
+	local := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = local })
+
+	ts := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, persist(grid, ts, 0, 2, nil, false)) // before the counter
+	require.NoError(t, persist(grid, ts.Add(15*time.Minute), 0, 3, nil, false))
+	require.NoError(t, persist(eeg, ts.Add(15*time.Minute), 1, 0, nil, false))
+
+	res, err := QueryFeedInSplit(ts, ts.Add(time.Hour), "hour")
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	require.InDelta(t, 5, res[0].Export, 1e-9)
+	require.InDelta(t, 3, res[0].ExportCounted, 1e-9)
+	require.InDelta(t, 1, res[0].Eeg, 1e-9)
+}

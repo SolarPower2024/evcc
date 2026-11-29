@@ -712,7 +712,7 @@ func TestLmOptimizerScenarios(t *testing.T) {
 				for h := range 24 {
 					for d := range days {
 						start := time.Date(2026, 9, 1+d, h, 0, 0, 0, time.Local)
-						rows = append(rows, metrics.FeedInSplit{Start: start, End: start.Add(time.Hour), Export: 1, Eeg: share})
+						rows = append(rows, metrics.FeedInSplit{Start: start, End: start.Add(time.Hour), Export: 1, ExportCounted: 1, Eeg: share})
 					}
 				}
 				return rows, nil

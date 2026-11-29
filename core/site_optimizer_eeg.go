@@ -92,11 +92,12 @@ func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
 
 	var hours [24]eegHour
 	for _, r := range rows {
-		if r.Export <= 0 {
+		// only slots with a row of the EEG counter: before it was recorded the share is unknown
+		if r.ExportCounted <= 0 {
 			continue
 		}
 		h := &hours[r.Start.Local().Hour()]
-		h.export += r.Export
+		h.export += r.ExportCounted
 		h.eeg += r.Eeg
 		h.days++
 	}

@@ -104,6 +104,9 @@ type FeedInSplit struct {
 	EegPriced       float64   `json:"eegPriced"` // kWh with a known EEG price
 	StandardPriced  float64   `json:"standardPriced"`
 	ImportEeg       float64   `json:"importEeg"` // kWh, import from the energy community, display only
+	// ExportCounted is the export of the slots that have a row of the EEG counter: the
+	// export before the counter was recorded is no part of an EEG share (not in the route)
+	ExportCounted float64 `json:"-"`
 }
 
 type feedInSlot struct {
@@ -168,6 +171,9 @@ func QueryFeedInSplit(from, to time.Time, aggregate string) ([]FeedInSplit, erro
 		b.Export += s.Export
 		b.Eeg += eeg
 		b.Standard += standard
+		if s.Eeg != nil {
+			b.ExportCounted += s.Export
+		}
 		if s.ImportEeg != nil {
 			b.ImportEeg += *s.ImportEeg
 		}

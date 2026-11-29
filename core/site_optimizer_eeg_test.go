@@ -42,7 +42,7 @@ func eegOptimizerSite(t *testing.T, price *float64, history ...eegHistory) (*Sit
 		for _, h := range history {
 			for d := range h.days {
 				start := time.Date(2026, 9, 1+d, h.hour, 0, 0, 0, time.Local)
-				rows = append(rows, metrics.FeedInSplit{Start: start, End: start.Add(time.Hour), Export: h.export, Eeg: h.eeg})
+				rows = append(rows, metrics.FeedInSplit{Start: start, End: start.Add(time.Hour), Export: h.export, ExportCounted: h.export, Eeg: h.eeg})
 			}
 		}
 		return rows, nil
@@ -222,4 +222,41 @@ func TestEegFeedInRatesCappedAtGridPrice(t *testing.T) {
 	high := hourRates(map[int]float64{12: 0.12})
 	out = site.eegFeedInRates(high, hourRates(map[int]float64{12: 0.10}))
 	assert.InDelta(t, 0.12, out[12].Value, 1e-9)
+}
+
+// Export from before the EEG counter was recorded is not part of the share: a pair
+// since 7 days with a history of 28 gives the share of those 7 days.
+func TestEegFeedInRatesOnlyCountedSlots(t *testing.T) {
+	site, _ := eegOptimizerSite(t, sitePricePtr(0.12))
+	site.eegOptimizer().history = func(_, _ time.Time, _ string) ([]metrics.FeedInSplit, error) {
+		var rows []metrics.FeedInSplit
+		for d := range 28 {
+			start := time.Date(2026, 9, 1+d, 12, 0, 0, 0, time.Local)
+			row := metrics.FeedInSplit{Start: start, End: start.Add(time.Hour), Export: 4}
+			if d >= 21 { // the counter exists for the last 7 days: 3 of 4 kWh EEG
+				row.ExportCounted, row.Eeg = 4, 3
+			}
+			rows = append(rows, row)
+		}
+		return rows, nil
+	}
+
+	out := site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}), nil)
+	assert.InDelta(t, 0.75*0.12+0.25*0.08, out[12].Value, 1e-9, "the share of the 7 days with a counter")
+
+	// 6 days with the counter are too few
+	site, _ = eegOptimizerSite(t, sitePricePtr(0.12))
+	site.eegOptimizer().history = func(_, _ time.Time, _ string) ([]metrics.FeedInSplit, error) {
+		var rows []metrics.FeedInSplit
+		for d := range 28 {
+			start := time.Date(2026, 9, 1+d, 12, 0, 0, 0, time.Local)
+			row := metrics.FeedInSplit{Start: start, End: start.Add(time.Hour), Export: 4}
+			if d >= 22 {
+				row.ExportCounted, row.Eeg = 4, 3
+			}
+			rows = append(rows, row)
+		}
+		return rows, nil
+	}
+	assert.InDelta(t, 0.08, site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}), nil)[12].Value, 1e-9)
 }
