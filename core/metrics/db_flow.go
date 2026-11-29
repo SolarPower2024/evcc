@@ -366,6 +366,8 @@ func accumulate(from, to time.Time) (*flowAcc, error) {
 		}
 	}
 
+	eegFlowPrice(acc, slots, perSlot, from, to) // custom: EEG import and battery priced, see eeg_flow_custom.go
+
 	return acc, nil
 }
 

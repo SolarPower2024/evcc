@@ -46,40 +46,83 @@ type eegSlot struct {
 	ImportPrice *float64
 }
 
-// add adds one slot to the summary
-func (r *EegSummary) add(s eegSlot) {
-	// pv energy that reached home, battery and loadpoints, and what went into the export
-	var pvHome, pvBat, pvLp, pvExport float64
-	attribute(s.flowSlot, func(from, to string, energy float64) {
+// pvSinks is the pv energy of a slot that reached each sink
+type pvSinks struct {
+	home, battery, loadpoint, export float64
+}
+
+// slotPv attributes the slot with evcc's attribute and returns what pv reached
+func slotPv(s flowSlot) (pv pvSinks) {
+	attribute(s, func(from, to string, energy float64) {
 		if from != PV {
 			return
 		}
 		switch to {
 		case Home:
-			pvHome += energy
+			pv.home += energy
 		case Battery:
-			pvBat += energy
+			pv.battery += energy
 		case Loadpoint:
-			pvLp += energy
+			pv.loadpoint += energy
 		case Export:
-			pvExport += energy
+			pv.export += energy
 		}
 	})
+	return pv
+}
+
+// eegImport splits the energy community's counter over the pv that reached home,
+// loadpoints and battery (what is exported is no EEG import): the counter's share
+// is attributed like pv, home before loadpoints, battery charging is the rest. It
+// is evcc's attribute with the counter as the only source. Shared by the summary
+// and the costs per consumer (eeg_flow_custom.go), so both assign the same way.
+func (pv pvSinks) eegImport(count float64) (home, loadpoint, battery float64) {
+	eeg := min(count, pv.home+pv.battery+pv.loadpoint)
+	attribute(flowSlot{PV: eeg, Home: pv.home, Loadpoint: pv.loadpoint}, func(from, to string, energy float64) {
+		switch to {
+		case Home:
+			home += energy
+		case Loadpoint:
+			loadpoint += energy
+		}
+	})
+	return home, loadpoint, min(eeg-home-loadpoint, pv.battery)
+}
+
+// eegRow is the EEG data of a slot that has a row of prices: the counters of the
+// slot and the prices stored with it, nil = none
+type eegRow struct {
+	Ts           int64
+	ImportCount  *float64
+	ExportCount  *float64
+	ExportPrice  *float64
+	ImportPrice  *float64
+	BatteryPrice *float64
+}
+
+// queryEegRows returns the rows of the slots in [from,to) with a price row
+func queryEegRows(from, to time.Time) ([]eegRow, error) {
+	var rows []eegRow
+	err := db.Instance.Raw(`
+		SELECT p.ts AS ts, i.energy AS import_count, x.energy AS export_count, p.price AS export_price, p."import" AS import_price, p.battery AS battery_price
+		FROM tariffs_eeg p
+		LEFT JOIN entities ie ON ie."group" = ? AND ie.name = ?
+		LEFT JOIN meters i ON i.meter = ie.id AND i.ts = p.ts
+		LEFT JOIN entities xe ON xe."group" = ? AND xe.name = ?
+		LEFT JOIN meters x ON x.meter = xe.id AND x.ts = p.ts
+		WHERE p.ts >= ? AND p.ts < ?`,
+		Meter, ImportEeg, Meter, FeedInEeg, from.Unix(), to.Unix()).Scan(&rows).Error
+	return rows, err
+}
+
+// add adds one slot to the summary
+func (r *EegSummary) add(s eegSlot) {
+	// pv energy that reached home, battery and loadpoints, and what went into the export
+	pv := slotPv(s.flowSlot)
+	pvExport := pv.export
 
 	if s.ImportPrice != nil && s.ImportCount != nil && *s.ImportCount > 0 {
-		// the counter's share is attributed like pv, home before loadpoints (battery
-		// charging is the rest): evcc's attribute with the counter as the only source
-		eeg := min(*s.ImportCount, pvHome+pvBat+pvLp)
-		var home, lp float64
-		attribute(flowSlot{PV: eeg, Home: pvHome, Loadpoint: pvLp}, func(from, to string, energy float64) {
-			switch to {
-			case Home:
-				home += energy
-			case Loadpoint:
-				lp += energy
-			}
-		})
-		bat := min(eeg-home-lp, pvBat)
+		home, lp, bat := pv.eegImport(*s.ImportCount)
 
 		r.ImportHome += home
 		r.ImportLoadpoint += lp
@@ -148,23 +191,8 @@ func QueryEegSummary(from, to time.Time) (EegSummary, error) {
 		loadpoints[l.Ts] = l.Sum
 	}
 
-	// counters and prices per slot
-	var eegs []struct {
-		Ts          int64
-		ImportCount *float64
-		ExportCount *float64
-		ExportPrice *float64
-		ImportPrice *float64
-	}
-	if err := db.Instance.Raw(`
-		SELECT p.ts AS ts, i.energy AS import_count, x.energy AS export_count, p.price AS export_price, p."import" AS import_price
-		FROM tariffs_eeg p
-		LEFT JOIN entities ie ON ie."group" = ? AND ie.name = ?
-		LEFT JOIN meters i ON i.meter = ie.id AND i.ts = p.ts
-		LEFT JOIN entities xe ON xe."group" = ? AND xe.name = ?
-		LEFT JOIN meters x ON x.meter = xe.id AND x.ts = p.ts
-		WHERE p.ts >= ? AND p.ts < ?`,
-		Meter, ImportEeg, Meter, FeedInEeg, from.Unix(), to.Unix()).Scan(&eegs).Error; err != nil {
+	eegs, err := queryEegRows(from, to)
+	if err != nil {
 		return res, err
 	}
 	bySlot := make(map[int64]int, len(eegs))

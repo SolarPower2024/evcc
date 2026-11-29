@@ -932,6 +932,21 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   change past slots, one that is missing in the row of the running slot is added
 - `GET /api/feedinsplit?from&to&aggregate` returns per bucket: export, EEG,
   regular = export − EEG (the EEG part never exceeds the export of the slot), the revenue of both and the EEG import
+- costs per consumer: evcc values every own energy at the feed-in tariff of the
+  slot. For the consumers and loadpoints of the energy page
+  (`core/metrics/eeg_flow_custom.go`, `eegFlowPrice`, called at the end of evcc's
+  `accumulate`) a slot with a row of EEG prices adds the difference to evcc's
+  cost (price − feed-in price, 0 without one, only slots with a grid price):
+  the EEG import that reached home and loadpoints at the EEG import price (the
+  split of the summary below, so the corrections of all consumers add up to its
+  `costDelta`; each consumer gets its part of the pv of its sink), the energy
+  from the battery to home and loadpoints at the battery price of the slot
+  (`tariffs_eeg.battery`, slots without one stay at the feed-in tariff). The
+  EEG part stays out of the flows of the whole site, because the savings of the
+  summary correct them with `costDelta`; the battery part is in both. Rolled up
+  days hold these costs: `PUT`/`DELETE` on the prices drop the rolled up days of
+  the range, and the first start with the battery column drops the whole
+  rollup once if the table has rows (it is rebuilt)
 - `GET /api/eegsummary?from&to` returns the part of the energy community of a
   period for the summary of the energy page (`core/metrics/eeg_summary_custom.go`;
   evcc's flow calculation is not changed, the slots are read the same way and
@@ -1607,6 +1622,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `core/site_load_predictor.go` | `homeProfileCustom` call in `homeProfile` |
 | `core/site_gridpeak.go` | `updateGridPeak` reads the collector through `gridPeakCollector` and gets the days of the month's peak from `gridPeakEnergy` (`core/site_peak_reset.go`: evcc's `DailyPeakEnergy`, or the quarter hours since a reset of the month's peak, one query per slot from the cache of the site, never both) |
 | `core/metrics/stats.go` | `dailyPeakEnergy` takes a start (`since`) next to the slot: the quarter hours before a reset of the month's peak do not count; zero = the whole month as evcc (`DailyPeakEnergySince` in `peak_reset_custom.go` with a cache of the caller, contract tests `TestDailyPeakEnergySince`, `TestDailyPeakEnergySinceCache`; follows evcc's `dailyPeakEnergy`, see `watch.json`) |
+| `core/metrics/db_flow.go` | `eegFlowPrice(acc, slots, perSlot, from, to)` at the end of `accumulate`: adds the difference of the EEG import price and the battery price to evcc's cost of the consumers and loadpoints (`core/metrics/eeg_flow_custom.go`, [section 15](#15-energy-community-eeg); contract tests `TestEegFlowPriceSumsToCostDelta`, `TestEegFlowPriceWithoutRows` (no price row: evcc's flows), `TestEegFlowPriceInRollup`; follows evcc's `accumulate`, `attribute` and `flowEntity.share`, see `watch.json`) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental` and `peakLimitAvailable` also on the static tab: the battery card links there |
 | `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff` for the grid price and `applyLmOptimizerInputs` where the request is assembled (`site_optimizer_request.go`), `lmOptimizerResult` after the solve (`site_optimizer.go`), `lmForecastLowest` for the forecast (`site_optimizer_result.go`) |
 | `core/site/api.go` | embeds `CustomAPI` |
@@ -1656,7 +1672,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | forecast | `core/site_load_weekday.go`, `core/site_load_manual.go`, `core/metrics/profile_custom.go` |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |

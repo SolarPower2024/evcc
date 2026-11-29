@@ -38,8 +38,33 @@ func (eegPrice) TableName() string {
 
 func init() {
 	db.Register(func(_ *gorm.DB) error {
-		return db.Instance.AutoMigrate(new(eegPrice))
+		return migrateEegPrices()
 	})
+}
+
+// migrateEegPrices creates the table. The costs per consumer take the prices of
+// it (eeg_flow_custom.go): days rolled up before the column of the battery price
+// existed were summed without them, so a table with rows and without that column
+// drops the rollup, which is rebuilt.
+func migrateEegPrices() error {
+	m := db.Instance.Migrator()
+	rebuild := false
+	if m.HasTable(new(eegPrice)) && !m.HasColumn(new(eegPrice), "battery") {
+		var n int64
+		if err := db.Instance.Model(new(eegPrice)).Count(&n).Error; err != nil {
+			return err
+		}
+		rebuild = n > 0
+	}
+
+	if err := db.Instance.AutoMigrate(new(eegPrice)); err != nil {
+		return err
+	}
+
+	if rebuild {
+		return ResetRollup()
+	}
+	return nil
 }
 
 // PersistEegPrices stores the EEG feed-in and import price of the slot starting at
@@ -182,8 +207,9 @@ func DeleteEegPrices(from, to time.Time, kind string) (int64, error) {
 		return 0, errors.New("missing from/to")
 	}
 
+	// the costs per consumer of rolled up days use these prices, writeDays drops them
 	var rows int64
-	err = db.Instance.Transaction(func(tx *gorm.DB) error {
+	err = writeDays(from, to, func(tx *gorm.DB) error {
 		res := tx.Model(new(eegPrice)).
 			Where("ts >= ? AND ts < ? AND "+col+" IS NOT NULL", from.Unix(), to.Unix()).
 			Update(strings.Trim(col, `"`), nil)
@@ -228,8 +254,13 @@ func SetEegPrices(from, to time.Time, price float64, kind string) (int64, error)
 		return 0, ErrInvalidPrice
 	}
 
-	res := db.Instance.Model(new(eegPrice)).
-		Where("ts >= ? AND ts < ?", from.Unix(), to.Unix()).
-		Update(strings.Trim(col, `"`), price)
-	return res.RowsAffected, res.Error
+	var rows int64
+	err = writeDays(from, to, func(tx *gorm.DB) error {
+		res := tx.Model(new(eegPrice)).
+			Where("ts >= ? AND ts < ?", from.Unix(), to.Unix()).
+			Update(strings.Trim(col, `"`), price)
+		rows = res.RowsAffected
+		return res.Error
+	})
+	return rows, err
 }
