@@ -194,6 +194,8 @@ func TestDimMetersNotAvailable(t *testing.T) {
 	assert.Equal(t, []bool{true, false}, m.dimCalls)
 }
 
+// custom: the battery among the circuit loads (circuitLoads)
+
 // loadRecorder is a circuit that records the loads handed to Update
 type loadRecorder struct {
 	api.Circuit

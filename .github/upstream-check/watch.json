@@ -231,6 +231,24 @@
       "paths": ["core/loadpoint_plan.go", "core/loadpoint_effective.go", "server/http_loadpoint_handler.go", "core/planner/"]
     },
     {
+      "name": "Lasten folgen ihrer Grenze nicht",
+      "files": ["core/lm/follow.go", "core/site_lm_follow.go"],
+      "keywords": ["CheckFollowing", "followTolerance", "not following", "ignored"],
+      "paths": ["core/circuit/", "core/site_circuits.go"]
+    },
+    {
+      "name": "Lastmanagement-Übersicht",
+      "files": ["core/lm/status.go", "core/site_lm_status.go"],
+      "keywords": ["Decision", "LastDecision", "lmStatus", "throttled"],
+      "paths": ["core/circuit/", "core/site_circuits.go"]
+    },
+    {
+      "name": "BYD über Fronius (Peak Shaving)",
+      "files": ["core/site_peak_byd.go"],
+      "keywords": ["byd", "BYD", "fronius", "Fronius"],
+      "paths": ["core/site_battery.go", "meter/"]
+    },
+    {
       "name": "Grundlagen, auf denen der Fork aufbaut",
       "files": ["core/loadpoint_lm.go"],
       "prs": [30367]

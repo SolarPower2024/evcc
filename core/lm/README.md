@@ -1689,6 +1689,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/components/Energy/GroupChart.vue` | `entryColors`: a series with a color of its own (`HistorySeries.color`, the EEG import) keeps it in a group without color picker, the other series are graded as before among themselves (`ownSeriesColors` in `feedInEeg.ts`); contract test `TestForkHooksInPlace` and `feedInEeg.test.ts` |
 | `assets/js/utils/version.ts`, `assets/js/components/AboutModal.vue` | `getShortVersion` drops a leading `v` before it sets one: the fork's tags (`v0.317.1-lm2`) carry it and the more menu and the about dialog showed `vv0.317.1-lm2`; the dialog shows the version as text, the evcc release page of the fork's tag does not exist (nightly keeps its commit link) |
 | `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `PlanWrapper.powerReason` |
+| `core/circuit/circuit_test.go`, `core/loadpoint_circuit_test.go`, `core/site_circuits_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them: the peak limit as a column of `TestHEMSConsumptionClamp`, the circuit calls of `core/lm` in the mocks, the battery among the circuit loads (`loadRecorder`), `TestCollectorDailyPeakEnergy` for the month peak, the fork tag with a v |
 | `i18n/de.json`, `i18n/en.json` | added texts only |
 
 ## Own files

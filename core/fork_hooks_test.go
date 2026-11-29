@@ -89,6 +89,8 @@ var forkUiHooks = []struct {
 	text []string
 }{
 	{"core/loadpoint.go", []string{"// custom: warned in Prepare"}},
+	{"core/site/api.go", []string{"CustomAPI // custom"}},
+	{"templates/definition/charger/homeassistant-switch.yaml", []string{"# custom: power drawn when on", "name: ratedpower"}},
 	{"assets/js/views/Optimize.vue", []string{"<EegFeedInNote", "EegFeedInNote, // custom"}},
 	{"assets/js/views/App.vue", []string{"<LmGlobalModals"}},
 	{"assets/js/components/Config/HemsModal.vue", []string{"=== \"static\"; // custom: the battery card", "=== \"static\" // custom: the battery card"}},
