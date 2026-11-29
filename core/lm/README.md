@@ -24,7 +24,7 @@ Part 1 describes the features, part 2 how the fork is kept maintainable.
 12. [Battery profiles](#12-battery-profiles)
 13. [Home consumption forecast](#13-home-consumption-forecast)
 14. [Battery identification](#14-battery-identification)
-15. [Second feed-in tariff (EEG)](#15-second-feed-in-tariff-eeg)
+15. [Energy community (EEG)](#15-energy-community-eeg)
 16. [Optimizer inputs](#16-optimizer-inputs)
 17. [Advanced settings](#17-advanced-settings)
 18. [Log file](#18-log-file)
@@ -877,56 +877,45 @@ Refreshed every 6 hours. With *Gemessene Werte verwenden* the optimizer and
 one-time grid charging use the measured values. See
 `core/site_battery_ident.go`.
 
-## 15. Second feed-in tariff (EEG)
+## 15. Energy community (EEG)
 
 Part of the export goes to an energy community at a fixed price, the rest gets
-the regular feed-in tariff. Tariffs: *Einspeisevergütung EEG hinzufügen* below
-the feed-in tariff (fixed price, 0 allowed); its card sets the Home Assistant
-counter of the EEG export (kWh, Wh or MWh).
+the regular feed-in tariff; where the plant takes part of its power from the
+community, that import has a price of its own. Everybody enters only the pair
+that applies: *Konfiguration › Tarife › EEG hinzufügen* has two pairs, each a
+Home Assistant counter (kWh, Wh or MWh) and a price (currency per kWh, 0
+allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
 
-- the counter is recorded per 15 minute slot by a collector of group `meter`
-  (`feedin-eeg`), which evcc keeps out of every balance; a changed counter
-  starts a fresh recording
-- the EEG price is stored per slot in `tariffs_eeg`
+- a pair counts only with counter **and** price; with one of them alone evcc
+  calculates as without the community (`POST /api/eeg`, body
+  `{importEntity, importPrice, exportEntity, exportPrice}`, answers 400 for a
+  pair that is not complete, a negative price or a counter Home Assistant does
+  not know as energy counter; nothing is applied then). The state `eeg` carries
+  both pairs, the settings are `feedInEegEntity`, `importEegEntity`,
+  `eegExportPrice` and `eegImportPrice`
+- the prices are fork settings, not an evcc tariff: the tariff type `feedInEeg` of
+  earlier versions is gone, the price is entered once again
+- each counter is recorded per 15 minute slot by a collector of group `meter`
+  (`feedin-eeg`, `import-eeg`), which evcc keeps out of every balance; a changed
+  counter starts a fresh recording
+- the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
+  export, `import` the import), once per slot: a price entered later does not
+  change past slots, one that is missing in the row of the running slot is added
 - `GET /api/feedinsplit?from&to&aggregate` returns per bucket: export, EEG,
-  regular = export − EEG, and the revenue of both
+  regular = export − EEG, the revenue of both and the EEG import
 - only counters are used; pv control, load management and peak shaving are
   untouched
 - fix the stored price: the slots are written once, a price entered later does
   not change them. `DELETE /api/db/metrics/tariffs/eeg?from=<rfc3339>&to=<rfc3339>`
   removes the prices of the range (slots without a price count as without
   revenue), `PUT /api/db/metrics/tariffs/eeg?from=…&to=…&price=0.082` sets the
-  price (currency per kWh, finite and not negative) of the stored slots in the
-  range; slots without a row stay without a price. Both bounds are required, the
-  group needs the admin password or the api key (`ensureDbAuth`), the change
+  export price (currency per kWh, finite and not negative) of the stored slots in
+  the range; slots without a row stay without a price. Both bounds are required,
+  the group needs the admin password or the api key (`ensureDbAuth`), the change
   cannot be undone: back up first (Configuration, Backup)
 
-The energy page shows the split in the revenue tiles of its grid card: the
-regular feed-in and EEG as separate tiles, also without a grid price (chart and
-legend stay as upstream, one export color and "Einspeisung"); a tile whose revenue
-rounds to 0 is hidden (without a price its hint stays). The counter is not
-listed again among the additional meters (its collector is titled `feedin-eeg`).
-See `core/site_feedin_eeg.go`, `core/metrics/feedin_eeg_custom.go`.
-
-### EEG import in the grid chart
-
-Where the grid meter shows the supplier's import only and the part from the
-energy community is counted as pv, a second Home Assistant counter (kWh, Wh or
-MWh) meters the import from the community. Display only: balances, costs,
-self-sufficiency, charging sessions and every control stay as they are. The
-card of the EEG tariff has a second row *EEG-Bezug* for it (same dialog,
-`POST/DELETE /api/importeegentity`, checked like the export counter).
-
-- recorded per 15 minute slot by a collector of group `meter` (`import-eeg`),
-  which evcc keeps out of every balance, and not listed again among the meters;
-  a changed counter starts afresh (`TestImportEeg*`)
-- `GET /api/feedinsplit` also returns `importEeg` (kWh) per bucket
-- the grid chart shows it as a green bar of its own next to the import (a
-  series with its own color, never added to it) and a legend entry *EEG*, only
-  while the counter is set
-- the chart and legend of the export are as upstream ("Einspeisung")
-
-See `core/site_import_eeg.go`.
+See `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`,
+`core/metrics/feedin_eeg_custom.go`.
 
 ## 16. Optimizer inputs
 
@@ -1563,7 +1552,6 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `util/log.go` | `newLogger` writes to `logstash.Output` instead of `logstash.DefaultHandler`, which passes every line on to it and to the log file |
 | `cmd/root.go` | `logstash.CloseFile()` at the end of `runRoot`, after the shutdown functions; `forkUpdateCheck()` (always false, `cmd/root_custom.go`) in the condition of the update check: no "new version" hint in the fork, updates come with the add-on |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter |
-| `api/globalconfig/types.go`, `tariff/tariffs.go`, `cmd/setup.go`, `server/http_config_device_handler.go` | `feedInEeg` tariff: ref field, `Used`/`IsConfigured`, one `configureTariff` call, cleared on delete |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance`: the config page shows the switch of each stage of a heater in stages (`server/http_config_custom.go`) |
 | `server/http.go` | `addCustomSiteRoutes`: `api.Use(noCompressLogFiles)` before `handlers.CompressHandler` keeps the log file downloads uncompressed (`TestLogFileDownloadNotCompressed`); a route colliding with an evcc route is left out and logged; `setCustomAuth(auth)` in `RegisterSystemHandler` hands the authentication to the fork's configuration routes (see [Rules](#rules)); `addCustomDbRoutes(routes)` in the `api/db` block adds the EEG price routes and the feed-in routes of the debug area (`server/http_custom_db.go`; `GET`/`DELETE /api/db/metrics/feedin?from&to`, preview and set to 0, admin password like evcc's deletion routes; `TestFeedInRoutes`; `GET`/`POST /api/db/metrics/feedinrecalc?from&to`, recalculation from the energy balance, `TestFeedInRecalcRoutes`), a colliding route is left out and logged |
 | `assets/js/views/App.vue` | mounts `LoadManagement/GlobalModals.vue` |

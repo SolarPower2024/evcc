@@ -244,23 +244,6 @@ func TestLmOptimizerInputsEdgeCases(t *testing.T) {
 	assert.Equal(t, float32(11000), batteries[0].cfg.CMax)
 }
 
-// The EEG tariff never reaches the optimizer: its feed-in price is the
-// standard feed-in tariff.
-func TestLmOptimizerFeedInWithEeg(t *testing.T) {
-	feedIn, err := tariff.NewFixedFromConfig(map[string]any{"price": 0.09})
-	require.NoError(t, err)
-	eeg, err := tariff.NewFixedFromConfig(map[string]any{"price": 0.0})
-	require.NoError(t, err)
-
-	site := &Site{log: util.NewLogger("test"), tariffs: &tariff.Tariffs{FeedIn: feedIn, FeedInEeg: eeg}}
-
-	rates := currentRates(site.GetTariff(api.TariffUsageFeedIn))
-	require.NotEmpty(t, rates)
-	for _, r := range rates {
-		assert.Equal(t, 0.09, r.Value)
-	}
-}
-
 // co2Tariff is a planner tariff that is no price
 type co2Tariff struct{}
 

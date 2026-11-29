@@ -39,7 +39,7 @@ var customConfigRoutes = []string{
 	"batteryidentuse", "lmadvanced", "lmexportforecast", "lmexportforecastdelete",
 	"lmhomeprofile", "lmhomeprofiledelete", "lmhomeprofilecsv",
 	"lmprofile", "lmprofiledelete",
-	"feedineegentity", "feedineegentitydelete", "importeegentity", "importeegentitydelete", "logfile", "logfileset", "logfiledownload",
+	"eeg", "logfile", "logfileset", "logfiledownload",
 	"peakshavinglimit", "peaktariff",
 	"peakshavingbatterytype",
 	"peakshavingmanualentity", "peakshavingmanualentitydelete",
@@ -198,14 +198,9 @@ func customSiteRoutes(site site.API) map[string]route {
 		"lmprofiledelete": {"DELETE", "/lmprofile/{id:[a-z0-9]+}", lmProfileHandler(site.DeleteLmProfile)},
 		"lmprofileapply":  {"POST", "/lmprofile/{id:[a-z0-9]+}/apply", lmProfileHandler(site.ApplyLmProfile)},
 
-		// export under a second feed-in tariff, see core/site_feedin_eeg.go
-		"feedineegentity":       {"POST", "/feedineegentity/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetFeedInEegEntity, site.GetFeedInEegEntity)},
-		"feedineegentitydelete": {"DELETE", "/feedineegentity", stringHandler(site.SetFeedInEegEntity, site.GetFeedInEegEntity)},
-		"feedinsplit":           {"GET", "/feedinsplit", feedInSplitHandler},
-
-		// import from the energy community, see core/site_import_eeg.go
-		"importeegentity":       {"POST", "/importeegentity/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetImportEegEntity, site.GetImportEegEntity)},
-		"importeegentitydelete": {"DELETE", "/importeegentity", stringHandler(site.SetImportEegEntity, site.GetImportEegEntity)},
+		// energy community (EEG): counters and prices, see core/site_eeg.go
+		"eeg":         {"POST", "/eeg", eegHandler(site)},
+		"feedinsplit": {"GET", "/feedinsplit", feedInSplitHandler},
 
 		// the events of the peak status in the battery page, see core/site_lm_events.go
 		"peakshavingevents": {"GET", "/peakshaving/events", peakEventsHandler(site)},
@@ -571,4 +566,23 @@ func noCompressLogFiles(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// eegHandler sets the counters and prices of the energy community, both pairs in
+// one body. A pair needs counter and price or none of them (400).
+func eegHandler(s site.API) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var cfg site.Eeg
+		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		if err := s.SetEeg(cfg); err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		jsonWrite(w, s.GetEeg())
+	}
 }

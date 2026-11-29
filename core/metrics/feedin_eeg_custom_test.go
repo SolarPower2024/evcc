@@ -48,7 +48,7 @@ func TestQueryFeedInSplit(t *testing.T) {
 		require.NoError(t, persist(grid, ts, 0, s.export, nil, false))
 		require.NoError(t, persist(eeg, ts, s.eegKWh, 0, nil, false))
 		if s.price != nil {
-			require.NoError(t, PersistEegPrice(ts, *s.price))
+			require.NoError(t, PersistEegPrices(ts, s.price, nil))
 		}
 		if s.feedin != nil {
 			require.NoError(t, PersistTariffs(ts, nil, s.feedin, nil, nil))
@@ -99,13 +99,15 @@ func TestPersistFeedInEegPrice(t *testing.T) {
 	require.NoError(t, db.Instance.AutoMigrate(new(eegPrice)))
 
 	ts := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, PersistEegPrice(ts, 0))
-	require.NoError(t, PersistEegPrice(ts, 0.12))
+	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0), nil))
+	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.12), nil))
 
 	var res []eegPrice
 	require.NoError(t, db.Instance.Find(&res).Error)
 	require.Len(t, res, 1)
-	require.Zero(t, res[0].Price, "0 is a valid price and kept")
+	require.NotNil(t, res[0].Price)
+	require.Zero(t, *res[0].Price, "0 is a valid price and kept")
+	require.Nil(t, res[0].Import)
 }
 
 func TestEegPricesCorrect(t *testing.T) {
@@ -128,7 +130,7 @@ func TestEegPricesCorrect(t *testing.T) {
 		ts := base.Add(time.Duration(n) * 15 * time.Minute)
 		require.NoError(t, persist(grid, ts, 0, 2, nil, false))
 		require.NoError(t, persist(eeg, ts, 1, 0, nil, false))
-		require.NoError(t, PersistEegPrice(ts, 0))
+		require.NoError(t, PersistEegPrices(ts, eegPriceOf(0), nil))
 	}
 
 	revenue := func() (float64, float64) {
@@ -162,4 +164,23 @@ func TestEegPricesCorrect(t *testing.T) {
 	assert.Error(t, err)
 	_, err = DeleteEegPrices(at(0), time.Time{})
 	assert.Error(t, err)
+}
+
+func eegPriceOf(v float64) *float64 { return &v }
+
+// The import price joins the row of the slot later, a price stored before stays.
+func TestPersistEegImportPrice(t *testing.T) {
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	require.NoError(t, db.Instance.AutoMigrate(new(eegPrice)))
+
+	ts := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.12), nil))
+	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.2), eegPriceOf(0.14)))
+	require.NoError(t, PersistEegPrices(ts, nil, eegPriceOf(0.3)))
+
+	var res []eegPrice
+	require.NoError(t, db.Instance.Find(&res).Error)
+	require.Len(t, res, 1)
+	require.InDelta(t, 0.12, *res[0].Price, 1e-9)
+	require.InDelta(t, 0.14, *res[0].Import, 1e-9)
 }

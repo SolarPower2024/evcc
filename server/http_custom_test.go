@@ -124,11 +124,8 @@ var customRouteSamples = map[string]string{
 	"lmprofile":                     "/lmprofile",
 	"lmprofiledelete":               "/lmprofile/abc1",
 	"lmprofileapply":                "/lmprofile/abc1/apply",
-	"feedineegentity":               "/feedineegentity/sensor.eeg_export",
-	"feedineegentitydelete":         "/feedineegentity",
+	"eeg":                           "/eeg",
 	"feedinsplit":                   "/feedinsplit?from=2026-09-01&to=2026-10-01&aggregate=day",
-	"importeegentity":               "/importeegentity/sensor.eeg_import",
-	"importeegentitydelete":         "/importeegentity",
 	"logfile":                       "/logfile",
 	"logfileset":                    "/logfile",
 	"logfiledownload":               "/logfile/files/evcc-2026-10-05.log",
@@ -184,6 +181,8 @@ func TestCustomRoutesMatch(t *testing.T) {
 		switch name {
 		case "lmprofile":
 			body = strings.NewReader(`{"name":"Sommer","gridCharge":true}`)
+		case "eeg":
+			body = strings.NewReader(`{"importEntity":"sensor.eeg_import","importPrice":0.14,"exportEntity":"","exportPrice":null}`)
 		case "lmhomeprofile":
 			body = strings.NewReader("zeit;01\n00:00;500\n")
 		}
@@ -548,4 +547,29 @@ func TestLogFileDownload(t *testing.T) {
 		// the router either cleans the path and redirects or the name does not match: never served
 		assert.Contains(t, []int{http.StatusNotFound, http.StatusMovedPermanently}, get(name).Code, name)
 	}
+}
+
+// TestEegRoute: a pair of the energy community needs counter and price, one of
+// them alone is a 400 and changes nothing; both empty turns it off
+func TestEegRoute(t *testing.T) {
+	s := core.NewSite()
+
+	r := mux.NewRouter()
+	for _, rt := range customSiteRoutes(s) {
+		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
+	}
+
+	post := func(body string) int {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/eeg", strings.NewReader(body)))
+		return w.Code
+	}
+
+	assert.Equal(t, http.StatusBadRequest, post(`{"exportEntity":"sensor.eeg_export","exportPrice":null}`))
+	assert.Equal(t, http.StatusBadRequest, post(`{"importEntity":"","importPrice":0.14}`))
+	assert.Equal(t, http.StatusBadRequest, post(`{"importEntity":"sensor.x","importPrice":-1}`))
+	assert.Equal(t, http.StatusBadRequest, post(`nope`))
+	assert.Equal(t, site.Eeg{}, s.GetEeg())
+
+	assert.Equal(t, http.StatusOK, post(`{"importEntity":"","importPrice":null,"exportEntity":"","exportPrice":null}`))
 }

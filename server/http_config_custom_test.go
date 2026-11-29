@@ -6,13 +6,8 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/api"
-	"github.com/evcc-io/evcc/api/globalconfig"
-	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/loadpoint"
-	"github.com/evcc-io/evcc/db"
-	"github.com/evcc-io/evcc/db/settings"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 type stagesDevice struct{}
@@ -74,18 +69,4 @@ func TestGetLoadpointDynamicConfigPhaseSwitch(t *testing.T) {
 		PhaseScale3pDelay: float64(5 * time.Minute),
 		PhaseScale1pDelay: float64(4 * time.Minute),
 	}, res.PhaseSwitchConfig)
-}
-
-// deleting the second feed-in tariff empties its reference and leaves the others
-func TestCleanupTariffRefFeedInEeg(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, settings.SetJson(keys.TariffRefs, globalconfig.TariffRefs{
-		Grid: "grid", FeedIn: "feedin", FeedInEeg: "eeg", Solar: []string{"eeg", "solar"},
-	}))
-
-	cleanupTariffRef("eeg")
-
-	var refs globalconfig.TariffRefs
-	require.NoError(t, settings.Json(keys.TariffRefs, &refs))
-	assert.Equal(t, globalconfig.TariffRefs{Grid: "grid", FeedIn: "feedin", Solar: []string{"solar"}}, refs)
 }

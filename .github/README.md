@@ -22,7 +22,7 @@ The original evcc description is in [README.md](../README.md).
 - Battery profiles
 - Home consumption forecast
 - Battery identification
-- Second feed-in tariff (EEG)
+- Energy community (EEG)
 - Optimizer inputs and export forecast
 - Advanced settings
 - Log file

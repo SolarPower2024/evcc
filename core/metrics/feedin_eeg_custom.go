@@ -25,8 +25,9 @@ const FeedInEeg = "feedin-eeg"
 const ImportEeg = "import-eeg"
 
 type eegPrice struct {
-	Timestamp int64   `gorm:"column:ts;uniqueIndex"` // 15min boundary
-	Price     float64 `gorm:"column:price"`
+	Timestamp int64    `gorm:"column:ts;uniqueIndex"` // 15min boundary
+	Price     *float64 `gorm:"column:price"`          // EEG feed-in price, nil = none
+	Import    *float64 `gorm:"column:import"`         // EEG import price, nil = none
 }
 
 func (eegPrice) TableName() string {
@@ -39,13 +40,17 @@ func init() {
 	})
 }
 
-// PersistEegPrice stores the EEG price of the slot starting at ts. An existing
-// value is kept, like the other tariffs.
-func PersistEegPrice(ts time.Time, price float64) error {
-	return db.Instance.Clauses(clause.OnConflict{DoNothing: true}).Create(&eegPrice{
-		Timestamp: ts.Unix(),
-		Price:     price,
-	}).Error
+// PersistEegPrices stores the EEG feed-in and import price of the slot starting at
+// ts, nil = no price of that pair. A price stored before is kept, one that was
+// missing is added.
+func PersistEegPrices(ts time.Time, export, imp *float64) error {
+	return db.Instance.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "ts"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"price":  gorm.Expr("COALESCE(tariffs_eeg.price, excluded.price)"),
+			"import": gorm.Expr("COALESCE(tariffs_eeg.import, excluded.import)"),
+		}),
+	}).Create(&eegPrice{Timestamp: ts.Unix(), Price: export, Import: imp}).Error
 }
 
 // FeedInSplit is the export of one bucket, split by feed-in tariff. Revenue

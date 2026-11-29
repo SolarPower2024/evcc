@@ -65,13 +65,9 @@ type CustomAPI interface {
 	LmGuardedCount() int
 	ReleaseLmGuards() int
 
-	// export under a second feed-in tariff, see core/site_feedin_eeg.go
-	GetFeedInEegEntity() string
-	SetFeedInEegEntity(string) error
-
-	// import from the energy community, see core/site_import_eeg.go
-	GetImportEegEntity() string
-	SetImportEegEntity(string) error
+	// energy community (EEG): counters and prices of its export and import, see core/site_eeg.go
+	GetEeg() Eeg
+	SetEeg(Eeg) error
 
 	// log in daily files, see core/site_logfile.go
 	LogFile() logstash.FileState
@@ -112,4 +108,14 @@ type CustomAPI interface {
 	SetPeakShavingCircuit(string) error
 	GetPeakShavingReserve() float64
 	SetPeakShavingReserve(float64) error
+}
+
+// Eeg is the energy community (EEG): a pair of Home Assistant energy counter and
+// price (currency per kWh) for the import and one for the export. A pair counts
+// only with both, see core/site_eeg.go.
+type Eeg struct {
+	ImportEntity string   `json:"importEntity"`
+	ImportPrice  *float64 `json:"importPrice"`
+	ExportEntity string   `json:"exportEntity"`
+	ExportPrice  *float64 `json:"exportPrice"`
 }

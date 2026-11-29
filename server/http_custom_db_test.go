@@ -76,7 +76,7 @@ func TestEegPriceRoutes(t *testing.T) {
 	slot := func(n int) time.Time { return base.Add(time.Duration(n) * 15 * time.Minute) }
 
 	for n := range 4 {
-		require.NoError(t, metrics.PersistEegPrice(slot(n), 0))
+		require.NoError(t, metrics.PersistEegPrices(slot(n), new(float64), nil))
 	}
 
 	r := mux.NewRouter()
