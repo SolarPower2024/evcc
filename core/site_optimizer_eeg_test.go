@@ -1,6 +1,8 @@
 package core
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -259,4 +261,54 @@ func TestEegFeedInRatesOnlyCountedSlots(t *testing.T) {
 		return rows, nil
 	}
 	assert.InDelta(t, 0.08, site.eegFeedInRates(hourRates(map[int]float64{12: 0.08}), nil)[12].Value, 1e-9)
+}
+
+// A failing read of the history is not repeated within the hour, the values of the
+// last good read stay, the failure is warned about once.
+func TestEegHoursFailureCachedPerHour(t *testing.T) {
+	var buf bytes.Buffer
+	site, _ := eegOptimizerSite(t, sitePricePtr(0.12), eegHistory{hour: 12, days: 8, export: 4, eeg: 3})
+	site.log = testLogger(&buf)
+
+	good := site.eegOptimizer().history
+	calls, fail := 0, false
+	site.eegOptimizer().history = func(from, to time.Time, aggregate string) ([]metrics.FeedInSplit, error) {
+		calls++
+		if fail {
+			return nil, errors.New("database locked")
+		}
+		return good(from, to, aggregate)
+	}
+
+	now := time.Date(2026, 10, 10, 9, 10, 0, 0, time.Local)
+	hours, err := site.eegHours(now)
+	require.NoError(t, err)
+	require.Equal(t, 8, hours[12].days)
+
+	// the next hour fails: the old values, one try, one warning
+	fail = true
+	for range 5 {
+		hours, err = site.eegHours(now.Add(time.Hour))
+		require.NoError(t, err)
+		assert.Equal(t, 8, hours[12].days, "the values of the last good read")
+	}
+	assert.Equal(t, 2, calls)
+	assert.Equal(t, 1, strings.Count(buf.String(), "WARN"))
+
+	// the hour after: one more try, no second warning, then it recovers
+	hours, _ = site.eegHours(now.Add(2 * time.Hour))
+	assert.Equal(t, 3, calls)
+	assert.Equal(t, 1, strings.Count(buf.String(), "WARN"))
+	fail = false
+	hours, _ = site.eegHours(now.Add(3 * time.Hour))
+	assert.Equal(t, 4, calls)
+	assert.Equal(t, 8, hours[12].days)
+
+	// a read that fails from the start gives no hours, the rates stay evcc's
+	fresh, _ := eegOptimizerSite(t, sitePricePtr(0.12))
+	fresh.eegOptimizer().history = func(_, _ time.Time, _ string) ([]metrics.FeedInSplit, error) {
+		return nil, errors.New("down")
+	}
+	in := hourRates(map[int]float64{12: 0.08})
+	assert.Equal(t, in, fresh.eegFeedInRates(in, nil))
 }

@@ -52,10 +52,11 @@ type eegHour struct {
 }
 
 type eegOptimizerState struct {
-	mu    sync.Mutex
-	at    time.Time // the hour the data was read in
-	hours [24]eegHour
-	read  bool
+	mu      sync.Mutex
+	at      time.Time // the hour the data was read in
+	hours   [24]eegHour
+	read    bool
+	failing bool // the last read failed and was warned about
 	// history returns the export in [from,to) per hour, QueryFeedInSplit
 	history func(from, to time.Time, aggregate string) ([]metrics.FeedInSplit, error)
 }
@@ -87,8 +88,15 @@ func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
 
 	rows, err := history(hour.AddDate(0, 0, -eegFeedInDays), hour, "hour")
 	if err != nil {
-		return [24]eegHour{}, err
+		// the old values stay, the next try is in the next hour, warned once
+		s.at, s.read = hour, true
+		if !s.failing {
+			s.failing = true
+			site.log.WARN.Printf("eeg: optimizer feed-in: %v", err)
+		}
+		return s.hours, nil
 	}
+	s.failing = false
 
 	var hours [24]eegHour
 	for _, r := range rows {
@@ -116,12 +124,7 @@ func (site *Site) eegFeedInRates(feedIn, grid api.Rates) api.Rates {
 		return feedIn
 	}
 
-	hours, err := site.eegHours(time.Now())
-	if err != nil {
-		site.log.WARN.Printf("eeg: optimizer feed-in: %v", err)
-		site.publish(keys.EegOptimizerFeedIn, nil)
-		return feedIn
-	}
+	hours, _ := site.eegHours(time.Now())
 
 	var export, eeg, plain float64
 	for _, h := range hours {

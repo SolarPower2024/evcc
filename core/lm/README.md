@@ -952,7 +952,7 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
 - optimizer (`core/site_optimizer_eeg.go`): the optimizer gets a feed-in price per
   slot (`PE`). With a complete export pair it is the blend of the EEG share of the
   export of that hour of the day over the last 28 days (`QueryFeedInSplit` per
-  hour, read once per hour) at the EEG price and the rest at the feed-in tariff of
+  hour, read once per hour; a failing read keeps the last values, is tried again in the next hour and warned once) at the EEG price and the rest at the feed-in tariff of
   the slot, so a dynamic tariff works too (`eegFeedInRates`, called right after
   evcc's `feedInRates`). An hour with the export of fewer than 7 days keeps the
   tariff. The blend never exceeds the grid price of the slot (else the optimizer
