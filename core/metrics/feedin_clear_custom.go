@@ -3,7 +3,8 @@ package metrics
 // Custom extension: Konfiguration → System → Debug sets the feed-in of a time
 // range to 0 kWh, for readings that were wrong, up to yesterday. Only the feed-in of the grid
 // meter's slots changes, the draw and all other meters stay as stored, the home
-// consumption with them. Revenue, the EEG split and the energy flow are worked out
+// consumption with them. The change runs through writeDays, which drops the rolled
+// up days of the range. Revenue, the EEG split and the energy flow are worked out
 // from the feed-in when they are asked for (return_cost in QueryEnergy, the EEG
 // split in QueryFeedInSplit), so they follow. The EEG counter, a separate meter,
 // is a share of the feed-in and is set to 0 with it.

@@ -576,3 +576,43 @@ func TestLmOptimizerInputsCircuitCurrent(t *testing.T) {
 	assert.Equal(t, 11040.0, circuitPower(subCurrent, 3))
 	assert.Zero(t, circuitPower(subCurrent, 0), "unknown phases: current not counted")
 }
+
+// TestLmOptimizerPrecondition: the late charging window evcc adds to the home draw
+// is capped to the circuit like the demand, and the charge planner does not count
+// it as home draw
+func TestLmOptimizerPrecondition(t *testing.T) {
+	config.Reset()
+	t.Cleanup(config.Reset)
+
+	root, err := circuit.New(util.NewLogger("test"), "main", 0, 22000, nil, 0)
+	require.NoError(t, err)
+	require.NoError(t, config.Circuits().Add(config.NewStaticDevice(config.Named{Name: "main"}, api.Circuit(root))))
+	sub, err := circuit.NewConfigurableFromConfig(context.TODO(), map[string]any{"title": "garage", "maxPower": 7000, "parent": "main"})
+	require.NoError(t, err)
+
+	lp := &Loadpoint{log: util.NewLogger("lp"), circuit: sub}
+	site := &Site{log: util.NewLogger("test"), loadpoints: []*Loadpoint{lp}}
+
+	id := 0
+	batteries := []optimizerBattery{{
+		cfg:    optimizer.BatteryConfig{CMin: 1400, CMax: 11000},
+		detail: batteryDetail{Type: batteryTypeVehicle, loadpoint: &id, precondition: []float32{0, 2750, 2750, 0}},
+	}}
+
+	// home 500 Wh per quarter hour, evcc added the window at 11 kW
+	req := optimizer.OptimizationInput{TimeSeries: optimizer.TimeSeries{
+		Dt: quarterHours(4),
+		Gt: []float32{500, 3250, 3250, 500},
+	}}
+	site.applyLmOptimizerInputs(&req, batteries)
+
+	assert.Equal(t, []float32{500, 2250, 2250, 500}, req.TimeSeries.Gt, "the window at the 7 kW of the garage")
+
+	s := site.planPower()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Len(t, s.home, 4)
+	for _, slot := range s.home {
+		assert.InDelta(t, 2000, slot.power, 1e-6, "home draw without the window")
+	}
+}

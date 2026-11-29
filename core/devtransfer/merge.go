@@ -265,7 +265,8 @@ func mergeSlots(ctx context.Context, conn *sql.Conn, since time.Time) (int, erro
 // the day before since on, so evcc sums them again with the added slots. A
 // database without the tables (before evcc 0.320) is left as it is.
 func dropRollup(ctx context.Context, conn *sql.Conn, since time.Time) error {
-	from := since.Add(-24 * time.Hour).Unix() // a local day starts up to a day before since in UTC
+	y, m, d := since.In(time.Local).Date()
+	from := time.Date(y, m, d-1, 0, 0, 0, 0, time.Local).Unix() // the local day before, also on a 25 hour day
 	for _, table := range []string{"meters_daily", "meters_flows_daily"} {
 		cols, err := columns(ctx, conn, "main", table)
 		if err != nil {

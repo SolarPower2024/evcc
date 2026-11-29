@@ -1665,8 +1665,8 @@ export default defineComponent({
 		async fetchData() {
 			this.loading = true;
 			const requestKey = this.fetchKey;
-			this.loadFeedInSplit(requestKey); // custom: see feedInEeg.ts
 			const span = this.requested;
+			this.loadFeedInSplit(requestKey, span); // custom: see feedInEeg.ts
 			try {
 				const [flow, energy, tariffs] = await Promise.all([
 					this.fetchFlow(span.from, span.to),
@@ -1700,11 +1700,11 @@ export default defineComponent({
 			}
 		},
 		// custom: export split by feed-in tariff, only with an EEG counter
-		async loadFeedInSplit(requestKey: string) {
+		async loadFeedInSplit(requestKey: string, span: Span) {
 			const split = await loadFeedInSplit(
-				this.from,
-				this.to,
-				this.aggregate,
+				span.from,
+				span.to,
+				aggregateOf(span.period),
 				store.state.feedInEegEntity || store.state.importEegEntity
 			);
 			if (requestKey === this.fetchKey) this.feedInSplit = split;

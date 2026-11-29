@@ -106,7 +106,7 @@ var forkUiHooks = []struct {
 	{"assets/js/components/Config/TariffCard.vue", []string{"<FeedInEegSummary"}},
 	{"assets/js/components/Config/TariffModal.vue", []string{"feedInEeg", "tariff-planner-optimizer", "defaultPriceTemplate(this.tariffType)", "priceTemplatesFor(", "); // custom: split grid tariff", "\"fixed-netz\", // custom", "ref=\"lmBase\"", "lmGridFee: computed("}},
 	{"assets/js/components/Config/PropertyField.vue", []string{"<GridFeeZonesField", "GridFeeZonesField, // custom", "<!-- custom: split grid tariff -->"}},
-	{"assets/js/views/Energy.vue", []string{"gridChartSeries", ":feed-in-eeg=\"feedInEeg\"", "loadFeedInSplit(requestKey)", "withoutFeedInEeg(", "importEegLegends("}},
+	{"assets/js/views/Energy.vue", []string{"gridChartSeries", ":feed-in-eeg=\"feedInEeg\"", "loadFeedInSplit(requestKey, span)", "withoutFeedInEeg(", "importEegLegends("}},
 	{"assets/js/components/Energy/GroupChart.vue", []string{"this.series.some((s) => s.color)", "ownSeriesColors("}},
 	{"assets/js/components/Energy/GridStats.vue", []string{"feedInEegStats(this.feedInEeg", "feedInEegExportKey(this.stats)", "isExportKey(key)"}},
 	{"assets/js/utils/version.ts", []string{"version.replace(/^v/, \"\")"}},

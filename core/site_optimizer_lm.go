@@ -84,12 +84,49 @@ func (site *Site) optimizerGridTariff() api.Tariff {
 	return site.tariffs.Get(api.TariffUsageGrid)
 }
 
+// lmPrecondition caps the late charging window evcc adds to the home draw at what
+// the circuits of the loadpoint let it charge, like its demand below. It returns
+// the remaining window per slot in Wh: the vehicle's own charging, not home draw.
+func (site *Site) lmPrecondition(req *optimizer.OptimizationInput, batteries []optimizerBattery, lmActive bool) []float32 {
+	ts := &req.TimeSeries
+	res := make([]float32, len(ts.Gt))
+	if len(ts.Dt) == 0 {
+		return res
+	}
+	first := time.Duration(ts.Dt[0]) * time.Second
+
+	for _, b := range batteries {
+		if b.detail.precondition == nil || b.detail.loadpoint == nil || *b.detail.loadpoint >= len(site.loadpoints) {
+			continue
+		}
+
+		var power float64
+		if lp := site.loadpoints[*b.detail.loadpoint]; lmActive && lp != nil {
+			power = circuitPower(lp.GetCircuit(), lp.MaxActivePhases())
+		}
+
+		for j, v := range prorate(b.detail.precondition, first) {
+			if j >= len(res) || j >= len(ts.Dt) {
+				break
+			}
+			if c := float32(power) * float32(ts.Dt[j]) / 3600; power > 0 && v > c {
+				ts.Gt[j] -= v - c
+				v = c
+			}
+			res[j] += v
+		}
+	}
+
+	return res
+}
+
 // applyLmOptimizerInputs adds the fork's settings to the optimizer request
 func (site *Site) applyLmOptimizerInputs(req *optimizer.OptimizationInput, batteries []optimizerBattery) {
 	site.applySnowCover(req)
-	site.setPlanHomeForecast(*req, site.planPower().now()) // the home draw the charge planner expects, see site_planpower.go
 
 	lmActive := len(config.Circuits().Devices()) > 0
+	precondition := site.lmPrecondition(req, batteries, lmActive)
+	site.setPlanHomeForecast(*req, site.planPower().now(), precondition) // the home draw the charge planner expects, see site_planpower.go
 	peakOn, limit, reserve := site.peakShavingConfigured()
 
 	s := site.lms()
