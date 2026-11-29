@@ -46,6 +46,32 @@ func TestEegPairRule(t *testing.T) {
 	require.NoError(t, s.SetEeg(site.Eeg{ExportEntity: "sensor.eeg_export", ExportPrice: eegPrice(0)}))
 	assert.Equal(t, site.Eeg{ExportEntity: "sensor.eeg_export", ExportPrice: eegPrice(0)}, s.GetEeg())
 
+	// both pairs, then a price changes while Home Assistant does not know the counters any more
+	require.NoError(t, s.SetEeg(site.Eeg{
+		ImportEntity: "sensor.eeg_import", ImportPrice: eegPrice(0.14),
+		ExportEntity: "sensor.eeg_export", ExportPrice: eegPrice(0),
+	}))
+	delete(ha.states, "sensor.eeg_import")
+	delete(ha.states, "sensor.eeg_export")
+	require.NoError(t, s.SetEeg(site.Eeg{
+		ImportEntity: "sensor.eeg_import", ImportPrice: eegPrice(0.15),
+		ExportEntity: "sensor.eeg_export", ExportPrice: eegPrice(0),
+	}))
+	assert.Equal(t, 0.15, *s.GetEeg().ImportPrice)
+	// a new counter is checked, and nothing of the request is stored if it fails
+	assert.Error(t, s.SetEeg(site.Eeg{
+		ImportEntity: "sensor.eeg_import", ImportPrice: eegPrice(0.99),
+		ExportEntity: "sensor.unknown", ExportPrice: eegPrice(0),
+	}))
+	assert.Equal(t, 0.15, *s.GetEeg().ImportPrice)
+	assert.Equal(t, "sensor.eeg_export", s.GetEeg().ExportEntity)
+	ha.states["sensor.eeg_import"] = &haEntity{"7", map[string]any{"unit_of_measurement": "kWh"}}
+	ha.states["sensor.eeg_export"] = &haEntity{"12.5", map[string]any{"unit_of_measurement": "kWh"}}
+	require.NoError(t, s.SetEeg(site.Eeg{
+		ImportEntity: "sensor.eeg_import", ImportPrice: eegPrice(0.14),
+		ExportEntity: "sensor.eeg_export", ExportPrice: eegPrice(0),
+	}))
+
 	// restart: entities and prices are back, without a reachable Home Assistant too
 	again := &Site{log: util.NewLogger("test")}
 	again.custom.peak.conn = s.peak().conn

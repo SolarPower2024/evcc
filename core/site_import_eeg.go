@@ -50,10 +50,6 @@ func (site *Site) GetImportEegEntity() string {
 // SetImportEegEntity sets the Home Assistant energy counter of the EEG import,
 // in kWh, Wh or MWh. Empty turns the display off.
 func (site *Site) SetImportEegEntity(entity string) error {
-	if err := site.checkEegEntity(entity); err != nil {
-		return err
-	}
-
 	if entity == site.GetImportEegEntity() {
 		return nil
 	}

@@ -112,9 +112,9 @@ func TestImportEegSetting(t *testing.T) {
 	ha.states["sensor.eeg_power"] = &haEntity{"3", map[string]any{"unit_of_measurement": "W"}}
 	ha.states["switch.x"] = &haEntity{"on", map[string]any{"unit_of_measurement": "kWh"}}
 
-	assert.Error(t, site.SetImportEegEntity("switch.x"), "not a sensor")
-	assert.Error(t, site.SetImportEegEntity("sensor.eeg_power"), "not an energy counter")
-	assert.Error(t, site.SetImportEegEntity("sensor.missing"), "unknown to Home Assistant")
+	assert.Error(t, site.checkEegEntity("switch.x"), "not a sensor")
+	assert.Error(t, site.checkEegEntity("sensor.eeg_power"), "not an energy counter")
+	assert.Error(t, site.checkEegEntity("sensor.missing"), "unknown to Home Assistant")
 	assert.Empty(t, site.GetImportEegEntity())
 
 	require.NoError(t, site.SetImportEegEntity("sensor.eeg_import"))

@@ -69,10 +69,6 @@ func (site *Site) GetFeedInEegEntity() string {
 // SetFeedInEegEntity sets the Home Assistant energy counter of the EEG export,
 // in kWh, Wh or MWh. Empty turns the split off.
 func (site *Site) SetFeedInEegEntity(entity string) error {
-	if err := site.checkEegEntity(entity); err != nil {
-		return err
-	}
-
 	if entity == site.GetFeedInEegEntity() {
 		return nil
 	}

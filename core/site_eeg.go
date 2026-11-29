@@ -90,7 +90,7 @@ func checkEegPair(name, entity string, price *float64) error {
 }
 
 // SetEeg sets both pairs. A pair needs counter and price or none of them, the
-// counters are checked against Home Assistant; nothing is applied if a check fails.
+// changed counters are checked against Home Assistant; nothing is applied if a check fails.
 func (site *Site) SetEeg(cfg site.Eeg) error {
 	cfg.ExportEntity = strings.TrimSpace(cfg.ExportEntity)
 	cfg.ImportEntity = strings.TrimSpace(cfg.ImportEntity)
@@ -102,11 +102,22 @@ func (site *Site) SetEeg(cfg site.Eeg) error {
 		return err
 	}
 
-	for _, e := range []string{cfg.ExportEntity, cfg.ImportEntity} {
-		if err := site.checkEegEntity(e); err != nil {
-			return err
+	// only a changed counter is checked against Home Assistant: a price can be
+	// changed while Home Assistant is down. Both before anything is stored.
+	cur := site.GetEeg()
+	for _, e := range []struct{ entity, current string }{
+		{cfg.ExportEntity, cur.ExportEntity},
+		{cfg.ImportEntity, cur.ImportEntity},
+	} {
+		if e.entity != e.current {
+			if err := site.checkEegEntity(e.entity); err != nil {
+				return err
+			}
 		}
 	}
+
+	// the same state is published whichever way this ends
+	defer site.publishEeg()
 
 	if err := site.SetFeedInEegEntity(cfg.ExportEntity); err != nil {
 		return err
@@ -117,8 +128,6 @@ func (site *Site) SetEeg(cfg site.Eeg) error {
 
 	site.setEegPrice(site.eeg(), keys.EegExportPrice, cfg.ExportPrice)
 	site.setEegPrice(site.importEeg(), keys.EegImportPrice, cfg.ImportPrice)
-
-	site.publishEeg()
 
 	return nil
 }
