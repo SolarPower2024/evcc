@@ -899,6 +899,12 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
 - each counter is recorded per 15 minute slot by a collector of group `meter`
   (`feedin-eeg`, `import-eeg`), which evcc keeps out of every balance; a changed
   counter starts a fresh recording
+- the import counter also gives the power the plant takes from the community
+  (`importEegPower`, W): the counter difference over the last 5 minutes of
+  readings, at least a minute apart, 0 without a complete pair or without a
+  reading for 10 minutes; a counter that goes back or is replaced starts the
+  window again. It is the truth over a session, only the moment lags by up to
+  the window (the power of the pv system it is set up as is the available one)
 - the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
   export, `import` the import), once per slot: a price entered later does not
   change past slots, one that is missing in the row of the running slot is added

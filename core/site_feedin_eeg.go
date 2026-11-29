@@ -38,6 +38,7 @@ type feedInEegState struct {
 	priceSlot time.Time               // last slot whose price was persisted (export state only)
 	failing   bool                    // a failing read was logged
 	retryAt   time.Time               // no read before, after a timeout
+	readings  []eegReading            // recent counter readings, for the power (import state only)
 	clock     clock.Clock             // for tests, nil = real time
 }
 

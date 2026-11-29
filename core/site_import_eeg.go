@@ -14,6 +14,7 @@ package core
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/evcc-io/evcc/core/keys"
@@ -112,6 +113,7 @@ func (site *Site) applyImportEegEntity(entity string, changed bool) error {
 	}
 
 	s.entity, s.get, s.failing = entity, get, false
+	s.readings = nil // a counter of its own, its readings do not follow the previous one
 
 	return nil
 }
@@ -160,7 +162,82 @@ func (site *Site) updateImportEeg() {
 		return
 	}
 
+	s.mu.Lock()
+	s.readings = addEegReading(s.readings, now, v)
+	s.mu.Unlock()
+
 	if err := c.SetEnergyMeterTotal(v); err != nil {
 		site.log.ERROR.Printf("import eeg: %v", err)
 	}
+}
+
+const (
+	// eegPowerWindow is the span of the counter readings the power is taken from
+	eegPowerWindow = 5 * time.Minute
+	// eegPowerMinSpan is the least span between the first and the last reading
+	eegPowerMinSpan = time.Minute
+	// eegPowerStale is how old the last reading may be, older gives no power
+	eegPowerStale = 10 * time.Minute
+)
+
+// eegReading is a reading of the EEG import counter, kWh
+type eegReading struct {
+	at  time.Time
+	kwh float64
+}
+
+// addEegReading appends a reading and drops those out of the window. A counter
+// that went back (reset, replaced) starts the window anew.
+func addEegReading(list []eegReading, now time.Time, kwh float64) []eegReading {
+	if n := len(list); n > 0 && kwh < list[n-1].kwh {
+		list = nil
+	}
+
+	list = append(list, eegReading{now, kwh})
+
+	i := 0
+	for i < len(list)-1 && now.Sub(list[i].at) > eegPowerWindow {
+		i++
+	}
+	return slices.Clone(list[i:])
+}
+
+// eegPowerOf is the mean power in W between the first and the last reading of
+// the window, 0 without two readings a minute apart or with a last reading that
+// is too old
+func eegPowerOf(list []eegReading, now time.Time) float64 {
+	if len(list) < 2 {
+		return 0
+	}
+
+	first, last := list[0], list[len(list)-1]
+	span := last.at.Sub(first.at)
+	if span < eegPowerMinSpan || now.Sub(last.at) > eegPowerStale {
+		return 0
+	}
+
+	return max(0, (last.kwh-first.kwh)*1000/span.Hours())
+}
+
+// importEegPower is the power in W the plant takes from the energy community
+// now: the difference of the counter over a window of 5 minutes. The counter is
+// the truth (the power of the pv system it is set up as is the available one, not
+// the one drawn), so over a charging session the sum is right, only the moment
+// lags by up to the window. 0 without a complete pair.
+func (site *Site) importEegPower() float64 {
+	s := site.importEeg()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.entity == "" || s.price == nil {
+		return 0
+	}
+
+	now := time.Now()
+	if s.clock != nil {
+		now = s.clock.Now()
+	}
+
+	return eegPowerOf(s.readings, now)
 }
