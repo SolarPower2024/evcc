@@ -127,3 +127,26 @@ func eegFlowPrice(acc *flowAcc, slots []flowSlot, perSlot map[int64][]slotEnergy
 		scale(&acc.Others, max(0, s.Home-tracked), s.Home, d.home)
 	}
 }
+
+// LoadpointSources returns how much of the power of the loadpoints comes from pv and
+// from the battery, split the way the energy page attributes it (evcc's attribute:
+// export first, then home, battery charging, loadpoints; pv before battery before
+// grid). The charging price of a session (core/site_eeg_price.go) takes its split from
+// here, so the session and the costs per consumer agree. All values in W, positive.
+func LoadpointSources(pv, batteryOut, gridIn, gridOut, batteryIn, home, loadpoint float64) (fromPv, fromBattery float64) {
+	attribute(flowSlot{
+		PV: pv, BatOut: batteryOut, GridIn: gridIn,
+		GridOut: gridOut, BatIn: batteryIn, Home: home, Loadpoint: loadpoint,
+	}, func(from, to string, energy float64) {
+		if to != Loadpoint {
+			return
+		}
+		switch from {
+		case PV:
+			fromPv += energy
+		case Battery:
+			fromBattery += energy
+		}
+	})
+	return fromPv, fromBattery
+}

@@ -926,8 +926,9 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   then loadpoints, the rest charges the battery; the power is `importEegPower`)
   at the EEG import price, the discharge of the home battery at the battery
   price (without a value: feed-in tariff), the rest (own pv) at the feed-in
-  tariff. pv and discharge share the green power in the proportion of their
-  power. Without a pair and without a battery price it is evcc's price; the
+  tariff. pv and discharge split the green power as the energy page attributes it
+  (`metrics.LoadpointSources`: pv goes to the export and the home first, the battery
+  covers the rest), so the session and the costs per consumer agree. Without a pair and without a battery price it is evcc's price; the
   solar share of a session and sessions already stored are not touched
 - the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
   export, `import` the import), once per slot: a price entered later does not

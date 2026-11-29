@@ -13,8 +13,8 @@ package core
 // The EEG import covers the home first, then the loadpoints, the rest charges the
 // battery (as the energy page does, core/metrics/eeg_summary_custom.go). Its power
 // is the counter's, see importEegPower. The green power of the loadpoints is pv
-// (own and EEG) and the discharge of the battery, which share it in the
-// proportion of their power, as evcc's greenShare adds them.
+// (own and EEG) and the discharge of the battery, split as the energy page does
+// (metrics.LoadpointSources: pv goes to the home first, the battery covers the rest).
 //
 // Without a complete EEG import pair and without a battery price this is evcc's
 // effectivePrice.
@@ -23,6 +23,7 @@ import (
 	"math"
 
 	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/tariff"
 )
 
@@ -36,8 +37,9 @@ type eegPriceInput struct {
 
 // eegBlend is the price of the energy of the loadpoints. greenShare is evcc's
 // share of the loadpoints' power that is green, homePower what the home draws,
-// pvPower and batteryPower (discharge positive) what the sources deliver.
-func eegBlend(greenShare, homePower, totalChargePower, pvPower, batteryPower float64, in eegPriceInput) float64 {
+// pvPower, batteryPower (discharge positive) and gridPower (import positive) what the
+// sources deliver.
+func eegBlend(greenShare, homePower, totalChargePower, pvPower, batteryPower, gridPower float64, in eegPriceInput) float64 {
 	evcc := in.grid*(1-greenShare) + in.feedIn*greenShare
 
 	pv, discharge := math.Max(0, pvPower), math.Max(0, batteryPower)
@@ -45,8 +47,16 @@ func eegBlend(greenShare, homePower, totalChargePower, pvPower, batteryPower flo
 		return evcc
 	}
 
+	// evcc's green share says how much is green, the energy page how it splits: pv
+	// goes to the home first, the battery covers what is left
 	green := greenShare * totalChargePower
-	batPart := green * discharge / (pv + discharge)
+	fromPv, fromBattery := metrics.LoadpointSources(
+		pv, discharge, math.Max(0, gridPower), math.Max(0, -gridPower),
+		math.Max(0, -batteryPower), homePower, totalChargePower)
+	batPart := green * fromBattery / (fromPv + fromBattery)
+	if fromPv+fromBattery <= 0 {
+		batPart = green * discharge / (pv + discharge)
+	}
 	pvPart := green - batPart
 
 	// the community covers the home first, then the loadpoints
@@ -100,6 +110,6 @@ func (site *Site) eegEffectivePrice(greenShare, homePower, totalChargePower floa
 		in.feedIn = feedIn
 	}
 
-	price := eegBlend(greenShare, homePower, totalChargePower, state.pvPower, state.battery.Power, in)
+	price := eegBlend(greenShare, homePower, totalChargePower, state.pvPower, state.battery.Power, state.gridPower, in)
 	return &price
 }

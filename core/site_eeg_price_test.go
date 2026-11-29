@@ -6,6 +6,7 @@ import (
 
 	"github.com/benbjohnson/clock"
 	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/core/types"
 	"github.com/evcc-io/evcc/tariff"
 	"github.com/evcc-io/evcc/util"
@@ -126,12 +127,16 @@ func TestEegBlend(t *testing.T) {
 		{"battery discharges into the loadpoint", 1, 500, 2000, 0, 2500, in(0, false, true), bat},
 		{"battery, no price: feed-in tariff", 1, 500, 2000, 0, 2500, in(0, false, false), feedIn},
 		{"battery and grid", 0.5, 0, 4000, 0, 2000, in(0, false, true), (2000*grid + 2000*bat) / 4000},
-		{"pv and battery in proportion", 1, 0, 3000, 2000, 2000, in(2000, true, true), (1500*eeg + 1500*bat) / 3000},
+		// the energy page: pv goes to the export and the home first, the battery covers the rest
+		{"pv exported first, battery in the loadpoint", 1, 0, 3000, 2000, 2000, in(2000, true, true), (1000*eeg + 2000*bat) / 3000},
+		{"pv to the home, the battery to the loadpoint", 1, 1000, 3000, 1000, 3000, in(0, false, true), bat},
 		{"pair without a pair price", 1, 0, 3000, 3000, 0, in(3000, false, false), feedIn},
 		{"no loadpoint power", 0, 500, 0, 3000, 0, in(3000, true, true), grid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := eegBlend(tc.greenShare, tc.home, tc.charge, tc.pv, tc.discharge, tc.in)
+			// the grid power the plant would measure: what home and loadpoints draw beyond pv and battery
+			gridPower := tc.home + tc.charge - tc.pv - tc.discharge
+			got := eegBlend(tc.greenShare, tc.home, tc.charge, tc.pv, tc.discharge, gridPower, tc.in)
 			assert.InDelta(t, tc.want, got, 1e-9)
 		})
 	}
@@ -171,4 +176,15 @@ func TestEegEffectivePriceHookInUpdatePower(t *testing.T) {
 	withEeg := eegPriceSite(t, 0.30, 0)
 	withEegImport(withEeg, 0.11, 4000)
 	assert.InDelta(t, (2000*0.30+4000*0.11)/6000, run(withEeg), 1e-9)
+}
+
+// The session and the energy page split the battery the same way: with pv 1 kW,
+// battery 3 kW, home 1 kW and a car of 3 kW the car runs on the battery alone.
+func TestEegBlendSplitLikeEnergyPage(t *testing.T) {
+	fromPv, fromBattery := metrics.LoadpointSources(1000, 3000, 0, 0, 0, 1000, 3000)
+	assert.InDelta(t, 0, fromPv, 1e-9)
+	assert.InDelta(t, 3000, fromBattery, 1e-9)
+
+	got := eegBlend(1, 1000, 3000, 1000, 3000, 0, eegPriceInput{grid: 0.30, feedIn: 0.08, battery: sitePricePtr(0.05)})
+	assert.InDelta(t, 0.05, got, 1e-9, "3 kW battery in the car")
 }
