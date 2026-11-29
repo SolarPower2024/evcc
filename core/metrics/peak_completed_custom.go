@@ -37,6 +37,12 @@ func (c *Collector) PeakCompleted(from time.Time, cache *CompletedPeak) (float64
 			return 0, time.Time{}, err
 		}
 
+		// the collector writes the slot that just ended on its first update in the
+		// next one: until then the answer misses it and is not kept
+		if c.started.IsZero() || !c.started.Truncate(tariff.SlotDuration).Equal(slotStart) {
+			return energy, at, nil
+		}
+
 		*cache = CompletedPeak{collector: c, slot: slotStart, from: from, energy: energy, at: at, set: true}
 	}
 

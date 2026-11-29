@@ -29,6 +29,7 @@ func TestPeakCompleted(t *testing.T) {
 	require.NoError(t, err)
 	var cache CompletedPeak
 
+	col.started = clk.Now() // the collector is in the running slot
 	e := col.entity
 	require.NoError(t, persist(e, day(1, 10, 0), 5.0, 0, nil, false))
 	require.NoError(t, persist(e, day(1, 10, 15), 5.0, 0, nil, false))
@@ -70,6 +71,7 @@ func TestPeakCompletedSince(t *testing.T) {
 	require.NoError(t, err)
 	var cache CompletedPeak
 
+	col.started = clk.Now() // the collector is in the running slot
 	e := col.entity
 	require.NoError(t, persist(e, day(1, 10, 0), 5.0, 0, nil, false))
 	require.NoError(t, persist(e, day(2, 14, 0), 2.0, 0, nil, false))
@@ -120,4 +122,34 @@ func TestPeakCompletedOtherCollector(t *testing.T) {
 	energy, _, err = b.PeakCompleted(time.Time{}, &cache)
 	require.NoError(t, err)
 	assert.InDelta(t, 2.0, energy, 1e-9)
+}
+
+// TestPeakCompletedBeforeAdvance: as long as the collector has not moved into the
+// running slot, the slot that just ended is not written and the answer is not kept
+func TestPeakCompletedBeforeAdvance(t *testing.T) {
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 11, 3, 12, 0, 0, 0, time.Now().Location()))
+
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	require.NoError(t, SetupSchema())
+
+	col, err := NewCollector(Grid, "grid", "", WithClock(clk))
+	require.NoError(t, err)
+	var cache CompletedPeak
+
+	require.NoError(t, col.AddEnergy(nil, nil, 0))
+	clk.Add(14 * time.Minute)
+	require.NoError(t, col.AddEnergy(nil, nil, 12000))
+	clk.Add(2 * time.Minute) // 12:16, the collector still is in the slot of 12:00
+
+	energy, _, err := col.PeakCompleted(time.Time{}, &cache)
+	require.NoError(t, err)
+	assert.Zero(t, energy, "not written yet")
+
+	// the collector's next update writes it: the answer is not the primed one
+	require.NoError(t, col.AddEnergy(nil, nil, 12000))
+	energy, at, err := col.PeakCompleted(time.Time{}, &cache)
+	require.NoError(t, err)
+	assert.InDelta(t, 3.2, energy, 1e-9) // 12 kW for 16 minutes, the update books it to the slot it was in
+	assert.True(t, at.Equal(time.Date(2026, 11, 3, 12, 0, 0, 0, time.Now().Location())))
 }
