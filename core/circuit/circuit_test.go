@@ -151,7 +151,7 @@ func TestHEMSConsumptionClamp(t *testing.T) {
 		name      string
 		maxPower  float64
 		hemsLimit float64
-		peakLimit float64
+		peakLimit float64 // custom: the peak limit of the fork
 		request   float64
 		want      float64
 	}{

@@ -82,6 +82,7 @@ func TestPeriodStatsEmpty(t *testing.T) {
 	require.Equal(t, PeriodStats{Energy: 1000}, (&flowEntity{Metered: 1}).stats())
 }
 
+// custom: the month peak of the fork comes from the collector
 func TestCollectorDailyPeakEnergy(t *testing.T) {
 	clock := clock.NewMock()
 

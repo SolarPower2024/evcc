@@ -179,7 +179,10 @@ func TestPlanOverrunKeepsTheLimit(t *testing.T) {
 	lp.uiChan = ui
 	lp.pushChan = nil
 	lp.planner = planner.New(util.NewLogger("test"), nil)
-	lp.clock.(*clock.Mock).Set(time.Now())
+	// the planner reads the real clock and starts its plan at the whole second of
+	// its "now": a second ahead, the loadpoint is always inside that plan, also
+	// when the real clock crosses a second between the two reads
+	lp.clock.(*clock.Mock).Set(time.Now().Add(time.Second))
 
 	now := lp.clock.Now()
 	lp.planEnergy, lp.planTime = 40, now.Add(4*time.Hour)
