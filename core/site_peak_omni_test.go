@@ -378,9 +378,60 @@ func TestOmniProtectionLimitMinimum(t *testing.T) {
 	sc, ha := newOmni(t)
 	conn := sc.site.peak().conn
 
-	require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 120, ""))
+	require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 120, "", true))
 	assert.Equal(t, []string{"set_value " + haProtLimit + " 500"}, ha.take())
 	assert.Equal(t, "500", ha.get(haProtLimit))
+}
+
+// TestOmniLimitRiseNeedsDemand verifies that a rising limit is only written once
+// the demand comes within omniRiseMargin of the limit in the entity, a falling
+// one right away, for both battery types
+func TestOmniLimitRiseNeedsDemand(t *testing.T) {
+	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
+		t.Run(typ, func(t *testing.T) {
+			sc, ha := newOmni(t)
+			if typ == batteryTypeBYD {
+				sc, ha = newByd(t)
+			}
+			s := sc.site.peak()
+			conn := s.conn
+
+			// the sign of life of the quarter hour is written (BYD), not part of this
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 3000, "", true))
+			ha.take()
+
+			demand := func(w float64, lost bool) {
+				s.mu.Lock()
+				s.demand, s.metersLost = w, lost
+				s.mu.Unlock()
+			}
+
+			// far below the limit in the entity: the rise changes nothing, not written
+			demand(500, false)
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true))
+			assert.Empty(t, ha.take())
+			assert.Equal(t, "3000", ha.get(haProtLimit))
+
+			// written without the gate (shutdown) and without meter values
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", false))
+			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+			ha.set(haProtLimit, "3000")
+			demand(500, true)
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true))
+			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+
+			// near the limit in the entity: written
+			ha.set(haProtLimit, "3000")
+			demand(1000, false)
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true))
+			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+
+			// a falling limit right away, whatever the demand
+			demand(0, false)
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 4000, "", true))
+			assert.Equal(t, []string{"set_value " + haProtLimit + " 4000"}, ha.take())
+		})
+	}
 }
 
 // TestOmniProtectionLimitWholeWatts verifies that an entity without a step gets
@@ -393,7 +444,7 @@ func TestOmniProtectionLimitWholeWatts(t *testing.T) {
 	ha.states["number.limit_nostep"] = &haEntity{"20000", map[string]any{"min": 500.0, "max": 20000.0, "step": 0.0}}
 	ha.mu.Unlock()
 
-	require.True(t, sc.site.omniWriteLimit(conn, "number.limit_nostep", 4733.8, ""))
+	require.True(t, sc.site.omniWriteLimit(conn, "number.limit_nostep", 4733.8, "", true))
 	assert.Equal(t, []string{"set_value number.limit_nostep 4733"}, ha.take())
 }
 
@@ -927,9 +978,10 @@ func TestOmniRelease(t *testing.T) {
 		assertProtReleased(t, sc, ha)
 
 		// BYD drives the same peak shaving, through its own integration; the
-		// threshold and the limit are still there
+		// threshold and the limit are still there, the limit is written once as
+		// the sign of life of the quarter hour
 		sc.cycle(25, 9000, 0)
-		assert.Equal(t, []string{"turn_on " + haProtSwitch}, ha.take())
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000", "turn_on " + haProtSwitch}, ha.take())
 		assert.False(t, sc.site.peakOwned(), "no request, no manual control")
 
 		// and back
@@ -1003,13 +1055,14 @@ func TestOmniMetersLost(t *testing.T) {
 		sc.cycle(20, 1000, 0)
 	}
 
-	// a limit far below the allowed power is raised to it
+	// a limit far below the allowed power is raised to it, the demand near it
 	ha.set(haProtLimit, "4000")
 	clk.Add(30 * time.Second)
-	sc.cycle(20, 1000, 0)
+	sc.cycle(20, 2500, 0)
 	require.Greater(t, sc.site.peak().window.Allowed, 5100.0)
 	require.True(t, sc.site.peakOwned())
 	require.NotEqual(t, "5000", ha.get(haProtLimit))
+	require.NotEqual(t, "4000", ha.get(haProtLimit))
 	ha.take()
 
 	failed := func() {
@@ -1043,6 +1096,11 @@ func TestOmniMetersLost(t *testing.T) {
 	assert.Equal(t, "turn_on "+haSwitch, calls[0])
 
 	// the window's limit again; a rise is written once it is minOmniLimitRise above
+	// and the demand near the limit in the entity, see TestOmniLimitRiseNeedsDemand
+	assert.Equal(t, "5000", ha.get(haProtLimit), "1000 W demand, far below")
+	clk.Add(30 * time.Second)
+	sc.cycle(20, 3500, 0)
+	ha.take()
 	want := math.Floor(sc.site.peak().window.Allowed/100) * 100
 	if want < 5000+minOmniLimitRise {
 		want = 5000
@@ -1421,9 +1479,10 @@ func TestOmniWindowEnded(t *testing.T) {
 	sc, ha := newOmni(t)
 	clk := mockClock(sc)
 
-	// the last cycle of a window with little drawn: it allows more than the limit
+	// the last cycle of a window with little drawn: it allows more than the limit;
+	// the demand near the limit, so a rise is written
 	clk.Add(peak.Window - 30*time.Second)
-	sc.cycle(25, 1000, 0)
+	sc.cycle(25, 3500, 0)
 	ha.take()
 
 	s := sc.site.peak()

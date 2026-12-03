@@ -648,7 +648,10 @@ At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
   (`TestOmniProtectionLimitNotReadable`). A lower limit is written right away, a
   higher one only once it is at least 500 W above the entity, which spares
   Omnibattery a configuration write in nearly every cycle
-  (`TestOmniProtectionLimitFollowsWindow`). Below the entity's minimum (500 W)
+  (`TestOmniProtectionLimitFollowsWindow`), and only once the demand (grid and
+  battery) comes within 2000 W of the limit in the entity: below that a higher
+  limit changes nothing (`TestOmniLimitRiseNeedsDemand`, BYD alike). Without
+  meter values and at shutdown a rise is written as before. Below the entity's minimum (500 W)
   the minimum is written, Omnibattery takes no lower limit
   (`TestOmniProtectionLimitMinimum`). Omnibattery has no window of its own,
   this is how evcc passes the 15 minutes on. The allowed power counts for the
@@ -739,12 +742,14 @@ field *Entladeregler* with it). evcc is the input, as for a Marstek:
   covers peaks only (the integration decides, `TestBydOptimizerHold` for the
   threshold of 100 % while the optimizer holds). The charge power is written as
   before.
-- **Limit as sign of life:** at the start of every quarter hour the integration
-  sets the limit to 0, and gives the battery free (storage mode `Auto`) if evcc
-  has not written it again 2 minutes later. So evcc never writes less than 100 W
-  and writes the limit again when the entity shows 0, which a rise of less than
-  500 W would not otherwise (`TestBydLimitSignOfLife`); the Marstek has no such
-  rule. evcc writes it in every cycle as long as the limit entity is set and a
+- **Limit as sign of life:** the integration gives the battery free (storage
+  mode `Auto`) if evcc has not written the limit in the running quarter hour
+  (2 minutes of grace), also when the value stays the same. So evcc writes it at
+  least once per quarter hour, in the first cycle of each
+  (`TestBydLimitEveryQuarter`), never less than 100 W, and again when the entity
+  shows 0 (an older integration set it to 0 at the start of every quarter hour),
+  which a rise of less than 500 W would not otherwise
+  (`TestBydLimitSignOfLife`); the Marstek has no such rule. evcc writes it in every cycle as long as the limit entity is set and a
   battery is configured, peak shaving on or off and whatever the battery mode is,
   as the integration would take evcc as gone otherwise
   (`TestBydLimitWithoutPeakShaving`).

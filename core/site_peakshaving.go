@@ -100,6 +100,7 @@ type peakState struct {
 
 	protSwitch string              // switch of the external peak shaving
 	protLimit  string              // number entity of its limit, see omniWriteLimit
+	bydWritten time.Time           // the limit last written to the integration (BYD), see bydLimitRule
 	protSoc    string              // number entity of its soc threshold
 	protSocSet func(float64) error // resolved from protSoc
 	protOwned  bool                // evcc turned the switch on, persisted like owned

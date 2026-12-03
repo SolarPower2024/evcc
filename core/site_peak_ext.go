@@ -110,7 +110,7 @@ func (site *Site) applyOmniProtection() {
 
 		if keepAlive {
 			if conn, err := site.haConnection(); site.logWrite(site.extName()+" connect", "connect", err) {
-				site.omniWriteLimit(conn, limitEntity, limit, basis)
+				site.omniWriteLimit(conn, limitEntity, limit, basis, true)
 			}
 		}
 
@@ -135,7 +135,7 @@ func (site *Site) applyOmniProtection() {
 		return
 	}
 
-	if !site.omniWriteLimit(conn, limitEntity, limit, basis) {
+	if !site.omniWriteLimit(conn, limitEntity, limit, basis, true) {
 		return
 	}
 
@@ -165,24 +165,31 @@ func (site *Site) applyOmniProtection() {
 // configuration write in nearly every cycle of a window.
 const minOmniLimitRise = 500.0
 
+// omniRiseMargin is how close the demand (grid and battery) has to come to the
+// limit in the entity before a rise is written: below that the limit does not
+// act, a higher one would change nothing and only cost a write.
+const omniRiseMargin = 2000.0
+
 // omniWriteLimit writes the limit, in whole watts, fitted to the entity and
 // rounded down, when it is below the limit in the entity or at least
-// minOmniLimitRise above it. Below the entity's minimum the minimum is written:
+// minOmniLimitRise above it; with gated a rise only once the demand comes near the
+// limit in the entity, see omniRiseNeeded. Below the entity's minimum the minimum is written:
 // Omnibattery takes no lower limit. An entity that cannot be read is not written,
 // its minimum and step are unknown; the step fails and the next cycle tries again.
 // The battery type BYD never gets less than minBydLimit and gets the limit again
-// when the entity shows 0, see bydLimitRule.
+// when the entity shows 0 or once per quarter hour, see bydLimitRule.
 // basis says in the log why the limit is what it is, see omniLimitBasis.
-func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit float64, basis string) bool {
+func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit float64, basis string, gated bool) bool {
 	r, current, err := numberState(conn, entity)
 	if !site.logWrite("peak shaving limit read", "read "+entity, err) {
 		return false
 	}
 
-	floor, zero := site.bydLimitRule()
+	floor, byd, due := site.bydLimitRule()
 
 	limit = r.Fit(math.Floor(max(limit, floor)), false)
-	if v, perr := strconv.ParseFloat(current, 64); perr == nil && limit >= v && limit < v+minOmniLimitRise && !(zero && v == 0) {
+	if v, perr := strconv.ParseFloat(current, 64); perr == nil && limit >= v &&
+		(limit < v+minOmniLimitRise || gated && !site.omniRiseNeeded(v)) && !(byd && (v == 0 || due)) {
 		// nothing to write, the entity shows the limit: an earlier failed write is over, see peakStatus
 		site.logWrite("peak shaving limit", "limit in place", nil)
 		return true
@@ -192,12 +199,28 @@ func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, 
 		return false
 	}
 
+	if byd {
+		site.setBydWritten()
+	}
+
 	if basis != "" {
 		basis = " (" + basis + ")"
 	}
 	site.log.DEBUG.Printf("peak shaving limit: %.0fW%s", limit, basis)
 
 	return true
+}
+
+// omniRiseNeeded reports whether a rise of the limit in the entity is to be
+// written: once the demand of the last cycle is at least that limit less
+// omniRiseMargin, and always without meter values, the demand is unknown then
+func (site *Site) omniRiseNeeded(entity float64) bool {
+	s := site.peak()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.metersLost || s.demand >= entity-omniRiseMargin
 }
 
 // omniLimitBasis explains the limit written to Omnibattery, which differs from

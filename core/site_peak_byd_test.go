@@ -3,9 +3,11 @@ package core
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/core/peak"
 	"github.com/evcc-io/evcc/db"
 	"github.com/evcc-io/evcc/db/settings"
 	"github.com/stretchr/testify/assert"
@@ -127,6 +129,39 @@ func TestBydLimitSignOfLife(t *testing.T) {
 	assert.Equal(t, []string{"set_value " + haProtLimit + " 100"}, ha.take())
 
 	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
+	assert.Empty(t, ha.take())
+}
+
+// TestBydLimitEveryQuarter verifies that evcc writes the limit once per quarter
+// hour also while the entity shows it: the integration takes the time of the last
+// write as sign of life, not a change of the value
+func TestBydLimitEveryQuarter(t *testing.T) {
+	sc, ha := newByd(t)
+	sc.site.lms().socChargeEnabled = false
+	clk := mockClock(sc)
+
+	sc.cycle(25, 8000, 0)
+	ha.take()
+
+	// within the quarter hour: written once
+	clk.Add(14 * time.Minute)
+	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
+	assert.Empty(t, ha.take())
+
+	// the next quarter hour: the same limit again, once
+	clk.Add(time.Minute)
+	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
+	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
+	assert.Empty(t, ha.take())
+
+	// without peak shaving as well
+	require.NoError(t, sc.site.SetPeakShaving(false))
+	ha.take()
+	clk.Add(peak.Window)
+	sc.site.applyOmni()
+	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+	sc.site.applyOmni()
 	assert.Empty(t, ha.take())
 }
 
@@ -257,7 +292,8 @@ func TestBydRelease(t *testing.T) {
 		for range 3 {
 			again.cycle(50, 1000, 0)
 		}
-		assert.Equal(t, []string{"turn_off " + haProtSwitch}, ha.take())
+		// the limit once, the new start has not written it in this quarter hour
+		assert.Equal(t, []string{"turn_off " + haProtSwitch, "set_value " + haProtLimit + " 5000"}, ha.take())
 		assert.False(t, s.protOwned)
 	})
 }
