@@ -589,7 +589,7 @@ battery mode.
 
 **One limit**: the peak limit is evcc's grid import peak limit (`gridPeakBaseline`,
 *Externe Begrenzung → Statische Limits → Netzbezugsspitze*; the value on the battery
-card opens this dialog, its static tab also without experimental and country), which also limits the loads. Once the month has a higher peak, shaving below it saves nothing, so the
+card opens this dialog, its static tab also without experimental and country), which also limits the loads. evcc lifts it while a loadpoint charges in fast mode; a heater or other integrated device (feature `heating` or `integrateddevice`) in fast mode keeps it, so it runs fully but gives way at the peak in the order of the priorities (`core/site_peak_fast.go`, `TestGridPeakFastHeater`). Once the month has a higher peak, shaving below it saves nothing, so the
 battery's limit (`peakShavingLimit`, no longer stored) is the higher of the two; a
 new month starts at the limit again. Without a limit there is no reserve. A changed limit counts for the window in the same cycle, also its cap of 2 x limit (`TestPeakLimitChangeSameCycle`); the month's peak of a window that just completed follows in the cycle after. See `core/site_peak_limit.go`.
 
@@ -1655,7 +1655,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` right after evcc decided the mode, before its §14a check (optimizer automatic mode; returns the mode unchanged without it) |
 | `core/site_circuits.go` | `circuitLoads()` instead of `loadpointsAsCircuitDevices()` (adds the battery) |
 | `core/site_load_predictor.go` | `homeProfileCustom` call in `homeProfile` |
-| `core/site_gridpeak.go` | `updateGridPeak` reads the collector through `gridPeakCollector` and gets the days of the month's peak from `gridPeakEnergy` (`core/site_peak_reset.go`: evcc's `DailyPeakEnergy`, or the quarter hours since a reset of the month's peak, one query per slot from the cache of the site, never both) |
+| `core/site_gridpeak.go` | `updateGridPeak` reads the collector through `gridPeakCollector` and gets the days of the month's peak from `gridPeakEnergy` (`core/site_peak_reset.go`: evcc's `DailyPeakEnergy`, or the quarter hours since a reset of the month's peak, one query per slot from the cache of the site, never both); fast mode lifts the target only where `fastLiftsPeak` (`core/site_peak_fast.go`) allows it, not for a heating or integrated device |
 | `core/metrics/stats.go` | `dailyPeakEnergy` takes a start (`since`) next to the slot: the quarter hours before a reset of the month's peak do not count; zero = the whole month as evcc (`DailyPeakEnergySince` in `peak_reset_custom.go` with a cache of the caller, contract tests `TestDailyPeakEnergySince`, `TestDailyPeakEnergySinceCache`; follows evcc's `dailyPeakEnergy`, see `watch.json`) |
 | `core/metrics/db_flow.go` | `eegFlowPrice(acc, slots, perSlot, from, to)` at the end of `accumulate`: adds the difference of the EEG import price and the battery price to evcc's cost of the consumers and loadpoints (`core/metrics/eeg_flow_custom.go`, [section 15](#15-energy-community-eeg); contract tests `TestEegFlowPriceSumsToCostDelta`, `TestEegFlowPriceWithoutRows` (no price row: evcc's flows), `TestEegFlowPriceInRollup`; follows evcc's `accumulate`, `attribute` and `flowEntity.share`, see `watch.json`) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental` and `peakLimitAvailable` also on the static tab: the battery card links there |

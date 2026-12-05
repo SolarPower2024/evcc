@@ -31,7 +31,7 @@ func (site *Site) updateGridPeak() {
 
 	// fast charging accepts a higher peak
 	fast := slices.ContainsFunc(site.loadpoints, func(lp *Loadpoint) bool {
-		return lp != nil && lp.GetMode() == api.ModeNow
+		return lp != nil && lp.GetMode() == api.ModeNow && fastLiftsPeak(lp) // custom: not for a heater, see core/site_peak_fast.go
 	})
 
 	baseline := site.GetGridPeakBaseline()
