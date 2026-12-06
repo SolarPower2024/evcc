@@ -2,13 +2,16 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   eegOverview,
   eegOverviewPart,
+  eegSankeyFlows,
+  eegSankeyTotals,
+  EEG_SOURCE,
   eegRing,
   eegStats,
   eegSummaryOf,
   type EegSummary,
 } from "./eegSummary";
 import type { HistorySeries } from "./GroupChart.vue";
-import type { Flow, FlowCost, StatItem } from "./types";
+import type { ChartFlow, Flow, FlowCost, StatItem } from "./types";
 
 const t = (key: string, params?: Record<string, string>) =>
   params ? `${key}:${JSON.stringify(params)}` : key;
@@ -212,5 +215,58 @@ describe("eegOverview", () => {
     expect(eeg?.title).toBe("EEG");
     expect(rest.map((s) => s.title)).toEqual(["self", "charge", "grid"]);
     expect(eegOverviewPart(flow()).eeg).toBeUndefined();
+  });
+});
+
+describe("eegSankeyFlows", () => {
+  const flows = (): ChartFlow[] => [
+    { from: "pv", to: "home", energy: 100 },
+    { from: "pv", to: "charging", energy: 30 },
+    { from: "pv", to: "heating", energy: 10 },
+    { from: "pv", to: "battery", energy: 5 },
+    { from: "pv", to: "export", energy: 50 },
+    { from: "grid", to: "home", energy: 20 },
+  ];
+  const eeg = eegSummaryOf(
+    { ...raw, importHome: 60, importLoadpoint: 20, importBattery: 8 },
+    both
+  )!;
+  const of = (list: ChartFlow[], from: string, to: string) =>
+    list.find((f) => f.from === from && f.to === to)?.energy;
+
+  test("without EEG import nothing changes", () => {
+    const f = flows();
+    expect(eegSankeyFlows(f, null)).toBe(f);
+    expect(eegSankeyFlows(f, eegSummaryOf(raw, { ...both, importPrice: null }))).toBe(f);
+  });
+
+  test("the EEG import comes out of the pv links", () => {
+    const res = eegSankeyFlows(flows(), eeg);
+    expect(of(res, EEG_SOURCE, "home")).toBe(60);
+    expect(of(res, "pv", "home")).toBe(40);
+    // loadpoints in the share of their pv: 30:10
+    expect(of(res, EEG_SOURCE, "charging")).toBe(15);
+    expect(of(res, EEG_SOURCE, "heating")).toBe(5);
+    // at most the pv link: the battery had 5 of pv
+    expect(of(res, EEG_SOURCE, "battery")).toBe(5);
+    expect(of(res, "pv", "battery")).toBeUndefined();
+    // the export is never EEG import, grid stays
+    expect(of(res, "pv", "export")).toBe(50);
+    expect(of(res, EEG_SOURCE, "export")).toBeUndefined();
+    expect(of(res, "grid", "home")).toBe(20);
+    // the energy stays
+    const sum = (l: ChartFlow[]) => l.reduce((a, f) => a + f.energy, 0);
+    expect(sum(res)).toBe(sum(flows()));
+  });
+
+  test("the pv node gives up what moved", () => {
+    const res = eegSankeyFlows(flows(), eeg);
+    expect(eegSankeyTotals({ "from-pv": 200, "to-home": 120 }, res)).toEqual({
+      "from-pv": 115,
+      [`from-${EEG_SOURCE}`]: 85,
+      "to-home": 120,
+    });
+    const t = { "from-pv": 200 };
+    expect(eegSankeyTotals(t, flows())).toBe(t);
   });
 });

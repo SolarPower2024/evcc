@@ -11,11 +11,18 @@ import colors, { setAlpha } from "@/colors";
 import { groupColor } from "./groups";
 import type { ChartFlow, ChartSink, FlowSource } from "./types";
 import { gridChargeFlowColor } from "./gridCharge"; // custom: battery grid charging in orange
+import { EEG_SOURCE, eegColor } from "./eegSummary"; // custom: the EEG import as a source
 
-const SOURCES: FlowSource[] = ["pv", "battery", "grid"];
+const SOURCES: FlowSource[] = ["pv", EEG_SOURCE, "battery", "grid"]; // custom: EEG_SOURCE, see eegSummary.ts
 const SINKS: ChartSink[] = ["home", "charging", "heating", "battery", "export"];
 // one shade per source, feed-in stands out
-const LINK_ALPHA: Record<string, string> = { pv: "b0", battery: "50", grid: "40", export: "e0" };
+const LINK_ALPHA: Record<string, string> = {
+	pv: "b0",
+	[EEG_SOURCE]: "b0", // custom
+	battery: "50",
+	grid: "40",
+	export: "e0",
+};
 
 // links below this share of all energy are noise, e.g. a trace of battery energy
 // in the export from meter timing
@@ -52,6 +59,7 @@ export default defineComponent({
 		nodeColors(): Record<string, string> {
 			return {
 				pv: groupColor("pv"),
+				[EEG_SOURCE]: eegColor(), // custom: see eegSummary.ts
 				battery: groupColor("battery"),
 				grid: colors.grid || "",
 				export: colors.export || "",
@@ -67,7 +75,10 @@ export default defineComponent({
 			});
 			const src = SOURCES.map((id) => ({
 				name: `from-${id}`,
-				label: this.$t(`energy.flow.${id}`),
+				// custom: the EEG import is named as in the rings
+				label: this.$t(
+					id === EEG_SOURCE ? "energy.eegSummary.import" : `energy.flow.${id}`
+				),
 				...node("from", id),
 				color: this.nodeColors[id] || "",
 				source: true,

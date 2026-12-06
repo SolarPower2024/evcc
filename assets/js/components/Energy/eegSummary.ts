@@ -7,7 +7,7 @@ import colors from "@/colors";
 import type { EegState } from "@/types/evcc-lm";
 import { eegActive } from "@/utils/eeg";
 import { sinkCost } from "./mix";
-import type { Flow, FlowCost, StatItem } from "./types";
+import type { ChartFlow, Flow, FlowCost, FlowSource, StatItem } from "./types";
 import type { HistorySeries } from "./GroupChart.vue";
 
 export interface EegSummary {
@@ -235,5 +235,50 @@ export function eegOverviewPart(flow: HistorySeries[]): {
   return {
     flow: flow.filter((s) => !overviewEeg.has(s)),
     eeg: flow.find((s) => overviewEeg.has(s)),
+  };
+}
+
+// the energy community as a source node of the flow chart (sankey)
+export const EEG_SOURCE = "eeg" as FlowSource;
+
+/**
+ * The flow chart's links with the EEG import as a source of its own (blue), taken out
+ * of the pv links as the summary splits it: home, loadpoints (charging and heating in
+ * the share of their pv), battery. Unchanged without EEG import.
+ */
+export function eegSankeyFlows(
+  flows: ChartFlow[],
+  eeg: EegSummaryActive | null | undefined
+): ChartFlow[] {
+  if (!eeg?.hasImport) return flows;
+  const pvTo = (to: string) => flows.find((f) => f.from === "pv" && f.to === to)?.energy || 0;
+  const lp = pvTo("charging") + pvTo("heating");
+  const want: Record<string, number> = {
+    home: eeg.importHome,
+    charging: lp ? (eeg.importLoadpoint * pvTo("charging")) / lp : 0,
+    heating: lp ? (eeg.importLoadpoint * pvTo("heating")) / lp : 0,
+    battery: eeg.importBattery,
+  };
+  const out: ChartFlow[] = [];
+  const taken: ChartFlow[] = [];
+  for (const f of flows) {
+    const part = f.from === "pv" ? Math.min(f.energy, Math.max(0, want[f.to] || 0)) : 0;
+    if (part > 0) taken.push({ from: EEG_SOURCE, to: f.to, energy: part });
+    out.push(part > 0 ? { ...f, energy: f.energy - part } : f);
+  }
+  return [...out.filter((f) => f.energy > 0), ...taken];
+}
+
+/** The node totals of the flow chart: the pv gives up what eegSankeyFlows moved. */
+export function eegSankeyTotals(
+  totals: Record<string, number>,
+  flows: ChartFlow[]
+): Record<string, number> {
+  const eeg = flows.filter((f) => f.from === EEG_SOURCE).reduce((acc, f) => acc + f.energy, 0);
+  if (!eeg) return totals;
+  return {
+    ...totals,
+    "from-pv": Math.max(0, (totals["from-pv"] || 0) - eeg),
+    [`from-${EEG_SOURCE}`]: eeg,
   };
 }

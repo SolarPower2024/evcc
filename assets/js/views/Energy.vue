@@ -528,6 +528,8 @@ import {
 	eegSummaryOf,
 	eegOverview,
 	eegOverviewPart,
+	eegSankeyFlows,
+	eegSankeyTotals,
 	type EegSummary,
 } from "../components/Energy/eegSummary";
 import settings from "../settings";
@@ -1130,19 +1132,24 @@ export default defineComponent({
 		},
 		flowChartFlows(): ChartFlow[] {
 			const heatingTitles = this.loadpoints.filter((lp) => lp.isTemp).map((lp) => lp.title);
-			return splitLoadpointFlows(this.flows, this.flow?.entities, heatingTitles);
+			const split = splitLoadpointFlows(this.flows, this.flow?.entities, heatingTitles);
+			return eegSankeyFlows(split, this.eegSummaryActive); // custom: see eegSummary.ts
 		},
 		flowChartTotals(): Record<string, number> {
 			const groups = this.loadpointGroups.map((g) => [`to-${g.key}`, this.total(g.entities)]);
-			return {
-				"from-pv": this.pvTotal,
-				"from-battery": this.total(this.batteries, "returnEnergy"),
-				"from-grid": this.gridImport,
-				"to-home": this.homeEnergy,
-				...Object.fromEntries(groups),
-				"to-battery": this.total(this.batteries),
-				"to-export": this.gridExport,
-			};
+			// custom: the pv gives up the EEG import, see eegSummary.ts
+			return eegSankeyTotals(
+				{
+					"from-pv": this.pvTotal,
+					"from-battery": this.total(this.batteries, "returnEnergy"),
+					"from-grid": this.gridImport,
+					"to-home": this.homeEnergy,
+					...Object.fromEntries(groups),
+					"to-battery": this.total(this.batteries),
+					"to-export": this.gridExport,
+				},
+				this.flowChartFlows
+			);
 		},
 		loadpointColors(): Record<string, string> {
 			return this.entityColors(this.loadpoints);
