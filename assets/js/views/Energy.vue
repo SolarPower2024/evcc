@@ -515,6 +515,7 @@ import {
 	gridChargeLegends,
 	gridChargeOverview,
 	gridChargeSeries,
+	gridChargeUsage,
 	loadGridCharge,
 	splitGridCharge,
 	type GridChargeBucket,
@@ -998,7 +999,7 @@ export default defineComponent({
 				homeEntry,
 				[this.$t("energy.flow.export"), colors.export || ""],
 			];
-			return entries.map(([title, color], i) => ({
+			const series = entries.map(([title, color], i) => ({
 				title,
 				group: "meter",
 				color,
@@ -1009,6 +1010,15 @@ export default defineComponent({
 					return { start: slot.start, end: slot.end, energy, returnEnergy };
 				}),
 			}));
+			// custom: battery grid charging in front of the batteries, see gridCharge.ts
+			const first = 1 + this.loadpoints.length;
+			return gridChargeUsage(
+				series,
+				this.gridChargeSplit,
+				this.$t("energy.gridCharge.battery"),
+				first,
+				this.batteries.length
+			);
 		},
 		// per bucket: production above the axis split into self-use, battery charging
 		// and grid export; below the axis what production could not cover, battery
@@ -1056,7 +1066,8 @@ export default defineComponent({
 			return gridChargeOverview(
 				series,
 				this.gridChargeSplit,
-				this.$t("energy.gridCharge.battery")
+				this.$t("energy.gridCharge.battery"),
+				batIn // custom: the charge gives up the grid part
 			);
 		},
 		stackLegends(): Legend[] {

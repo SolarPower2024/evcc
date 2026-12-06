@@ -1,9 +1,11 @@
 import { describe, expect, test, vi } from "vite-plus/test";
 import api from "@/api";
 import {
+  gridChargeFlowColor,
   gridChargeLegends,
   gridChargeOverview,
   gridChargeSeries,
+  gridChargeUsage,
   loadGridCharge,
   splitGridCharge,
   OVERVIEW_GRID_INDEX,
@@ -102,6 +104,150 @@ describe("gridChargeOverview", () => {
     expect(res[5]!.data.map((s) => s.returnEnergy)).toEqual([1.25, 0]);
     expect(res[5]!.data.every((s) => s.energy === 0)).toBe(true);
     expect(res[5]!.color).toBeTruthy();
+  });
+
+  test("the charging above the line gives up the grid part, never more than the charge", () => {
+    const f = flow();
+    f[1] = { ...f[1]!, data: [slot(t1, 0.6), slot(t2, 0.5)] };
+    const split = splitGridCharge([grid([t1, 2], [t2, 1])], charge([t1, 0.6], [t2, 0.9]));
+    const batIn = (start: string) => (start === t1 ? 1 : 0.9);
+    const res = gridChargeOverview(f, split, "T", batIn);
+    // pv charged 0.4 and the grid 0.6 of the 1.0; the second bucket is all grid
+    expect(res[1]!.data.map((s) => s.energy)).toEqual([0.4, 0]);
+    res[1]!.data.forEach((s, i) => {
+      const charged = s.energy + res[5]!.data[i]!.returnEnergy;
+      expect(charged).toBeLessThanOrEqual(batIn(s.start) + 1e-9);
+    });
+  });
+
+  test("only PV charges: the charging stays as it is", () => {
+    const f = flow();
+    f[1] = { ...f[1]!, data: [slot(t1, 0.5), slot(t2, 0.5)] };
+    const split = splitGridCharge([grid([t1, 2], [t2, 1])], charge([t3, 1]));
+    expect(gridChargeOverview(f, split, "T", () => 0.5)).toBe(f);
+  });
+});
+
+const sum = (s: HistorySeries[]) =>
+  s.reduce((a, x) => a + x.data.reduce((b, d) => b + d.energy + d.returnEnergy, 0), 0);
+
+describe("gridChargeUsage", () => {
+  test("gives the grid part an index no other series has", () => {
+    const pi = (title: string, paletteIndex: number): HistorySeries => ({
+      title,
+      group: "meter",
+      color: "",
+      paletteIndex,
+      data: [{ start: t1, end: t2, energy: 0, returnEnergy: 1 }],
+    });
+    const u = [pi("home", 0), pi("lp", 1), pi("bat", 2), pi("home", 0), pi("export", 4)];
+    const res = gridChargeUsage(u, splitGridCharge([grid([t1, 5])], charge([t1, 1])), "T", 2, 1);
+    const idx = res.map((s, i) => s.paletteIndex ?? i);
+    const charged = res.find((s) => s.title === "T")!;
+    expect(idx.filter((x) => x === charged.paletteIndex)).toHaveLength(1);
+  });
+
+  const ser = (title: string, ...slots: [string, number, number][]): HistorySeries => ({
+    title,
+    group: "meter",
+    data: slots.map(([s, up, down]) => slot(s, up, down)),
+  });
+  // home, battery 1, battery 2, home, export
+  const usage = (b1: [number, number], b2: [number, number] = [0, 0]): HistorySeries[] => [
+    ser("home", [t1, 0.2, 0.1]),
+    ser("b1", [t1, ...b1]),
+    ser("b2", [t1, ...b2]),
+    ser("home", [t1, 0, 0]),
+    ser("export", [t1, 0, 0]),
+  ];
+  const split = (e: number) => splitGridCharge([grid([t1, 5])], charge([t1, e]));
+  // [energy, returnEnergy] of the first bucket, rounded against float noise
+  const at = (s: HistorySeries) =>
+    [s.data[0]!.energy, s.data[0]!.returnEnergy].map((x) => Math.round(x * 1e6) / 1e6);
+
+  test("unchanged without grid charging", () => {
+    const u = usage([0.5, 0.2]);
+    expect(gridChargeUsage(u, splitGridCharge([grid([t1, 5])], []), "T", 1, 2)).toBe(u);
+  });
+
+  test("only PV charges: nothing to cut", () => {
+    const u = usage([0.5, 0]);
+    expect(gridChargeUsage(u, splitGridCharge([grid([t1, 5])], charge([t3, 1])), "T", 1, 2)).toBe(
+      u
+    );
+  });
+
+  test("the grid charges at night: the whole battery band is orange, below the line first", () => {
+    const u = usage([0, 0.8]);
+    const res = gridChargeUsage(u, split(0.8), "T", 1, 2);
+    expect(res.map((s) => s.title)).toEqual(["home", "T", "b1", "b2", "home", "export"]);
+    expect(res[1]!.data[0]).toMatchObject({ energy: 0, returnEnergy: 0.8 });
+    expect(res[2]!.data[0]).toMatchObject({ energy: 0, returnEnergy: 0 });
+    expect(sum(res)).toBeCloseTo(sum(u));
+  });
+
+  test("a part of the band: the rest stays in the battery color", () => {
+    const u = usage([0.3, 0.5]);
+    const res = gridChargeUsage(u, split(0.6), "T", 1, 2);
+    expect(at(res[1]!)).toEqual([0.1, 0.5]);
+    expect(at(res[2]!)).toEqual([0.2, 0]);
+    expect(sum(res)).toBeCloseTo(sum(u));
+  });
+
+  test("below the line first, then above", () => {
+    const u = usage([0.5, 0.2]);
+    const res = gridChargeUsage(u, split(0.6), "T", 1, 2);
+    expect(at(res[1]!)).toEqual([0.4, 0.2]);
+    expect(at(res[2]!)).toEqual([0.1, 0]);
+  });
+
+  test("two batteries give it up in their order", () => {
+    const u = usage([0.1, 0.2], [0.4, 0.3]);
+    const res = gridChargeUsage(u, split(0.6), "T", 1, 2);
+    // below the line both give up all (0.2 + 0.3), the last 0.1 comes from battery 1 above
+    expect(at(res[1]!)).toEqual([0.1, 0.5]);
+    expect(at(res[2]!)).toEqual([0, 0]);
+    expect(at(res[3]!)).toEqual([0.4, 0]);
+    expect(sum(res)).toBeCloseTo(sum(u));
+  });
+
+  test("capped by the whole battery band", () => {
+    const u = usage([0.1, 0.2]);
+    const res = gridChargeUsage(u, split(2), "T", 1, 2);
+    expect(res[1]!.data[0]!.energy + res[1]!.data[0]!.returnEnergy).toBeCloseTo(0.3);
+    expect(sum(res)).toBeCloseTo(sum(u));
+  });
+
+  test("a day bar: PV charging at noon stays, the night part is orange", () => {
+    const u: HistorySeries[] = [
+      ser("home", [t1, 0, 0]),
+      ser("b1", [t1, 0.4, 0.8]), // noon pv above the line, night grid below
+      ser("home", [t1, 0, 0]),
+    ];
+    const res = gridChargeUsage(u, split(0.8), "T", 1, 1);
+    expect(res[1]!.data[0]).toMatchObject({ energy: 0, returnEnergy: 0.8 });
+    expect(res[2]!.data[0]).toMatchObject({ energy: 0.4, returnEnergy: 0 });
+  });
+
+  test("the input is not changed", () => {
+    const u = usage([0.5, 0.2]);
+    gridChargeUsage(u, split(0.6), "T", 1, 2);
+    expect(u[1]!.data[0]).toMatchObject({ energy: 0.5, returnEnergy: 0.2 });
+  });
+});
+
+describe("gridChargeFlowColor", () => {
+  test("only the link grid > battery is orange", () => {
+    expect(gridChargeFlowColor("grid", "battery")).toMatch(/^#/);
+    expect(gridChargeFlowColor("grid", "battery", "b0")).toMatch(/b0$/);
+    for (const [from, to] of [
+      ["grid", "home"],
+      ["pv", "battery"],
+      ["battery", "home"],
+      ["grid", "charging"],
+    ]) {
+      expect(gridChargeFlowColor(from!, to!)).toBe("");
+    }
   });
 });
 

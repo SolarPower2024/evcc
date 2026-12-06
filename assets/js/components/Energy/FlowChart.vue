@@ -10,6 +10,7 @@ import formatter from "@/mixins/formatter";
 import colors, { setAlpha } from "@/colors";
 import { groupColor } from "./groups";
 import type { ChartFlow, ChartSink, FlowSource } from "./types";
+import { gridChargeFlowColor } from "./gridCharge"; // custom: battery grid charging in orange
 
 const SOURCES: FlowSource[] = ["pv", "battery", "grid"];
 const SINKS: ChartSink[] = ["home", "charging", "heating", "battery", "export"];
@@ -189,7 +190,7 @@ export default defineComponent({
 			const total = flows.reduce((acc, f) => acc + f.energy, 0) || 1;
 			let offset = 0;
 			const colorStops = flows.flatMap((f) => {
-				const color = this.nodeColors[f.from] || "";
+				const color = gridChargeFlowColor(f.from, f.to) || this.nodeColors[f.from] || ""; // custom: grid charging orange
 				const start = offset;
 				offset = Math.min(1, offset + f.energy / total);
 				return [
@@ -200,6 +201,8 @@ export default defineComponent({
 			return { type: "linear", x: 0, y: 0, x2: 0, y2: 1, colorStops };
 		},
 		linkColor(f: ChartFlow): string {
+			const charging = gridChargeFlowColor(f.from, f.to, "b0"); // custom: grid charging orange
+			if (charging) return charging;
 			const key = f.to === "export" ? "export" : f.from;
 			return setAlpha(this.nodeColors[key] || "", LINK_ALPHA[key] || "80") ?? "";
 		},
