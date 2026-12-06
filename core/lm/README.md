@@ -1001,7 +1001,9 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   the group needs the admin password or the api key (`ensureDbAuth`), the change
   cannot be undone: back up first (Configuration, Backup)
 
-On the energy page the summary shows the community (only with a complete pair):
+On the energy page the summary shows the community (only with a complete pair; the
+EEG import energy counts in every slot of the counter, also before the price was set,
+only the savings need the stored price):
 the ring *Erzeugung* counts the own pv only (the EEG import is no production) and
 splits the export in *Einspeisung* and *EEG-Einspeisung*, the part *Verbrauch*
 (evcc's *Eigenverbrauch*) shrinks by the EEG import; the ring

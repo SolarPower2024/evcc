@@ -147,17 +147,24 @@ func TestQueryEegSummaryCapAndOrder(t *testing.T) {
 }
 
 // A slot without EEG import price or grid price stays as evcc counts it: no
-// correction; without a feed-in price evcc values pv at 0. Without any price row the summary is empty.
+// correction; without a feed-in price evcc values pv at 0. The import counter is
+// split without a price as well (energy only), the export needs its price.
 func TestQueryEegSummaryNoPrice(t *testing.T) {
 	f := newEegFixture(t)
 
-	// no EEG row at all
+	// no EEG row at all: the import energy, nothing else
 	f.put(0, eegSlotData{pv: 10, gridOut: 2, home: 8, importEeg: val(5), exportEeg: val(1), grid: val(0.3), feedIn: val(0.1)})
 	res, err := QueryEegSummary(time.Time{}, time.Time{})
 	require.NoError(t, err)
+	require.Equal(t, EegSummary{ImportHome: 5}, res)
+
+	// neither price row nor import counter: empty
+	f.put(4, eegSlotData{pv: 10, gridOut: 2, home: 8, exportEeg: val(1), grid: val(0.3), feedIn: val(0.1)})
+	res, err = QueryEegSummary(eegSlotTime(4), time.Time{})
+	require.NoError(t, err)
 	require.Equal(t, EegSummary{}, res)
 
-	// export price only: no import part; import price without grid price: energy counted, no delta
+	// export price only: import energy without delta; import price without grid price: energy counted, no delta
 	f.put(1, eegSlotData{pv: 10, gridOut: 2, home: 8, importEeg: val(5), exportEeg: val(1), exportPrice: val(0.08), feedIn: val(0.1)})
 	f.put(2, eegSlotData{pv: 10, gridOut: 2, home: 8, importEeg: val(5), importPrice: val(0.2), feedIn: val(0.1)})
 	// no feed-in price: evcc values pv at 0, the delta is the whole import price
@@ -165,7 +172,7 @@ func TestQueryEegSummaryNoPrice(t *testing.T) {
 
 	res, err = QueryEegSummary(time.Time{}, time.Time{})
 	require.NoError(t, err)
-	require.InDelta(t, 10, res.ImportHome, 1e-9)
+	require.InDelta(t, 20, res.ImportHome, 1e-9)
 	require.InDelta(t, 5*0.2, res.CostDelta, 1e-9)
 	require.InDelta(t, 5, res.DeltaEnergy, 1e-9)
 	require.InDelta(t, 1, res.ExportEeg, 1e-9)
@@ -176,6 +183,6 @@ func TestQueryEegSummaryNoPrice(t *testing.T) {
 	// period filter
 	res, err = QueryEegSummary(eegSlotTime(1), eegSlotTime(2))
 	require.NoError(t, err)
-	require.Zero(t, res.ImportHome)
+	require.InDelta(t, 5, res.ImportHome, 1e-9)
 	require.InDelta(t, 1, res.ExportEeg, 1e-9)
 }

@@ -8,10 +8,11 @@ package metrics
 // Import: the energy community feeds the plant as a pv system, so evcc counts it
 // as pv. Per slot the counter's share of the pv energy that reached home,
 // loadpoints and battery is EEG import (it cannot be exported); home first, then
-// loadpoints, then the battery. What the EEG import to home and loadpoints cost
-// differs from evcc's calculation, which values pv at the feed-in price (0 where
-// there is none): costDelta is the difference, only for slots that carry grid
-// price and EEG import price.
+// loadpoints, then the battery. This split needs the counter only, so it also
+// covers slots before the price was set. What the EEG import to home and
+// loadpoints cost differs from evcc's calculation, which values pv at the feed-in
+// price (0 where there is none): costDelta is the difference, only for slots that
+// carry grid price and EEG import price.
 //
 // Export: of the grid meter's export the EEG counter's part is EEG export, the
 // rest regular. Only slots with an EEG export price are split.
@@ -121,7 +122,7 @@ func (r *EegSummary) add(s eegSlot) {
 	pv := slotPv(s.flowSlot)
 	pvExport := pv.export
 
-	if s.ImportPrice != nil && s.ImportCount != nil && *s.ImportCount > 0 {
+	if s.ImportCount != nil && *s.ImportCount > 0 {
 		home, lp, bat := pv.eegImport(*s.ImportCount)
 
 		r.ImportHome += home
@@ -129,7 +130,7 @@ func (r *EegSummary) add(s eegSlot) {
 		r.ImportBattery += bat
 
 		// evcc prices pv at the feed-in price (0 without one), the EEG import has its own
-		if s.Grid != nil {
+		if s.ImportPrice != nil && s.Grid != nil {
 			var feedIn float64
 			if s.FeedIn != nil {
 				feedIn = *s.FeedIn
@@ -200,12 +201,31 @@ func QueryEegSummary(from, to time.Time) (EegSummary, error) {
 		bySlot[e.Ts] = i
 	}
 
+	// the import counter also where no price row exists, see add
+	var imps []tsSum
+	if err := db.Instance.Raw(`
+		SELECT m.ts AS ts, m.energy AS sum
+		FROM meters m JOIN entities e ON e.id = m.meter AND e."group" = ? AND e.name = ?
+		WHERE m.ts >= ? AND m.ts < ?`,
+		Meter, ImportEeg, from.Unix(), to.Unix()).Scan(&imps).Error; err != nil {
+		return res, err
+	}
+	imports := make(map[int64]float64, len(imps))
+	for _, i := range imps {
+		imports[i.Ts] = i.Sum
+	}
+
 	for _, s := range slots {
+		var e eegRow
 		i, ok := bySlot[s.Ts]
-		if !ok {
+		if ok {
+			e = eegs[i]
+		}
+		if count, found := imports[s.Ts]; found {
+			e.ImportCount = &count
+		} else if !ok {
 			continue
 		}
-		e := eegs[i]
 		s.Loadpoint = loadpoints[s.Ts]
 		res.add(eegSlot{
 			flowSlot:    s,
