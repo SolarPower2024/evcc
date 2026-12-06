@@ -287,6 +287,12 @@
       "files": ["assets/js/components/Energy/flowLabels.ts"],
       "keywords": ["nodeLabel", "sankey label"],
       "paths": ["assets/js/components/Energy/FlowChart.vue"]
+    },
+    {
+      "name": "Energieseite: EEG-Zusammenfassung je Tag",
+      "files": ["core/metrics/eeg_daily_custom.go"],
+      "keywords": ["meters_flows_daily", "deleteDaily", "rollupChunk"],
+      "paths": ["core/metrics/daily.go", "core/devtransfer/merge.go"]
     }
   ]
 }

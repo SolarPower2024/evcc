@@ -349,10 +349,12 @@ func TestGiveBackDropsRollup(t *testing.T) {
 
 	exec(t, f.live, "CREATE TABLE IF NOT EXISTS meters_daily (day integer, meter integer, energy real, PRIMARY KEY (day, meter))")
 	exec(t, f.live, "CREATE TABLE IF NOT EXISTS meters_flows_daily (day integer PRIMARY KEY, data text)")
+	exec(t, f.live, "CREATE TABLE IF NOT EXISTS eeg_summary_daily (day integer PRIMARY KEY, key text, data text)")
 	old, day := t0.Add(-72*time.Hour).Truncate(24*time.Hour), t0.Truncate(24*time.Hour)
 	for _, d := range []time.Time{old, day} {
 		exec(t, f.live, "INSERT INTO meters_daily (day, meter, energy) VALUES (?, 1, 1)", d.Unix())
 		exec(t, f.live, "INSERT INTO meters_flows_daily (day, data) VALUES (?, '{}')", d.Unix())
+		exec(t, f.live, "INSERT INTO eeg_summary_daily (day, key, data) VALUES (?, '', '{}')", d.Unix())
 	}
 
 	addSlot(t, f.dev, "grid", "grid", t0.Add(slot), 8)
@@ -360,7 +362,7 @@ func TestGiveBackDropsRollup(t *testing.T) {
 	_, err := GiveBack(context.Background(), Items{Energy: true})
 	require.NoError(t, err)
 
-	for _, table := range []string{"meters_daily", "meters_flows_daily"} {
+	for _, table := range []string{"meters_daily", "meters_flows_daily", "eeg_summary_daily"} {
 		assert.Equal(t, 1, count(t, f.live, "SELECT COUNT(*) FROM "+table), table)
 		assert.Equal(t, 1, count(t, f.live, "SELECT COUNT(*) FROM "+table+" WHERE day = ?", old.Unix()), table)
 	}

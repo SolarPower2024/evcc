@@ -153,18 +153,24 @@ export default defineComponent({
       if (req.key === page(this).fetchKey) this.gridCharge = charge;
     },
     // export split by feed-in tariff, only with an EEG counter, and the EEG summary
+    // both at once, the EEG import of the flow chart does not wait for the split
     async loadFeedInSplit(req: ForkRequest) {
       const eeg = store.state.eeg;
-      const split = await loadFeedInSplit(
-        req.from,
-        req.to,
-        req.aggregate,
-        eeg?.exportEntity || eeg?.importEntity,
-        this.forkFailed(req)
-      );
-      if (req.key === page(this).fetchKey) this.feedInSplit = split;
-      const summary = await loadEegSummary(req.from, req.to, store.state.eeg, this.forkFailed(req));
-      if (req.key === page(this).fetchKey) this.eegSummary = summary;
+      const current = () => req.key === page(this).fetchKey;
+      await Promise.all([
+        loadFeedInSplit(
+          req.from,
+          req.to,
+          req.aggregate,
+          eeg?.exportEntity || eeg?.importEntity,
+          this.forkFailed(req)
+        ).then((split) => {
+          if (current()) this.feedInSplit = split;
+        }),
+        loadEegSummary(req.from, req.to, eeg, this.forkFailed(req)).then((summary) => {
+          if (current()) this.eegSummary = summary;
+        }),
+      ]);
     },
   },
 });

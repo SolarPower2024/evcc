@@ -261,13 +261,14 @@ func mergeSlots(ctx context.Context, conn *sql.Conn, since time.Time) (int, erro
 	return slots, nil
 }
 
-// dropRollup removes the days evcc rolled up (meters_daily, meters_flows_daily) from
+// dropRollup removes the days evcc rolled up (meters_daily, meters_flows_daily) and the
+// fork's EEG summary per day (eeg_summary_daily, core/metrics/eeg_daily_custom.go) from
 // the day before since on, so evcc sums them again with the added slots. A
 // database without the tables (before evcc 0.320) is left as it is.
 func dropRollup(ctx context.Context, conn *sql.Conn, since time.Time) error {
 	y, m, d := since.In(time.Local).Date()
 	from := time.Date(y, m, d-1, 0, 0, 0, 0, time.Local).Unix() // the local day before, also on a 25 hour day
-	for _, table := range []string{"meters_daily", "meters_flows_daily"} {
+	for _, table := range []string{"meters_daily", "meters_flows_daily", "eeg_summary_daily"} {
 		cols, err := columns(ctx, conn, "main", table)
 		if err != nil {
 			return err

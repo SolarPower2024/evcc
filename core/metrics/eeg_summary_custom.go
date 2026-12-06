@@ -157,22 +157,19 @@ func (r *EegSummary) add(s eegSlot) {
 	}
 }
 
-// QueryEegSummary returns the EEG part of [from,to). Zero bounds are open ended.
-// A period without any EEG price gives zeros.
-func QueryEegSummary(from, to time.Time) (EegSummary, error) {
+// eegSummarySlots returns the EEG part of [from,to) from the slots. A period
+// without any EEG price gives zeros.
+func eegSummarySlots(from, to time.Time) (EegSummary, error) {
 	var res EegSummary
+	err := eegSlots(from, to, res.add)
+	return res, err
+}
 
-	// open ended bounds, a zero time would be before 1970
-	if from.IsZero() {
-		from = time.Unix(0, 0)
-	}
-	if to.IsZero() {
-		to = time.Unix(1<<40, 0)
-	}
-
+// eegSlots passes each slot of [from,to) that has EEG data to add
+func eegSlots(from, to time.Time, add func(eegSlot)) error {
 	slots, err := sinkSlots(from, to)
 	if err != nil {
-		return res, err
+		return err
 	}
 
 	type tsSum struct {
@@ -185,7 +182,7 @@ func QueryEegSummary(from, to time.Time) (EegSummary, error) {
 		FROM meters m JOIN entities e ON e.id = m.meter AND e."group" = ?
 		WHERE m.ts >= ? AND m.ts < ? GROUP BY m.ts`,
 		Loadpoint, from.Unix(), to.Unix()).Scan(&lps).Error; err != nil {
-		return res, err
+		return err
 	}
 	loadpoints := make(map[int64]float64, len(lps))
 	for _, l := range lps {
@@ -194,7 +191,7 @@ func QueryEegSummary(from, to time.Time) (EegSummary, error) {
 
 	eegs, err := queryEegRows(from, to)
 	if err != nil {
-		return res, err
+		return err
 	}
 	bySlot := make(map[int64]int, len(eegs))
 	for i, e := range eegs {
@@ -208,7 +205,7 @@ func QueryEegSummary(from, to time.Time) (EegSummary, error) {
 		FROM meters m JOIN entities e ON e.id = m.meter AND e."group" = ? AND e.name = ?
 		WHERE m.ts >= ? AND m.ts < ?`,
 		Meter, ImportEeg, from.Unix(), to.Unix()).Scan(&imps).Error; err != nil {
-		return res, err
+		return err
 	}
 	imports := make(map[int64]float64, len(imps))
 	for _, i := range imps {
@@ -227,7 +224,7 @@ func QueryEegSummary(from, to time.Time) (EegSummary, error) {
 			continue
 		}
 		s.Loadpoint = loadpoints[s.Ts]
-		res.add(eegSlot{
+		add(eegSlot{
 			flowSlot:    s,
 			ImportCount: e.ImportCount,
 			ExportCount: e.ExportCount,
@@ -236,5 +233,5 @@ func QueryEegSummary(from, to time.Time) (EegSummary, error) {
 		})
 	}
 
-	return res, nil
+	return nil
 }

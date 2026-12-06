@@ -109,6 +109,9 @@ func deleteDaily(tx *gorm.DB, from, to int64) error {
 	if err := tx.Where("day >= ? AND day < ?", from, to).Delete(new(energySum)).Error; err != nil {
 		return err
 	}
+	if err := deleteEegDaily(tx, from, to); err != nil { // custom: the EEG summary per day, see eeg_daily_custom.go
+		return err
+	}
 	return tx.Where("day >= ? AND day < ?", from, to).Delete(new(flowDay)).Error
 }
 
