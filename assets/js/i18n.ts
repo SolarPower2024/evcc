@@ -2,6 +2,7 @@ import { nextTick } from "vue";
 import { createI18n, type VueI18nInstance } from "vue-i18n";
 import en from "../../i18n/en.json";
 import { i18n as i18nApi } from "./api";
+import { forkTexts } from "./i18nFork"; // custom: fork wording
 import settings from "./settings";
 
 // https://github.com/joker-x/languages.js/blob/master/languages.json
@@ -78,7 +79,7 @@ export default function setupI18n() {
     silentTranslationWarn: true,
     locale: DEFAULT_LOCALE,
     fallbackLocale: DEFAULT_LOCALE,
-    messages: { en },
+    messages: { en: forkTexts(en) }, // custom: fork wording
   });
   setI18nLanguage(i18n.global, getLocale());
   return i18n;
@@ -95,7 +96,7 @@ async function loadLocaleMessages(i18n: VueI18nInstance, locale: typeof i18n.loc
       params: { v: window.evcc?.version },
     });
     if ("setLocaleMessage" in i18n) {
-      i18n.setLocaleMessage(locale, response.data);
+      i18n.setLocaleMessage(locale, forkTexts(response.data)); // custom: fork wording
     }
   } catch (e) {
     console.error(`unable to load translation for [${locale}]`, e);

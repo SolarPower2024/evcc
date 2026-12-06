@@ -113,6 +113,7 @@ var forkUiHooks = []struct {
 	{"assets/js/components/Energy/Summary.vue", []string{"eegRing(", "eegStats(", "energy.eegSummary.consumption", "eeg: { type: Object", "eeg ? 'text-break'", "eeg ? 'eeg-dot'"}},
 	{"assets/js/components/Energy/GroupChart.vue", []string{"this.series.some((s) => s.color)", "ownSeriesColors("}},
 	{"assets/js/components/Energy/GridStats.vue", []string{"feedInEegStats(this.feedInEeg", "feedInEegExportKey(this.stats)", "isExportKey(key)"}},
+	{"assets/js/i18n.ts", []string{"forkTexts(en)", "forkTexts(response.data)"}},
 	{"assets/js/utils/version.ts", []string{"version.replace(/^v/, \"\")"}},
 	{"assets/js/components/AboutModal.vue", []string{"<!-- custom: the fork's tags carry a v", "{{ getShortVersion(installed) }}"}},
 	{"assets/js/types/evcc.ts", []string{"extends LmState", "extends LmConfigLoadpoint", `export type * from "./evcc-lm"`, "powerReason?: string; // custom"}},

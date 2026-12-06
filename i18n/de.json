@@ -1826,6 +1826,9 @@
     "gridCharge": {
       "battery": "Netzladen Batterie"
     },
+    "forkText": {
+      "homeConsumption": "Hausverbrauch"
+    },
     "forkData": {
       "loadFailed": "Netzladen- oder EEG-Werte konnten nicht geladen werden, der Netzbezug ist nicht aufgeteilt."
     },
