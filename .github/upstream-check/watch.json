@@ -281,6 +281,12 @@
       "name": "Grundlagen, auf denen der Fork aufbaut",
       "files": ["core/loadpoint_lm.go"],
       "prs": [30367]
+    },
+    {
+      "name": "Energieseite: Sankey-Ränder nach der Beschriftung",
+      "files": ["assets/js/components/Energy/flowLabels.ts"],
+      "keywords": ["nodeLabel", "sankey label"],
+      "paths": ["assets/js/components/Energy/FlowChart.vue"]
     }
   ]
 }

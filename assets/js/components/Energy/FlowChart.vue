@@ -12,6 +12,7 @@ import { groupColor } from "./groups";
 import type { ChartFlow, ChartSink, FlowSource } from "./types";
 import { gridChargeFlowColor } from "./gridCharge"; // custom: battery grid charging in orange
 import { EEG_SOURCE, eegColor } from "./eegSummary"; // custom: the EEG import as a source
+import { flowMargin } from "./flowLabels"; // custom: margins fit the labels
 
 const SOURCES: FlowSource[] = ["pv", EEG_SOURCE, "battery", "grid"]; // custom: EEG_SOURCE, see eegSummary.ts
 const SINKS: ChartSink[] = ["home", "charging", "heating", "battery", "export"];
@@ -120,6 +121,15 @@ export default defineComponent({
 					`{value|${this.fmtKWh(n.value)}}`,
 				].join("\n"),
 			});
+			// custom: the margins fit the widest label of each side, see flowLabels.ts
+			const margin = (source: boolean, min: number) =>
+				flowMargin(
+					this.nodes
+						.filter((n) => n.source === source)
+						.map((n) => ({ label: n.label, value: this.fmtKWh(n.value) })),
+					compact,
+					min
+				);
 			const labels = Object.fromEntries(this.nodes.map((n) => [n.name, n.label]));
 			const totals = Object.fromEntries(this.nodes.map((n) => [n.name, n.value]));
 
@@ -153,8 +163,8 @@ export default defineComponent({
 						// at least the two-line label height so labels of tiny neighbours never overlap
 						nodeGap: compact ? 32 : 36,
 						draggable: false,
-						left: compact ? 84 : 120,
-						right: compact ? 96 : 120,
+						left: margin(true, compact ? 84 : 120), // custom: see flowLabels.ts
+						right: margin(false, compact ? 96 : 120), // custom: see flowLabels.ts
 						top: 16,
 						bottom: 20,
 						// link colors carry their own alpha
