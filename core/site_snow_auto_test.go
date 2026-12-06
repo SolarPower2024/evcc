@@ -263,14 +263,17 @@ func TestSnowAutoTurnsOn(t *testing.T) {
 	data := readSnowTirol(t)
 	site, pub, calls := snowAutoSite(t, func() []byte { return data }, &status)
 
-	// the setting is off: inert, no request
+	// on by default; the setting off: inert, no request
+	assert.True(t, site.GetSnowAuto())
+	require.NoError(t, site.SetSnowAuto(false))
+	assert.Equal(t, util.Param{Key: keys.SnowAutoOff, Val: true}, <-pub)
 	site.snowAutoRun(snowAt(25, 8, 0))
 	site.updateSnowAuto(snowAt(25, 8, 0))
 	assert.False(t, site.GetSnowCover())
 	assert.Zero(t, calls.Load())
 
 	require.NoError(t, site.SetSnowAuto(true))
-	assert.Equal(t, util.Param{Key: keys.SnowAuto, Val: true}, <-pub)
+	assert.Equal(t, util.Param{Key: keys.SnowAutoOff, Val: false}, <-pub)
 
 	// the morning before the snow: it is in the forecast for tonight
 	site.snowAutoRun(snowAt(25, 8, 0))
@@ -365,6 +368,7 @@ func TestSnowAutoHandOff(t *testing.T) {
 	data := readSnowTirol(t)
 	site, _, _ := snowAutoSite(t, func() []byte { return data }, &status)
 
+	require.NoError(t, site.SetSnowAuto(false))
 	// on by hand, then automatic: off until the weather says otherwise
 	require.NoError(t, site.SetSnowCover(true))
 	require.NoError(t, site.SetSnowAuto(true))
@@ -389,9 +393,6 @@ func TestSnowAutoWithoutLocation(t *testing.T) {
 
 	var status atomic.Int32
 	site, pub, calls := snowAutoSite(t, func() []byte { return nil }, &status)
-	require.NoError(t, site.SetSnowAuto(true))
-	<-pub
-
 	site.snowAutoRun(snowAt(25, 8, 0))
 
 	assert.Zero(t, calls.Load())
@@ -496,14 +497,14 @@ func TestSnowAutoRestore(t *testing.T) {
 	noSettingsDB(t)
 
 	a := &Site{log: util.NewLogger("test")}
-	require.NoError(t, a.SetSnowAuto(true))
+	require.NoError(t, a.SetSnowAuto(false))
 	a.setSnowCover(true, true)
 	a.snow().seen = snowTirolSnowEnd
 	settings.SetTime(keys.SnowSeen, snowTirolSnowEnd)
 
 	b := &Site{log: util.NewLogger("test")}
 	b.restoreSnowCover()
-	assert.True(t, b.GetSnowAuto())
+	assert.False(t, b.GetSnowAuto())
 	assert.True(t, b.GetSnowCover())
 	assert.True(t, b.snow().byAuto)
 	assert.True(t, snowTirolSnowEnd.Equal(b.snow().seen))

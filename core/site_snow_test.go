@@ -111,6 +111,7 @@ func TestSnowCoverAutoOff(t *testing.T) {
 		collectors: map[string]*metrics.Collector{"pv": pv, metrics.Forecast: fc},
 	}
 	site.Meters.PVMetersRef = []string{"pv"}
+	site.snow().autoOff = true // the measurement only, no weather
 
 	// slot sets the energies of the running slot in Wh, the forecast the way
 	// the hook in solarDetails stores it
@@ -200,6 +201,7 @@ func TestSnowCoverStaysForComingSnow(t *testing.T) {
 		collectors: map[string]*metrics.Collector{"pv": pv, metrics.Forecast: fc},
 	}
 	site.Meters.PVMetersRef = []string{"pv"}
+	site.snow().autoOff = true // the measurement only, no weather
 
 	// sunny afternoon, snow forecast until 14:30
 	site.setSnowCover(true, true)
@@ -232,6 +234,7 @@ func TestSnowCoverNeedsMeterAndForecast(t *testing.T) {
 	noSettingsDB(t)
 
 	site := &Site{log: util.NewLogger("test"), collectors: map[string]*metrics.Collector{}}
+	site.snow().autoOff = true
 	require.NoError(t, site.SetSnowCover(true))
 
 	site.updateSnowCover(time.Now())
@@ -332,6 +335,7 @@ func TestSnowCoverNoForecastNoRating(t *testing.T) {
 		collectors: map[string]*metrics.Collector{"pv": pv},
 	}
 	site.Meters.PVMetersRef = []string{"pv"}
+	site.snow().autoOff = true // the measurement only, no weather
 	site.setSnowCover(true, false)
 	site.snow().clear = 2
 

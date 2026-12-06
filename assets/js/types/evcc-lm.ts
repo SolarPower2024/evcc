@@ -235,8 +235,8 @@ export interface LmState {
   snowCover?: boolean;
   /** Snow on pv was turned on by the detection from the weather, see core/site_snow_auto.go. */
   snowCoverAuto?: boolean;
-  /** Snow on pv is detected from the weather. */
-  snowAuto?: boolean;
+  /** The detection of snow on pv from the weather is switched off (default: on). */
+  snowAutoOff?: boolean;
   /** An Open-Meteo solar forecast gives the location for the detection. */
   snowAutoAvailable?: boolean;
   /** The gap after a restart is filled automatically, default on, see core/site_gapfill.go. */

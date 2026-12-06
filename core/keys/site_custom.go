@@ -98,10 +98,12 @@ const (
 	SnowCover = "snowCover"
 
 	// snow on pv, detected from the weather, see core/site_snow_auto.go
-	SnowAuto          = "snowAuto"          // setting: detect snow automatically
+	SnowAutoOff       = "snowAutoOff"       // setting: detection from the weather off (not set: on)
 	SnowCoverAuto     = "snowCoverAuto"     // the switch was turned on automatically
 	SnowAutoAvailable = "snowAutoAvailable" // published: an Open-Meteo solar forecast gives the location
 	SnowSeen          = "snowSeen"          // end of the last snow already counted
+	SnowFall          = "snowFall"          // end of the last quarter hour of snowfall at the location
+	SnowFree          = "snowFree"          // the roof was last reported free (measurement or by hand)
 )
 
 // fill the gap a downtime leaves in the statistics, see core/site_gapfill.go

@@ -831,6 +831,17 @@
         "description": "Past quarter hours no longer count, the limit is back at {limit}. The grid operator still bills the real peak.",
         "title": "Reset the month's peak"
       },
+      "snow": {
+        "auto": "Automatic detection",
+        "description": "The optimizer plans without solar yield when snow lies. The automatic uses weather data and the measured yield. The buttons act once.",
+        "noData": "Without an Open-Meteo solar forecast the automatic has no weather data.",
+        "off": "No snow",
+        "on": "Snow lies",
+        "stateAuto": "Snow lies (detected automatically)",
+        "stateFree": "No snow",
+        "stateHand": "Snow lies (by hand)",
+        "title": "Snow on PV"
+      },
       "title": "Debug"
     },
     "lmgridfee": {
@@ -2756,16 +2767,7 @@
     "title": "Feed-in Priority"
   },
   "snowCover": {
-    "autoHelp": "Automatic: on at ≥ 1 cm of new snow (≤ 1 °C) in 24 h per forecast.",
-    "detected": "detected",
-    "help": "The optimizer plans without solar yield. Turns off once the system delivers at least 70 % of the forecast for 1 h. The energy view then counts the forecast as 0.",
-    "label": "Snow on PV",
-    "mode": {
-      "off": "off",
-      "auto": "automatic",
-      "on": "covered"
-    },
-    "sentence": "Snow on PV: {mode}"
+    "hint": "Snow on PV detected – the forecast counts as 0."
   },
   "startupError": {
     "configFile": "Configuration file used:",

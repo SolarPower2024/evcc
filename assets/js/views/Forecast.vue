@@ -58,7 +58,7 @@
 							@scroll="onChartScroll"
 						/>
 					</div>
-					<SnowCoverSwitch /><!-- custom: snow on pv as one choice under the chart -->
+					<SnowCoverSwitch /><!-- custom: note under the chart while snow on pv is on -->
 					<SolarDetails :solar="solar" />
 				</Card>
 

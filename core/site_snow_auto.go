@@ -1,12 +1,15 @@
 package core
 
-// Custom extension: detect snow from the weather. With the setting on, the
-// weather forecast of Open-Meteo is fetched every 30 minutes for the location
-// of the Open-Meteo solar forecast. Enough new snow in the last 24 hours or
-// before the next sunrise turns the switch of site_snow.go on, so the plan for
-// the first snow day already runs without solar yield. Turning off stays with
-// the measurement there. Without the setting, or without an Open-Meteo solar
-// forecast, nothing happens. See the README for the rules.
+// Custom extension: detect snow from the weather. The detection is on unless
+// it is switched off in the debug dialog. The weather forecast of Open-Meteo is
+// fetched every 30 minutes for the location of the Open-Meteo solar forecast.
+// Enough new snow in the last 24 hours or before the next sunrise turns the
+// switch of site_snow.go on, so the plan for the first snow day already runs
+// without solar yield. Snowfall seen at the location also arms the measurement
+// there as a second way on (little yield after snowfall, until the roof was
+// reported free). Turning off stays with the measurement there. Without the
+// detection, or without an Open-Meteo solar forecast, nothing happens. See the
+// README for the rules.
 
 import (
 	"fmt"
@@ -190,6 +193,30 @@ func (site *Site) updateSnowAvailable() (lat, lon float64, ok bool) {
 	return lat, lon, ok
 }
 
+// snowFallEnd returns the end of the last quarter hour up to now with snowfall
+// at an air temperature at or below the limit, zero without one
+func snowFallEnd(slots []snowSlot, now time.Time) (last time.Time) {
+	for _, s := range slots {
+		if s.Cm > 0 && s.Temp <= snowAutoMaxTemp && !s.End.After(now) && s.End.After(last) {
+			last = s.End
+		}
+	}
+
+	return last
+}
+
+// snowTempNow returns the air temperature of the last quarter hour up to now
+// and its end, false without one
+func snowTempNow(slots []snowSlot, now time.Time) (temp float64, end time.Time, ok bool) {
+	for _, s := range slots {
+		if !s.End.After(now) && s.End.After(end) {
+			temp, end, ok = s.Temp, s.End, true
+		}
+	}
+
+	return temp, end, ok
+}
+
 // GetSnowAuto returns whether snow is detected from the weather
 func (site *Site) GetSnowAuto() bool {
 	s := site.snow()
@@ -197,16 +224,16 @@ func (site *Site) GetSnowAuto() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.auto
+	return !s.autoOff
 }
 
-// SetSnowAuto sets whether snow is detected from the weather
+// SetSnowAuto sets whether snow is detected from the weather, on by default
 func (site *Site) SetSnowAuto(val bool) error {
 	s := site.snow()
 
 	s.mu.Lock()
-	changed := s.auto != val
-	s.auto = val
+	changed := s.autoOff == val
+	s.autoOff = !val
 	// the weather is fetched at the next cycle
 	s.fetchAt = time.Time{}
 	// snow set by hand goes off: from now on the detection decides
@@ -218,8 +245,8 @@ func (site *Site) SetSnowAuto(val bool) error {
 	}
 
 	site.log.DEBUG.Println("set snow detection:", val)
-	settings.SetBool(keys.SnowAuto, val)
-	site.publish(keys.SnowAuto, val)
+	settings.SetBool(keys.SnowAutoOff, !val)
+	site.publish(keys.SnowAutoOff, !val)
 
 	if byHand {
 		site.setSnowCover(false, false)
@@ -234,7 +261,7 @@ func (site *Site) updateSnowAuto(now time.Time) {
 	s := site.snow()
 
 	s.mu.Lock()
-	due := s.auto && !s.fetching && (s.fetchAt.IsZero() || now.Sub(s.fetchAt) >= snowAutoInterval)
+	due := !s.autoOff && !s.fetching && (s.fetchAt.IsZero() || now.Sub(s.fetchAt) >= snowAutoInterval)
 	if due {
 		s.fetching = true
 		s.fetchAt = now
@@ -245,6 +272,16 @@ func (site *Site) updateSnowAuto(now time.Time) {
 		return
 	}
 
+	// the location is read here, not in the background: the settings and the
+	// database are not touched after the cycle
+	lat, lon, ok := site.updateSnowAvailable()
+	if !ok {
+		s.mu.Lock()
+		s.fetching = false
+		s.mu.Unlock()
+		return
+	}
+
 	go func() {
 		defer func() {
 			s.mu.Lock()
@@ -252,7 +289,7 @@ func (site *Site) updateSnowAuto(now time.Time) {
 			s.mu.Unlock()
 		}()
 
-		site.snowAutoRun(now)
+		site.snowAutoFetch(now, lat, lon)
 	}()
 }
 
@@ -262,19 +299,29 @@ func (site *Site) snowAutoRun(now time.Time) {
 		return
 	}
 
-	s := site.snow()
-
 	lat, lon, ok := site.updateSnowAvailable()
 	if !ok {
 		return
 	}
+
+	site.snowAutoFetch(now, lat, lon)
+}
+
+// snowAutoFetch fetches the weather for the location and turns the switch on
+// for enough new snow
+func (site *Site) snowAutoFetch(now time.Time, lat, lon float64) {
+	if !site.GetSnowAuto() {
+		return
+	}
+
+	s := site.snow()
 
 	w, err := site.snowFetch(lat, lon)
 
 	s.mu.Lock()
 	failed := s.failed
 	s.failed = err != nil
-	auto, seen := s.auto, s.seen
+	auto, seen := !s.autoOff, s.seen
 	s.mu.Unlock()
 
 	if err != nil {
@@ -295,6 +342,8 @@ func (site *Site) snowAutoRun(now time.Time) {
 		return
 	}
 
+	site.snowArm(w.Slots, now)
+
 	cm, last, ok := snowFall(w.Slots, now, snowUntil(w.Sunrises, now), seen)
 	if !ok {
 		site.log.TRACE.Printf("snow detection: %.2f cm of snow, below %.0f cm", cm, snowAutoMinCm)
@@ -313,6 +362,31 @@ func (site *Site) snowAutoRun(now time.Time) {
 		return
 	}
 
-	site.log.INFO.Printf("pv snow cover on: %.1f cm of snow at up to %.0f °C until %s", cm, snowAutoMaxTemp, last.Local().Format("2006-01-02 15:04"))
-	site.setSnowCover(true, true)
+	if site.setSnowCover(true, true) {
+		site.log.INFO.Printf("pv snow cover on: weather, %.1f cm of snow at up to %.0f °C until %s", cm, snowAutoMaxTemp, last.Local().Format("2006-01-02 15:04"))
+	}
+}
+
+// snowArm takes what the measurement needs from the weather data: the air
+// temperature of now and the snowfall seen at the location, which arms the
+// measurement as second way on until the roof is reported free
+func (site *Site) snowArm(slots []snowSlot, now time.Time) {
+	s := site.snow()
+
+	fall := snowFallEnd(slots, now)
+	temp, end, ok := snowTempNow(slots, now)
+
+	s.mu.Lock()
+	if ok {
+		s.temp, s.tempAt = temp, end
+	}
+	armed := fall.After(s.fall)
+	if armed {
+		s.fall = fall
+	}
+	s.mu.Unlock()
+
+	if armed {
+		settings.SetTime(keys.SnowFall, fall)
+	}
 }

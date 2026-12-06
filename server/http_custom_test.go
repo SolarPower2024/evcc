@@ -133,7 +133,7 @@ var customRouteSamples = map[string]string{
 	"logfileset":                    "/logfile",
 	"logfiledownload":               "/logfile/files/evcc-2026-10-05.log",
 	"snowcover":                     "/snowcover/true",
-	"snowauto":                      "/snowauto/true",
+	"snowauto":                      "/snowauto/false",
 	"gapfillauto":                   "/gapfillauto/true",
 	"peakshaving":                   "/peakshaving/false",
 	"peakshavinglimit":              "/peakshavinglimit/7000",
@@ -211,9 +211,9 @@ func TestCustomRoutesMatch(t *testing.T) {
 	assert.Equal(t, 40.0, site.GetPeakShavingReserve())
 	assert.Equal(t, 4000.0, site.GetPeakShavingChargePower())
 	assert.Equal(t, "marstek", site.GetPeakShavingBatteryType())
-	// the snow switch is not checked: the detection takes it off when turned on
-	// after it, and the routes come in map order (core: TestSnowAutoHandOff)
-	assert.True(t, site.GetSnowAuto())
+	// the detection is on by default: the route turned it off
+	// (the snow switch is not checked, see core: TestSnowAutoHandOff)
+	assert.False(t, site.GetSnowAuto())
 	assert.True(t, site.GetGapFillAuto())
 }
 

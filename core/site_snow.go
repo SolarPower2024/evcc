@@ -3,9 +3,10 @@ package core
 // Custom extension: snow on the pv modules. With a switch in the ui the user
 // says "snow lies": the optimizer then plans without solar yield, as the
 // forecast shows a yield the modules do not deliver. The switch turns itself
-// off once the system produces near the forecast again; with the detection on
-// it also turns itself on, see site_snow_auto.go. Without the switch nothing
-// changes. See the README for the rules.
+// off once the system produces near the forecast again; the detection, on by
+// default, also turns it on (weather and measurement), see site_snow_auto.go.
+// The ui only notes that snow is on; setting it by hand and the detection
+// switch are in the debug dialog. See the README for the rules.
 
 import (
 	"sync"
@@ -25,6 +26,17 @@ const (
 	snowClearSlots = 4
 	// slots with less forecast energy (Wh) say nothing: night, dawn, overcast
 	snowMinForecastWh = 100
+	// a completed slot counts as covered when the pv energy is below this share of the forecast
+	snowCoveredRatio = 0.2
+	// the measurement turns the switch on after this many covered slots in a row
+	snowCoveredSlots = 4
+	// ... at this air temperature in °C or below (last value of the weather data)
+	snowCoveredMaxTemp = 3.0
+	// the last value of the weather data counts this long
+	snowTempMaxAge = 2 * time.Hour
+	// from this battery soc in % the pv may be curtailed (zero export): a slot
+	// says nothing about snow
+	snowCurtailSoc = 95.0
 )
 
 // snowState is the state of snow on pv
@@ -32,6 +44,7 @@ type snowState struct {
 	mu    sync.Mutex
 	cover bool      // the switch
 	clear int       // free slots in a row, memory only
+	low   int       // covered slots in a row, memory only
 	slot  time.Time // start of the last slot rated, memory only
 
 	// the real forecast energy (kWh) of the running and the completed slot,
@@ -40,12 +53,19 @@ type snowState struct {
 	fcCur, fcPrev      float64
 
 	// detection from the weather, see site_snow_auto.go
-	auto     bool      // the setting
+	autoOff  bool      // the setting: the detection is off, on by default
 	byAuto   bool      // the switch was turned on by the detection
 	seen     time.Time // end of the last snow slot counted
 	fetchAt  time.Time // last attempt, memory only
 	fetching bool      // an attempt is running, memory only
 	failed   bool      // the last attempt failed, memory only
+
+	// the measurement as second way on: armed by snowfall at the location until
+	// the roof is reported free (fall after free)
+	fall   time.Time // end of the last quarter hour of snowfall
+	free   time.Time // the roof was last reported free
+	temp   float64   // air temperature of the last quarter hour of the weather data, memory only
+	tempAt time.Time // its end, memory only
 }
 
 // snow returns the snow on pv state
@@ -64,18 +84,24 @@ func (site *Site) restoreSnowCover() {
 	if v, err := settings.Bool(keys.SnowCoverAuto); err == nil {
 		s.byAuto = v && s.cover
 	}
-	if v, err := settings.Bool(keys.SnowAuto); err == nil {
-		s.auto = v
+	if v, err := settings.Bool(keys.SnowAutoOff); err == nil {
+		s.autoOff = v
 	}
 	if v, err := settings.Time(keys.SnowSeen); err == nil {
 		s.seen = v
 	}
-	cover, byAuto, auto := s.cover, s.byAuto, s.auto
+	if v, err := settings.Time(keys.SnowFall); err == nil {
+		s.fall = v
+	}
+	if v, err := settings.Time(keys.SnowFree); err == nil {
+		s.free = v
+	}
+	cover, byAuto, autoOff := s.cover, s.byAuto, s.autoOff
 	s.mu.Unlock()
 
 	site.publish(keys.SnowCover, cover)
 	site.publish(keys.SnowCoverAuto, byAuto)
-	site.publish(keys.SnowAuto, auto)
+	site.publish(keys.SnowAutoOff, autoOff)
 	site.updateSnowAvailable()
 }
 
@@ -90,14 +116,31 @@ func (site *Site) GetSnowCover() bool {
 }
 
 // SetSnowCover switches snow on pv by hand. The optimizer runs again at once,
-// as for upstream's adjusted forecast.
+// as for upstream's adjusted forecast. Off by hand also says the roof is free:
+// the measurement does not turn it on again until it has snowed anew.
 func (site *Site) SetSnowCover(val bool) error {
-	site.setSnowCover(val, false)
+	if !val {
+		site.snowFree(time.Now())
+	}
+
+	if site.setSnowCover(val, false) {
+		site.log.INFO.Println("pv snow cover", snowOnOff(val)+": by hand")
+	}
+
 	return nil
 }
 
-// setSnowCover switches snow on pv, byAuto when the detection turns it on
-func (site *Site) setSnowCover(val, byAuto bool) {
+// snowOnOff is the word for the switch in the log
+func snowOnOff(val bool) string {
+	if val {
+		return "on"
+	}
+	return "off"
+}
+
+// setSnowCover switches snow on pv, byAuto when the detection turns it on, and
+// returns whether the switch changed
+func (site *Site) setSnowCover(val, byAuto bool) bool {
 	s := site.snow()
 
 	s.mu.Lock()
@@ -106,12 +149,12 @@ func (site *Site) setSnowCover(val, byAuto bool) {
 		s.cover = val
 		s.byAuto = val && byAuto
 	}
-	s.clear = 0
+	s.clear, s.low = 0, 0
 	s.slot = time.Time{}
 	s.mu.Unlock()
 
 	if !changed {
-		return
+		return false
 	}
 
 	site.log.DEBUG.Println("set snow on pv:", val, "automatic:", val && byAuto)
@@ -121,6 +164,26 @@ func (site *Site) setSnowCover(val, byAuto bool) {
 	site.publish(keys.SnowCoverAuto, val && byAuto)
 
 	site.optimizerTrigger(true)
+
+	return true
+}
+
+// snowArmed returns whether it has snowed at the location since the roof was
+// last reported free: the measurement may then turn the switch on
+func (s *snowState) armed() bool {
+	return s.fall.After(s.free)
+}
+
+// snowFree says the roof is free as of now: the measurement is not armed
+// until it has snowed anew
+func (site *Site) snowFree(now time.Time) {
+	s := site.snow()
+
+	s.mu.Lock()
+	s.free = now
+	s.mu.Unlock()
+
+	settings.SetTime(keys.SnowFree, now)
 }
 
 // snowClearStep rates a completed slot: the new count of free slots in a row
@@ -138,6 +201,24 @@ func snowClearStep(count int, pv, fcst float64) (int, bool) {
 	}
 
 	return count, count >= snowClearSlots
+}
+
+// snowCoveredStep rates a completed slot the other way: the new count of
+// covered slots in a row (pv under a fifth of the forecast) and whether the
+// measurement turns the switch on. A slot with too little forecast energy
+// leaves the count as it is.
+func snowCoveredStep(count int, pv, fcst float64) (int, bool) {
+	if fcst < snowMinForecastWh {
+		return count, false
+	}
+
+	if pv/fcst < snowCoveredRatio {
+		count++
+	} else {
+		count = 0
+	}
+
+	return count, count >= snowCoveredSlots
 }
 
 // snowSolarForecast is the forecast energy of the running slot for the forecast
@@ -212,21 +293,25 @@ func (site *Site) snowSlotEnergy(refs ...string) (float64, bool) {
 	return sum * 1e3, true
 }
 
-// updateSnowCover rates every completed slot once while the switch is on and
-// turns it off after enough free slots, called with the clock's time each cycle
+// updateSnowCover rates every completed slot once while the switch is on or the
+// roof is not reported free after snowfall, called with the clock's time each
+// cycle. The switch turns off after enough free slots; after snowfall it turns
+// on after enough covered slots in a mild air (second way besides the weather,
+// see site_snow_auto.go).
 func (site *Site) updateSnowCover(now time.Time) {
 	site.updateSnowAuto(now)
 
 	s := site.snow()
 
 	s.mu.Lock()
-	on, count, last := s.cover, s.clear, s.slot
+	on, armed, count, low, last := s.cover, s.armed(), s.clear, s.low, s.slot
 	s.mu.Unlock()
+	was := on
 
 	// the slot the collectors report as completed
 	slot := now.Truncate(tariff.SlotDuration).Add(-tariff.SlotDuration)
 
-	if !on || slot.Equal(last) {
+	if !(on || armed) || slot.Equal(last) {
 		return
 	}
 
@@ -242,26 +327,61 @@ func (site *Site) updateSnowCover(now time.Time) {
 		return
 	}
 
-	count, off := snowClearStep(count, pv, fcst)
+	count, free := snowClearStep(count, pv, fcst)
+	covered := false
+	if !site.snowCurtailed() {
+		low, covered = snowCoveredStep(low, pv, fcst)
+	}
 
 	s.mu.Lock()
-	if !s.cover {
-		// switched off meanwhile
+	if s.cover != was || !s.slot.Equal(last) {
+		// switched meanwhile, the counts were reset: rate the next slot
 		s.mu.Unlock()
 		return
 	}
+	on, armed = s.cover, s.armed()
 	// snow the detection counted is still to come, e.g. tonight's snow found on a
 	// sunny afternoon: the free modules of now say nothing about tomorrow
-	if off && s.seen.After(now) {
-		off, count = false, 0
+	if free && on && s.seen.After(now) {
+		free, count = false, 0
 	}
-	s.clear, s.slot = count, slot
+	temp, tempOk := s.temp, !s.autoOff && now.Sub(s.tempAt) <= snowTempMaxAge
+	s.clear, s.low, s.slot = count, low, slot
 	s.mu.Unlock()
 
-	if off {
-		site.log.INFO.Println("pv snow cover off: production back to 70 % of the forecast for 1 h")
-		_ = site.SetSnowCover(false)
+	switch {
+	case free:
+		// the roof is free, also while the switch is off
+		site.snowFree(now)
+		if site.setSnowCover(false, false) {
+			site.log.INFO.Println("pv snow cover off: production back to 70 % of the forecast for 1 h")
+		}
+	case covered && !on && armed && tempOk && temp <= snowCoveredMaxTemp:
+		if site.setSnowCover(true, true) {
+			site.log.INFO.Printf("pv snow cover on: production under 20 %% of the forecast for 1 h after snowfall at %.0f °C", temp)
+		}
 	}
+}
+
+// snowCurtailed returns whether the pv may be curtailed: a full battery (zero
+// export) or a HEMS curtailment. Low production then says nothing about snow,
+// the measurement does not turn the switch on.
+func (site *Site) snowCurtailed() bool {
+	site.RLock()
+	curtail := site.curtailPercent
+	site.RUnlock()
+
+	if curtail != nil && *curtail < 100 {
+		return true
+	}
+
+	if !site.batteryConfigured() {
+		return false
+	}
+
+	soc, known := site.batterySocRead()
+
+	return !known || soc >= snowCurtailSoc
 }
 
 // applySnowCover takes the solar yield out of the optimizer request while the

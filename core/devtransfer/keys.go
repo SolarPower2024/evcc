@@ -23,6 +23,8 @@ var stateKeys = []string{
 	keys.PeakShavingHoldSoc,
 	keys.SnowCoverAuto,
 	keys.SnowSeen,
+	keys.SnowFall,
+	keys.SnowFree,
 	keys.GridPeakMeter,
 
 	// published only, never stored
@@ -81,6 +83,6 @@ var settingKeys = []string{
 	keys.BatteryPriceEntity,
 	keys.LogFile,
 	keys.SnowCover,
-	keys.SnowAuto,
+	keys.SnowAutoOff,
 	keys.GapFillAuto,
 }

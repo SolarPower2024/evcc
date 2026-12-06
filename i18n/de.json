@@ -831,6 +831,17 @@
         "description": "Bisherige Viertelstunden zählen nicht mehr, das Limit gilt wieder ab {limit}. Der Netzbetreiber verrechnet die echte Spitze.",
         "title": "Peak des Monats zurücksetzen"
       },
+      "snow": {
+        "auto": "Automatische Erkennung",
+        "description": "Der Optimizer plant bei Schnee ohne PV-Ertrag. Die Automatik nutzt Wetterdaten und die gemessene Erzeugung. Die Knöpfe wirken einmalig.",
+        "noData": "Ohne Open-Meteo-Solarprognose hat die Automatik keine Wetterdaten.",
+        "off": "Kein Schnee",
+        "on": "Schnee liegt",
+        "stateAuto": "Schnee liegt (automatisch erkannt)",
+        "stateFree": "Kein Schnee",
+        "stateHand": "Schnee liegt (von Hand)",
+        "title": "Schnee auf PV"
+      },
       "title": "Debug"
     },
     "lmgridfee": {
@@ -2756,16 +2767,7 @@
     "title": "Einspeisung priorisieren"
   },
   "snowCover": {
-    "autoHelp": "Automatisch: ein bei ≥ 1 cm Neuschnee (≤ 1 °C) in 24 h laut Forecast.",
-    "detected": "erkannt",
-    "help": "Der Optimizer rechnet ohne PV-Ertrag. Geht aus, wenn die Anlage 1 h lang mindestens 70 % des Forecasts liefert. Die Energie-Übersicht zählt die Prognose dann als 0.",
-    "label": "Schnee auf PV",
-    "mode": {
-      "off": "aus",
-      "auto": "automatisch",
-      "on": "liegt"
-    },
-    "sentence": "Schnee auf PV: {mode}"
+    "hint": "Schnee auf PV erkannt – Prognose zählt als 0."
   },
   "startupError": {
     "configFile": "Verwendete Konfigurationsdatei:",

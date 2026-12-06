@@ -1373,19 +1373,16 @@ checked whether evcc brings a file output itself. See `util/logstash/file_custom
 
 Snow on the modules cuts the yield to almost nothing while the solar forecast
 still shows the full yield, so the optimizer plans grid charging, reserve and
-peaks around pv that does not come. *Forecast page → Solar card → Schnee auf PV:*
-*aus / automatisch / liegt* (default aus) tells it: while it is on, the solar series of every optimizer
+peaks around pv that does not come. Snow on pv tells it: while it is on, the solar series of every optimizer
 request is 0 (`core/site_snow.go`, `applySnowCover` from
 `applyLmOptimizerInputs`, after evcc has built the series, so it also overrides
 the adjusted forecast and the blend of the first slots). Switching runs the
 optimizer again at once, as evcc's *adjust forecast* switch does. The forecast
-display, the regulation and evcc's planner stay as they are. The choice is one
-sentence under the chart, styled like the battery page (underlined value that
-opens a select); evcc's *adjust* switch stays in the card header as in evcc.
-*aus* turns the detection and snow off, *automatisch* turns the detection on (it
-sets snow, “erkannt” is shown then), *liegt* turns the detection off and snow on.
-The stored switches `snowCover` and `snowAuto` stay; the choice sets both. The
-help is a tooltip on an info icon. It is not shown without a solar forecast.
+display, the regulation and evcc's planner stay as they are. Since 2026-12-06 the detection is on by default and the choice under the chart is gone:
+the forecast page only shows a note under the solar chart while snow is on
+(`SnowCoverSwitch.vue`, one line without a choice; evcc's *adjust* switch stays in the card
+header as in evcc). Setting snow by hand and switching the detection are in
+*Konfiguration → System → Debug → Schnee auf PV* (`DebugSnow.vue`, section [21](#21-debug)).
 
 It turns itself off: after each completed quarter hour the measured pv energy
 is compared with the forecast energy of that quarter hour (the collector values
@@ -1420,16 +1417,17 @@ POST /api/snowcover/{true|false}
 State `snowCover`. See `core/site_snow.go`,
 `assets/js/components/Forecast/SnowCoverSwitch.vue`.
 
-**Detect snow automatically** (choice *automatisch* under the chart, off by
-default, `core/site_snow_auto.go`): the first snow day is not caught by the
-measurement, the plan for it still runs with the full forecast. With the setting
+**Detect snow automatically** (on by default, switch in *Debug → Schnee auf PV*,
+setting `snowAutoOff` is stored only when it is off; the former `snowAuto` is gone
+without a replacement, `core/site_snow_auto.go`): the first snow day is not caught by the
+measurement, the plan for it still runs with the full forecast. With the detection
 on, the weather is fetched from Open-Meteo every 30 minutes (own request,
 `minutely_15=snowfall,temperature_2m` and the sunrises, past day plus two forecast
 days) for the location of the first Open-Meteo solar forecast set up in the ui
 (template `open-meteo`, `lat`/`lon` read from the stored tariff configuration;
 the template stays as it is, solar forecasts from a yaml file are not looked at).
-Without such a forecast the switch is not shown (`snowAutoAvailable`) and nothing
-is fetched.
+Without such a forecast the debug dialog says so (`snowAutoAvailable`) and nothing
+is fetched (no detection by weather and no second way below).
 
 - Snow counts when the quarter-hour values at an air temperature of +1 °C or
   below add up to 1 cm or more within 24 hours (the most snowy 24 hours of the
@@ -1438,8 +1436,8 @@ is fetched.
   solar yield; at night there is none anyway), snow of tomorrow afternoon is
   looked at again after the sunrise. Without a sunrise in the data it is the next
   24 hours. The ground snow depth is not looked at, it says little about the roof.
-- The switch goes on at once, from now on, shown as *automatic* (`snowCoverAuto`)
-  and logged at INFO (`pv snow cover on: ...`). Turning off stays with the
+- The switch goes on at once, from now on, marked as automatic (`snowCoverAuto`)
+  and logged at INFO with the reason (`pv snow cover on: weather, ...`). Turning off stays with the
   measurement above or by hand; thawing is not predicted, in Tirol one warm day or
   several are needed depending on the amount. The first free day is therefore
   planned pessimistically until 1 h at 70 % is measured. While counted snow is
@@ -1455,16 +1453,36 @@ is fetched.
   (`snow detection: weather data not available`), the next attempts after 30
   minutes are logged at DEBUG, INFO when the data is back. The fetch runs in the
   background, the control cycle does not wait for it.
-- Turning the setting on or off fetches at the next cycle at once. Turning it on
-  takes a switch set by hand off (choice *liegt* → *automatisch*): from then on
-  the detection decides; a switch it turned on stays.
+- Turning the detection on or off fetches at the next cycle at once. Turning it on
+  (from off) takes a switch set by hand off: from then on the detection decides; a
+  switch it turned on stays. With the detection on (the default) *Schnee liegt* in the
+  debug dialog acts once: the measurement turns it off as usual, snow already counted
+  does not count again.
+- **Second way on, the measurement** (since 2026-12-06): snowfall the weather data
+  holds for the location (more than 0 cm in a past quarter hour at +1 °C or below,
+  also under the 1 cm of the weather way) *arms* it (`snowFall`, end of that
+  quarter hour, saved). Armed and with the switch off, 4 completed quarter hours in a row
+  with a forecast of at least 100 Wh and a yield under 20 % of it, at an air
+  temperature of +3 °C or below (the last quarter hour of the weather data, not older
+  than 2 h), turn the switch on (marked automatic, INFO `pv snow cover on: production under 20 % ...`).
+  There is no time limit and no condition on snow on the ground (the roof can still be frozen).
+  The roof counts as reported free (`snowFree`, saved) when 4 quarter hours in a row
+  reach 70 % of the forecast (counted also with the switch off) or by *Kein Schnee*
+  by hand; it is armed again only by snowfall after that. Hence fog after snowfall can switch it on while
+  the roof was never free since; 1 h at 70 % switches it off again. Quarter hours that may be
+  curtailed do not count for this way (`snowCurtailed`): battery at 95 % or more or its soc not read
+  yet (zero export), or a HEMS curtailment. An inverter outage does turn it on (planning without pv
+  is right then). All thresholds are fixed.
+- Every switching is logged at INFO with its reason: weather, measurement, free, by hand.
 
 ```
 POST /api/snowauto/{true|false}
 ```
 
-State `snowAuto` (setting), `snowCoverAuto`, `snowAutoAvailable`. Saved:
-`snowAuto`, `snowCoverAuto`, `snowSeen`. See `core/site_snow_auto.go`.
+State `snowAutoOff` (setting, set when off), `snowCoverAuto`, `snowAutoAvailable`. Saved:
+`snowAutoOff`, `snowCoverAuto`, `snowSeen`, `snowFall`, `snowFree` (the last four are state, not
+settings, for the exchange with the test version). The buttons of the debug dialog use
+`POST /api/snowcover/{true|false}` (*Kein Schnee* also says the roof is free). See `core/site_snow_auto.go`.
 
 ---
 
@@ -1546,6 +1564,9 @@ feed-in routes the admin password like evcc's own deletion routes (`api/db`).
   and what is stored (`TestClearLmEvents`).
 - **Lift shed locks** (`POST /api/lmguardrelease`, count: `GET /api/lmguardcount`, off without a
   lock): see [5](#5-shed-guard).
+- **Snow on PV** (`DebugSnow.vue`, no confirmation, no password like the switch of the gap fill): shows the state (*Kein Schnee* / *Schnee liegt* automatically detected or by hand),
+  the buttons *Schnee liegt* and *Kein Schnee* (act once, `POST /api/snowcover/{true|false}`, the detection goes on, snow already counted does not count again)
+  and the switch *Automatische Erkennung* (default on, `POST /api/snowauto/{true|false}`), see [19](#19-snow-on-pv).
 
 Two of evcc's warnings are left out where they do not apply (hooks in `core/loadpoint.go`, see
 the table below): "charger logic error: current mismatch" for a heater in stages, which reports a
@@ -1802,7 +1823,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/views/Battery.vue` | mounts the battery cards and the profile selection; `gridChargeVisible` passes evcc's own condition through `priceCardVisible` (`utils/gridChargeMode.ts`): the price card is hidden for grid charging by soc only; the soc card has a `v-if` (`socCardShown`) and, like one-time charging, needs a battery that offers the charge mode (`chargeSupported`) and one-time charging a card of its own (`BatteryGridChargeOnceCard`) for price only; contract test: `utils/gridChargeMode.test.ts` and `TestForkHooksInPlace` |
 | `assets/js/views/Log.vue` | mounts `LogFile/LogFileButton.vue` next to the search field (`d-flex gap-2` on its column; beside the download button it did not fit on a phone); below `sm` the update and the search column get a row each (`col-12 col-sm-6`), so neither the update label nor the search is cut |
 | `assets/js/views/Optimize.vue` | `<EegFeedInNote />` (`components/Optimize/EegFeedInNote.vue`) under the header card, one line `small text-muted` while the plan values the export at a blended price (state `eegOptimizerFeedIn`, [section 15](#15-energy-community-eeg); `forkUiHooks`, `TestForkHooksInPlace`) |
-| `assets/js/views/Forecast.vue` | `<SnowCoverSwitch />` under the solar chart (snow on pv as one choice); evcc's *adjust* switch stays in the card header |
+| `assets/js/views/Forecast.vue` | `<SnowCoverSwitch />` under the solar chart (one note line while snow on pv is on, no choice); evcc's *adjust* switch stays in the card header |
 | `assets/js/views/Config.vue` | *Lastmanagement-Details* section, `LmConfigModals.vue`, the EEG card with its add button (`<EegCard :can-add>`, `EegCard.vue`), the *Debug* button in the System list (`openModal('debug')`, the dialog `DebugModal.vue` is mounted by `LmConfigModals.vue`; contract test `TestForkHooksInPlace`) |
 | `assets/js/components/BottomTabs/MoreMenu.vue` | mounts `LoadManagement/MoreMenuItems.vue` |
 | `assets/js/components/Config/LoadpointModal.vue` | mounts `PhaseSwitchFields.vue`, 3-phase labels and minimum while it is shown; default mode labels Aus/Smart/Ein for a heater in stages (`chargerIsStages`) |
@@ -1841,7 +1862,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | statistics gaps | `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/collector_gap_custom.go`, `assets/js/utils/debugGapFill.ts` (the section itself is in `DebugModal.vue`) |
-| snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |
+| snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue`, `assets/js/components/Config/DebugSnow.vue` (the section in the debug dialog) |
 | split grid tariff | `templates/definition/tariff/fixed-netz.yaml`, `tariff/fixed_netz_test.go`, `assets/js/utils/lmGridTariff.ts`, `assets/js/components/Config/GridFeeZonesField.vue`, `GridFeeZoneForm.vue`, `GridFeeZoneSummary.vue` |
 | charge planner | `core/site_planpower.go`, `core/loadpoint_planpower.go`, `server/http_loadpoint_planpower.go`, `assets/js/components/ChargingPlans/PlanPowerHint.vue` |
 | optimizer | `core/site_optimizer_lm.go`, `core/site_optimizer_gate.go`, `core/site_optimizer_reserve_pass.go`, `core/site_optimizer_soc_pass.go`, `core/site_lm_export_forecast.go`, `tariff/homeassistant_forecast.go`, `templates/definition/tariff/homeassistant-forecast.yaml` |
@@ -2011,6 +2032,11 @@ unused:
   2026), the location from the stored tariffs, no request without the setting or
   location, a failed request, the 30 minute interval. No network in the tests, a
   local server answers.
+- `TestSnowAutoDefaultOn`, `TestSnowCoveredStep`, `TestSnowFallEndAndTemp`, `TestSnowCoverByMeasurement`,
+  `TestSnowFreeDisarms`, `TestSnowArmedFromWeather`, `TestSnowCoverByMeasurementCurtailed`: the detection is on without a stored setting
+  (an old `snowAuto` does nothing), the second way on (4 covered quarter hours, armed by snowfall, up to
+  +3 °C, under 100 Wh neither counts nor resets, detection off, not while curtailed), the roof reported free by the
+  measurement (switch off as well) or by hand, armed from the weather data and kept over a restart.
 - `TestCustomRoutesMatch`: every api route reaches its handler; a new route
   needs a sample request there.
 - `TestCustomRoutesAgainstEvccRouter`: in evcc's real route table each custom
