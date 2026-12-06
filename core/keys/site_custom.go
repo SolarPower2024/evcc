@@ -88,6 +88,9 @@ const (
 	// published: the blended export price of the optimizer, see core/site_optimizer_eeg.go
 	EegOptimizerFeedIn = "eegOptimizerFeedIn"
 
+	// colors of the fixed chart colors, stored as json and published as a list, see ui/colors_chart.go
+	ChartColors = "chartColors"
+
 	// log in daily files, see core/site_logfile.go
 	LogFile = "logFile"
 

@@ -1,3 +1,5 @@
+import { forkGroupColor } from "../../chartColors"; // custom: fixed chart colors
+
 export const GROUP_ORDER = ["pv", "battery", "grid", "loadpoint", "consumer", "meter"] as const;
 
 const BIDIRECTIONAL_GROUPS: ReadonlySet<string> = new Set(["grid", "battery"]);
@@ -40,6 +42,8 @@ const GROUP_COLOR_VAR: Record<string, string> = {
 };
 
 export function groupColor(group: string): string {
+  const own = forkGroupColor(group); // custom: a color set for pv or battery
+  if (own) return own;
   const v = GROUP_COLOR_VAR[group];
   if (!v) return "";
   return window.getComputedStyle(document.documentElement).getPropertyValue(v).trim() || "";

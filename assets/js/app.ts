@@ -11,6 +11,7 @@ import { watchThemeChanges } from "./theme.ts";
 import { applyUrlSettings } from "./urlSettings.ts";
 import { appDetection, sendToApp } from "./utils/native";
 import store from "./store";
+import { installChartColors } from "./chartColors"; // custom: fixed chart colors
 import type { Notification } from "./types/evcc";
 
 // keep dropdown menus out of the fixed bottom tab bar and safe-area inset
@@ -134,6 +135,7 @@ app.directive("tooltip", tooltip);
 window.app = app.mount("#app");
 
 watchThemeChanges();
+installChartColors(); // custom: fixed chart colors
 appDetection(router);
 
 if (window.evcc?.customCss) {

@@ -39,7 +39,7 @@ var customConfigRoutes = []string{
 	"batteryidentuse", "lmadvanced", "lmexportforecast", "lmexportforecastdelete",
 	"lmhomeprofile", "lmhomeprofiledelete", "lmhomeprofilecsv",
 	"lmprofile", "lmprofiledelete",
-	"eeg", "logfile", "logfileset", "logfiledownload",
+	"eeg", "chartcolors", "logfile", "logfileset", "logfiledownload",
 	"peakshavinglimit", "peaktariff",
 	"peakshavingbatterytype",
 	"peakshavingmanualentity", "peakshavingmanualentitydelete",
@@ -203,6 +203,9 @@ func customSiteRoutes(site site.API) map[string]route {
 		"feedinsplit": {"GET", "/feedinsplit", feedInSplitHandler},
 		"gridcharge":  {"GET", "/gridcharge", gridChargeHandler},
 		"eegsummary":  {"GET", "/eegsummary", eegSummaryHandler},
+
+		// colors of the fixed chart colors, see ui/colors_chart.go
+		"chartcolors": {"PUT", "/chartcolors", chartColorHandler(site)},
 
 		// the events of the peak status in the battery page, see core/site_lm_events.go
 		"peakshavingevents": {"GET", "/peakshaving/events", peakEventsHandler(site)},

@@ -125,6 +125,7 @@ var customRouteSamples = map[string]string{
 	"lmprofiledelete":               "/lmprofile/abc1",
 	"lmprofileapply":                "/lmprofile/abc1/apply",
 	"eeg":                           "/eeg",
+	"chartcolors":                   "/chartcolors",
 	"feedinsplit":                   "/feedinsplit?from=2026-09-01&to=2026-10-01&aggregate=day",
 	"eegsummary":                    "/eegsummary?from=2026-09-01T00:00:00Z&to=2026-10-01T00:00:00Z",
 	"gridcharge":                    "/gridcharge?from=2026-09-01&to=2026-10-01&aggregate=day",
@@ -186,6 +187,8 @@ func TestCustomRoutesMatch(t *testing.T) {
 			body = strings.NewReader(`{"name":"Sommer","gridCharge":true}`)
 		case "eeg":
 			body = strings.NewReader(`{"importEntity":"sensor.eeg_import","importPrice":0.14,"exportEntity":"","exportPrice":null}`)
+		case "chartcolors":
+			body = strings.NewReader(`{"key":"grid","color":"#2563EB"}`)
 		case "lmhomeprofile":
 			body = strings.NewReader("zeit;01\n00:00;500\n")
 		}

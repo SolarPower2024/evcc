@@ -20,6 +20,7 @@ import {
 import { smallExportSeries } from "./smallExport";
 import { activeFocus, focusedSeries, toggleFocus, type OverviewFocus } from "./overviewFocus";
 import { loadEegSummary, eegSummaryOf, type EegSummary } from "./eegSummary";
+import { overviewChartColor } from "@/mixins/chartColorLegend";
 
 // custom: the fork's state of the energy page (views/Energy.vue) in one place, so the
 // page itself keeps only short calls; see core/lm/README.md, touch points
@@ -123,6 +124,10 @@ export default defineComponent({
     },
   },
   methods: {
+    // the color dot of an overview legend entry, see chartColors.ts
+    overviewChartColor(s: HistorySeries, flow: (HistorySeries | undefined)[]) {
+      return overviewChartColor(s, flow, page(this).overview);
+    },
     pickOverviewLegend(legend: Legend) {
       const key = String(legend.focusKey);
       this.overviewFocus = toggleFocus(this.overviewActive, key, this.overviewFocusView);

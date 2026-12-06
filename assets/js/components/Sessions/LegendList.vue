@@ -10,8 +10,9 @@
 		]"
 		:style="columns ? { '--legend-count': legends?.length ?? 0 } : undefined"
 	>
+		<!-- custom: .self on the keys, Enter and Space of the dot stay with the dot -->
 		<li
-			v-for="legend in legends"
+			v-for="legend in legendItems"
 			:key="legend.label"
 			class="legend-item align-items-baseline gap-2 no-wrap"
 			:class="{
@@ -23,15 +24,16 @@
 			:role="legend.focusable ? 'button' : undefined"
 			:tabindex="legend.focusable ? 0 : undefined"
 			@click="legend.focusable && onFocus(legend)"
-			@keydown.enter.prevent="legend.focusable && onFocus(legend)"
-			@keydown.space.prevent="legend.focusable && onFocus(legend)"
+			@keydown.enter.self.prevent="legend.focusable && onFocus(legend)"
+			@keydown.space.self.prevent="legend.focusable && onFocus(legend)"
 		>
 			<DeviceColorDot
 				v-if="legend.color"
 				class="align-self-center me-1"
 				:title="legend.id || ''"
+				:label="legend.chartColor ? legend.label : ''"
 				:color="legend.color"
-				:explicit="legend.id ? deviceColors[legend.id] || '' : ''"
+				:explicit="legend.id ? dotColors[legend.id] || '' : ''"
 				:line="legend.type === 'line'"
 				:hatched="legend.type === 'hatched'"
 			/>
@@ -52,10 +54,12 @@ import { defineComponent, type PropType } from "vue";
 import type { Legend } from "./types";
 import type { DeviceColors } from "@/types/evcc";
 import DeviceColorDot from "../Helper/DeviceColorDot.vue";
+import chartColorLegend from "@/mixins/chartColorLegend"; // custom: fixed colors
 
 export default defineComponent({
 	name: "LegendList",
 	components: { DeviceColorDot },
+	mixins: [chartColorLegend], // custom: fixed colors, see chartColors.ts
 	props: {
 		legends: Array as PropType<Legend[]>,
 		grid: Boolean,

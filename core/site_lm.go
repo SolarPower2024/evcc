@@ -131,6 +131,7 @@ func (site *Site) restoreCustom() {
 	site.restoreLogFile()
 	site.restoreSnowCover()
 	site.restoreGapFill()
+	site.restoreChartColors()
 }
 
 // updateCustom runs the fork's per cycle work once the meters are read, before

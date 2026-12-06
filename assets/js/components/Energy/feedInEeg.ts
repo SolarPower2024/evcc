@@ -8,10 +8,11 @@
 // Home Assistant counter shown as a green bar of its own and a legend entry in
 // the grid chart, next to the grid import, never added to it.
 import api from "@/api";
-import colors from "@/colors";
+import { tagChartColor } from "@/chartColors";
 import type { HistorySeries } from "./GroupChart.vue";
 import type { Legend } from "../Sessions/types";
 import type { FlowCost, StatItem } from "./types";
+import { eegColor } from "./eegSummary";
 
 export interface FeedInSplit {
   start: string;
@@ -131,9 +132,10 @@ export function feedInEegExportKey(stats: StatItem[]): string {
   return stats.some((s) => s.key === "gridExport") ? "gridExport" : "gridExportEeg";
 }
 
-// the import from the energy community in the green of self-consumption
+// the import from the energy community in its color, the one set for it or the blue of the
+// energy community
 export function importEegColor(): string {
-  return colors.self || "";
+  return eegColor();
 }
 
 // Colors of series where some have a color of their own: those keep it, the others
@@ -163,7 +165,7 @@ export function importEegSeries(grid: HistorySeries[], split: FeedInSplit[]): Hi
     color: importEegColor(),
     data,
   };
-  return [eeg, ...grid];
+  return [tagChartColor(eeg, "eeg"), ...grid];
 }
 
 // The grid legend with the EEG import after the import and the export, in the
@@ -180,6 +182,7 @@ export function importEegLegends(
     label: t("energy.feedInEeg.eeg"),
     color: importEegColor(),
     value: fmtKWh(totals.importEeg),
+    chartColor: "eeg",
   });
   return res;
 }

@@ -6,6 +6,7 @@
 // nothing changes.
 import api from "@/api";
 import { setAlpha } from "@/colors";
+import { chartColorOf, tagChartColor } from "@/chartColors";
 import type { HistorySeries, HistorySlot } from "./GroupChart.vue";
 import type { Legend } from "../Sessions/types";
 
@@ -28,8 +29,10 @@ export const OVERVIEW_BATTERY_INDEX = 1;
 
 const FALLBACK_ORANGE = "#ff9000";
 
-// the orange of evcc's colors, readable on light and dark
+// the color set for it, else the orange of evcc's colors, readable on light and dark
 export function gridChargeColor(): string {
+  const own = chartColorOf("gridCharge");
+  if (own) return own;
   const css = getComputedStyle(document.documentElement).getPropertyValue("--evcc-orange").trim();
   return css || FALLBACK_ORANGE;
 }
@@ -146,6 +149,7 @@ export function gridChargeOverview(
       returnEnergy: Math.min(slot.returnEnergy, part.get(time(slot.start)) || 0),
     })),
   };
+  tagChartColor(charge, "gridCharge");
   const result = [
     ...flow.slice(0, OVERVIEW_GRID_INDEX),
     reduced,
@@ -208,6 +212,7 @@ export function gridChargeUsage(
       returnEnergy: below[i]!,
     })),
   };
+  tagChartColor(charge, "gridCharge");
   return [...usage.slice(0, first), charge, ...cut, ...usage.slice(first + count)];
 }
 
@@ -227,7 +232,13 @@ export function gridChargeSeries(
   title: string
 ): HistorySeries[] {
   if (!split.total) return grid;
-  return [...split.grid, { title, group: "grid", color: gridChargeColor(), data: split.slots }];
+  const charge: HistorySeries = {
+    title,
+    group: "grid",
+    color: gridChargeColor(),
+    data: split.slots,
+  };
+  return [...split.grid, tagChartColor(charge, "gridCharge")];
 }
 
 // The grid legend with the battery part after the grid import, in the color of its bar.
@@ -239,5 +250,13 @@ export function gridChargeLegends(
   fmtKWh: (kWh: number) => string
 ): Legend[] {
   if (!split.total) return list;
-  return [...list, { label: title, color: gridChargeColor(), value: fmtKWh(split.total) }];
+  return [
+    ...list,
+    {
+      label: title,
+      color: gridChargeColor(),
+      value: fmtKWh(split.total),
+      chartColor: "gridCharge",
+    },
+  ];
 }

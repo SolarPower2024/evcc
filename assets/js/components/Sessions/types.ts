@@ -1,3 +1,5 @@
+import type { ChartColorKey } from "../../types/evcc-lm"; // custom: see chartColors.ts
+
 export interface Session {
   id: number;
   created: string;
@@ -25,6 +27,7 @@ export interface Legend {
   value: string | string[];
   type?: "area" | "line" | "hatched";
   id?: string;
+  chartColor?: ChartColorKey; // custom: a fixed chart color, see chartColors.ts
   dim?: boolean;
   focusable?: boolean;
   focusKey?: string | number;

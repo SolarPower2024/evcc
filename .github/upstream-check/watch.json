@@ -255,6 +255,12 @@
       "paths": ["core/metrics/db_flow.go", "assets/js/views/Energy.vue", "assets/js/components/Energy/"]
     },
     {
+      "name": "Farbwähler für die festen Diagrammfarben (konzepte/2026-12-06-farbwaehler-diagramme.md)",
+      "files": ["ui/colors_chart.go", "server/http_custom_chartcolors.go", "assets/js/chartColors.ts", "assets/js/mixins/chartColorLegend.ts"],
+      "keywords": ["chartColors", "chartcolors", "themeColors", "setColor(\"--evcc"],
+      "paths": ["ui/colors.go", "assets/js/colors.ts", "assets/js/components/Helper/DeviceColorDot.vue", "assets/js/components/Helper/ColorPickerPopover.vue"]
+    },
+    {
       "name": "Lücken in der Statistik nach Neustart füllen (konzepte/2026-12-06-luecken-berechnen.md)",
       "files": ["core/metrics/gap_fill_custom.go", "core/metrics/collector_gap_custom.go", "core/site_gapfill.go"],
       "keywords": ["fillGaps", "gapFill", "backfillGap", "catch-up slot", "slotRecovered"],

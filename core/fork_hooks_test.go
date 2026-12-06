@@ -108,7 +108,7 @@ var forkUiHooks = []struct {
 	{"assets/js/components/Config/DeviceTags.vue", []string{"case \"stages\": // custom"}},
 	{"assets/js/components/Config/TariffModal.vue", []string{"tariff-planner-optimizer", "defaultPriceTemplate(this.tariffType)", "priceTemplatesFor(", "); // custom: split grid tariff", "\"fixed-netz\", // custom", "ref=\"lmBase\"", "lmGridFee: computed("}},
 	{"assets/js/components/Config/PropertyField.vue", []string{"<GridFeeZonesField", "GridFeeZonesField, // custom", "<!-- custom: split grid tariff -->"}},
-	{"assets/js/views/Energy.vue", []string{"mixins: [formatter, energyFork]", "v-if=\"forkLoadFailed\"", "this.loadFork({", "gridChartSeries", ":feed-in-eeg=\"feedInEeg\"", "withoutFeedInEeg(", "importEegLegends(", ":eeg=\"eegSummaryActive\"", "gridChargeOverview(", "gridChargeUsage(", "gridChargeLegends(", "this.gridImport - this.gridChargeCard.total", "gridCharge] = flow;", "eegOverview(charged", "eegOverviewPart(this.flowSeries)", "eegSankeyFlows(split, this.eegSummaryActive)", "eegSankeyTotals(", "smallExport(this.slotSum(\"grid\", \"returnEnergy\"), this.isDay)", ":series=\"overviewShown\"", "...focusLegend(s, this.overviewActive)", "@focus=\"pickOverviewLegend\"", "@parent=\"overviewFocus = null\"", ":title=\"overviewFocusLabel || overviewTitle\"", ":parent=\"overviewFocusLabel ? overviewTitle : ''\""}},
+	{"assets/js/views/Energy.vue", []string{"mixins: [formatter, energyFork]", "v-if=\"forkLoadFailed\"", "this.loadFork({", "gridChartSeries", ":feed-in-eeg=\"feedInEeg\"", "withoutFeedInEeg(", "importEegLegends(", ":eeg=\"eegSummaryActive\"", "gridChargeOverview(", "gridChargeUsage(", "gridChargeLegends(", "this.gridImport - this.gridChargeCard.total", "this.overviewChartColor(s, flow)", "chartColor: \"export\"", "chartColor: \"grid\"", "gridCharge] = flow;", "eegOverview(charged", "eegOverviewPart(this.flowSeries)", "eegSankeyFlows(split, this.eegSummaryActive)", "eegSankeyTotals(", "smallExport(this.slotSum(\"grid\", \"returnEnergy\"), this.isDay)", ":series=\"overviewShown\"", "...focusLegend(s, this.overviewActive)", "@focus=\"pickOverviewLegend\"", "@parent=\"overviewFocus = null\"", ":title=\"overviewFocusLabel || overviewTitle\"", ":parent=\"overviewFocusLabel ? overviewTitle : ''\""}},
 	{"assets/js/components/Energy/FlowChart.vue", []string{"import { gridChargeFlowColor } from \"./gridCharge\"", "gridChargeFlowColor(f.from, f.to) || this.nodeColors[f.from]", "gridChargeFlowColor(f.from, f.to, \"b0\")", "import { EEG_SOURCE, eegColor } from \"./eegSummary\"", "[\"pv\", EEG_SOURCE, \"battery\", \"grid\"]", "[EEG_SOURCE]: eegColor()", "id === EEG_SOURCE ? \"energy.eegSummary.import\""}},
 	{"assets/js/components/Energy/Summary.vue", []string{"eegRing(", "eegStats(", "energy.eegSummary.consumption", "eeg: { type: Object", "eeg ? 'text-break'", "eeg ? 'eeg-dot'"}},
 	{"assets/js/components/Energy/GroupChart.vue", []string{"this.series.some((s) => s.color)", "ownSeriesColors("}},
@@ -119,6 +119,11 @@ var forkUiHooks = []struct {
 	{"assets/js/types/evcc.ts", []string{"extends LmState", "extends LmConfigLoadpoint", `export type * from "./evcc-lm"`, "powerReason?: string; // custom"}},
 	{"assets/js/components/ChargingPlans/Preview.vue", []string{"<PlanPowerHint", ":reason=\"powerReason\"", "PlanPowerHint, // custom", "powerReason: String, // custom"}},
 	{"assets/js/components/ChargingPlans/PlansSettings.vue", []string{":power-reason=\"plan.powerReason\""}},
+	{"assets/js/components/Sessions/LegendList.vue", []string{"chartColorLegend", "legend in legendItems", "dotColors[legend.id]", "@keydown.enter.self.prevent", "@keydown.space.self.prevent", ":label=\"legend.chartColor"}},
+	{"assets/js/components/Helper/DeviceColorDot.vue", []string{"saveChartColor(this.title, color)", ":aria-label=\"label || title\""}},
+	{"assets/js/components/Energy/groups.ts", []string{"forkGroupColor(group)"}},
+	{"assets/js/components/Sessions/types.ts", []string{"chartColor?: ChartColorKey"}},
+	{"assets/js/app.ts", []string{"installChartColors();"}},
 }
 
 // referenced returns the names a function's body refers to

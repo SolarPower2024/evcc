@@ -4,6 +4,7 @@
 // says. Without a complete pair every function returns what it was given.
 import api from "@/api";
 import colors from "@/colors";
+import { chartColorOf, tagChartColor } from "@/chartColors";
 import type { EegState } from "@/types/evcc-lm";
 import { eegActive } from "@/utils/eeg";
 import { sinkCost } from "./mix";
@@ -32,8 +33,10 @@ export interface RingPart {
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-// the colors of the energy community in the rings, light and dark
+// the color set for it, else the blue of the energy community in the rings, light and dark
 export function eegColor(): string {
+  const own = chartColorOf("eeg");
+  if (own) return own;
   return colors.dark ? "#60A5FA" : "#2563EB";
 }
 
@@ -222,6 +225,7 @@ export function eegOverview(
     })),
   };
   overviewEeg.add(eeg);
+  tagChartColor(eeg, "eeg");
   const own: HistorySeries = {
     ...self,
     data: self.data.map((slot) => ({ ...slot, energy: slot.energy - take(slot) })),

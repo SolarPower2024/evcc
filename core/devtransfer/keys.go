@@ -50,6 +50,7 @@ var stateKeys = []string{
 // settingKeys are the fork keys that are set in the UI and replaced when the
 // settings are given back
 var settingKeys = []string{
+	keys.ChartColors,
 	keys.BatterySocGridCharge,
 	keys.BatterySocGridChargeStart,
 	keys.BatterySocGridChargeStop,

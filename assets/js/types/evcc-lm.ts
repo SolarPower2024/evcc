@@ -199,6 +199,14 @@ export interface LmStatus {
   events: LmEvent[];
 }
 
+/** The fixed chart colors that can be set, see ui/colors_chart.go. */
+export type ChartColorKey = "pv" | "battery" | "grid" | "export" | "gridCharge" | "eeg";
+
+export interface ChartColorEntry {
+  key: ChartColorKey;
+  color: string;
+}
+
 /** The energy community (EEG), see core/site_eeg.go. Prices in currency per kWh, null = not set. */
 export interface EegState {
   importEntity: string;
@@ -325,6 +333,8 @@ export interface LmState {
   lmAdvanced?: LmAdvanced;
   /** Uploaded load profile for the home consumption forecast, null = none. */
   lmHomeProfile?: LmHomeProfile | null;
+  /** Colors set for the fixed chart colors, none = the standard. */
+  chartColors?: ChartColorEntry[];
   /** The energy community (EEG): counter and price of the import and the export, a pair counts with both. */
   eeg?: EegState;
   /** The optimizer plans the export at a blended price, null while it does not. */

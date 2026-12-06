@@ -1108,6 +1108,7 @@ export default defineComponent({
 					color: s.color || "",
 					value: this.fmtKWh(total(s)),
 					...focusLegend(s, this.overviewActive), // custom: see overviewFocus.ts
+					...this.overviewChartColor(s, flow), // custom: the color dots, see chartColors.ts
 				}));
 		},
 		batteries(): HistorySeries[] {
@@ -1250,12 +1251,14 @@ export default defineComponent({
 					label: this.$t("energy.grid.export"),
 					color: colors.export || "",
 					value: this.fmtKWh(this.gridExport),
+					chartColor: "export", // custom: the color dot, see chartColors.ts
 					...pick("export"),
 				},
 				{
 					label: this.$t("energy.grid.import"),
 					color: colors.grid || "",
 					value: this.fmtKWh(this.gridImport - this.gridChargeCard.total), // custom: without the battery part
+					chartColor: "grid", // custom: the color dot, see chartColors.ts
 					...pick("import"),
 				},
 			];

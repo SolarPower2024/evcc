@@ -4,7 +4,7 @@
 		type="button"
 		class="dot-btn bg-transparent border-0 p-0 d-inline-flex"
 		:style="{ '--badge-color': color }"
-		:aria-label="title"
+		:aria-label="label || title"
 		@click.stop="toggle"
 	>
 		<span class="dot" :class="shapeClass" :style="{ backgroundColor: color }"></span>
@@ -12,7 +12,7 @@
 			v-model="open"
 			:anchor-el="anchor"
 			:color="explicit"
-			:title="title"
+			:title="label || title"
 			@update:color="save"
 		/>
 	</button>
@@ -28,6 +28,7 @@
 import { defineComponent } from "vue";
 import ColorPickerPopover from "./ColorPickerPopover.vue";
 import api from "../../api";
+import { saveChartColor } from "../../chartColors"; // custom: fixed chart colors
 
 // color dot of a device, opens the color picker for it. Without a title it is a plain dot
 export default defineComponent({
@@ -35,6 +36,7 @@ export default defineComponent({
 	components: { ColorPickerPopover },
 	props: {
 		title: { type: String, default: "" }, // device the color belongs to
+		label: { type: String, default: "" }, // custom: readable name of a fixed chart color
 		color: { type: String, default: "" }, // shown, resolved
 		explicit: { type: String, default: "" }, // configured, empty when automatic
 		line: Boolean, // a short line instead of a circle
@@ -55,6 +57,7 @@ export default defineComponent({
 			this.open = !this.open;
 		},
 		async save(color: string) {
+			if (await saveChartColor(this.title, color)) return; // custom: a fixed chart color
 			try {
 				await api.put("devicecolors", { title: this.title, color });
 			} catch (e) {
