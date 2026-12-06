@@ -26,9 +26,7 @@ func TestClearFeedIn(t *testing.T) {
 	require.NoError(t, err)
 
 	loc := time.UTC
-	local := time.Local
-	time.Local = loc
-	t.Cleanup(func() { time.Local = local })
+	setLocal(t, loc)
 
 	day := func(d, h int) time.Time { return time.Date(2026, 9, d, h, 0, 0, 0, loc) }
 	price := func(v float64) *float64 { return &v }

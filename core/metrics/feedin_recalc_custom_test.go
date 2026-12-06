@@ -31,9 +31,7 @@ func TestRecalcFeedIn(t *testing.T) {
 	eeg, err := createEntity(Meter, FeedInEeg, "EEG")
 	require.NoError(t, err)
 
-	local := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = local })
+	setLocal(t, time.UTC)
 
 	day := func(d, h int) time.Time { return time.Date(2026, 9, d, h, 0, 0, 0, time.UTC) }
 	price := func(v float64) *float64 { return &v }

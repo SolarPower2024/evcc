@@ -20,9 +20,7 @@ func TestQueryFeedInSplit(t *testing.T) {
 	require.NoError(t, err)
 
 	loc := time.UTC
-	local := time.Local
-	time.Local = loc
-	t.Cleanup(func() { time.Local = local })
+	setLocal(t, loc)
 	slot := func(month time.Month, n int) time.Time {
 		return time.Date(2026, month, 10, 12, 0, 0, 0, loc).Add(time.Duration(n) * 15 * time.Minute)
 	}
@@ -120,9 +118,7 @@ func TestEegPricesCorrect(t *testing.T) {
 	require.NoError(t, err)
 
 	loc := time.UTC
-	local := time.Local
-	time.Local = loc
-	t.Cleanup(func() { time.Local = local })
+	setLocal(t, loc)
 
 	base := time.Date(2026, 9, 10, 12, 0, 0, 0, loc)
 	for n := range 4 {

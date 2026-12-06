@@ -23,9 +23,7 @@ func newEegFixture(t *testing.T) *eegFixture {
 	t.Cleanup(func() { db.Instance = nil })
 
 	loc := time.UTC
-	local := time.Local
-	time.Local = loc
-	t.Cleanup(func() { time.Local = local })
+	setLocal(t, loc)
 
 	f := &eegFixture{t: t}
 	for _, e := range []struct {

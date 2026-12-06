@@ -20,9 +20,7 @@ func TestFeedInToolsDropRollup(t *testing.T) {
 			require.NoError(t, SetupSchema())
 			require.NoError(t, db.Instance.AutoMigrate(new(tariffValue), new(eegPrice)))
 
-			local := time.Local
-			time.Local = time.UTC
-			t.Cleanup(func() { time.Local = local })
+			setLocal(t, time.UTC)
 
 			grid, err := createEntity(Grid, Grid, Grid)
 			require.NoError(t, err)

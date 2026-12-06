@@ -71,9 +71,7 @@ func TestQueryFeedInSplitExportCounted(t *testing.T) {
 	eeg, err := createEntity(Meter, FeedInEeg, "EEG")
 	require.NoError(t, err)
 
-	local := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = local })
+	setLocal(t, time.UTC)
 
 	ts := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, persist(grid, ts, 0, 2, nil, false)) // before the counter
