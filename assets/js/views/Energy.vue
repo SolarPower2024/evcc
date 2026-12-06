@@ -61,11 +61,13 @@
 						:eeg="eegSummaryActive"
 					/>
 					<Card
-						:title="overviewTitle"
+						:title="overviewFocusLabel || overviewTitle"
+						:parent="overviewFocusLabel ? overviewTitle : ''"
 						edge-to-edge
 						class="box-pull-out mb-4"
 						:label="$t('energy.flow.overview')"
 						data-anchor
+						@parent="overviewFocus = null"
 					>
 						<template #actions>
 							<IconSelectGroup>
@@ -93,7 +95,7 @@
 							<GroupChart
 								group="meter"
 								:color="colors.grid || ''"
-								:series="stackSeries"
+								:series="overviewShown"
 								:stack-through="overview === OVERVIEW_VIEW.USAGE"
 								:period="effectivePeriod"
 								:from="from"
@@ -106,7 +108,11 @@
 								:lower-label="$t('energy.flow.withdrawal')"
 								@slot="drillDown"
 							/>
-							<LegendList class="mt-4" :legends="stackLegends" />
+							<LegendList
+								class="mt-4"
+								:legends="stackLegends"
+								@focus="pickOverviewLegend"
+							/>
 						</template>
 					</Card>
 					<template v-if="cold">
@@ -524,6 +530,13 @@ import {
 import { eegActive } from "../utils/eeg";
 import { smallExport, smallExportSeries } from "../components/Energy/smallExport"; // custom
 import {
+	activeFocus,
+	focusedSeries,
+	focusLegend,
+	toggleFocus,
+	type OverviewFocus,
+} from "../components/Energy/overviewFocus"; // custom
+import {
 	loadEegSummary,
 	eegSummaryOf,
 	eegOverview,
@@ -634,6 +647,7 @@ export default defineComponent({
 			flow: null as FlowResult | null,
 			tariffs: [] as TariffSlot[],
 			series: [] as HistorySeries[],
+			overviewFocus: null as OverviewFocus | null, // custom: see overviewFocus.ts
 			// daily buckets for the calendar, only fetched for year and total
 			dailySeries: [] as HistorySeries[],
 			settings,
@@ -935,6 +949,19 @@ export default defineComponent({
 		overviewTitle(): string {
 			return this.overviewOptions.find((o) => o.value === this.overview)?.name || "";
 		},
+		// custom: a tapped legend entry alone in the overview, see overviewFocus.ts
+		overviewFocusView(): string {
+			return `${this.overview}|${this.shownKey}`;
+		},
+		overviewActive(): string | null {
+			return activeFocus(this.overviewFocus, this.overviewFocusView, this.stackSeries);
+		},
+		overviewShown(): HistorySeries[] {
+			return focusedSeries(this.stackSeries, this.overviewActive);
+		},
+		overviewFocusLabel(): string {
+			return this.stackLegends.find((l) => l.focusKey === this.overviewActive)?.label || "";
+		},
 		// the buckets every stack is built on: union of all series, a newly added
 		// meter alone would only cover the slots since it was added
 		flowSlots(): HistorySlot[] {
@@ -1105,6 +1132,7 @@ export default defineComponent({
 					label: s.title,
 					color: s.color || "",
 					value: this.fmtKWh(total(s)),
+					...focusLegend(s, this.overviewActive), // custom: see overviewFocus.ts
 				}));
 		},
 		batteries(): HistorySeries[] {
@@ -1686,6 +1714,11 @@ export default defineComponent({
 		this.holdStop?.();
 	},
 	methods: {
+		// custom: see overviewFocus.ts
+		pickOverviewLegend(legend: Legend) {
+			const key = String(legend.focusKey);
+			this.overviewFocus = toggleFocus(this.overviewActive, key, this.overviewFocusView);
+		},
 		groupColor,
 		// one value per slot, day or month spanning the whole period, so a running day
 		// stays empty on the right

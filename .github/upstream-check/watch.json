@@ -261,6 +261,12 @@
       "paths": ["core/metrics/fill.go", "core/metrics/collector.go"]
     },
     {
+      "name": "Energieseite: Legende der Übersicht antippen (konzepte/2026-12-06-balken-skala.md)",
+      "files": ["assets/js/components/Energy/overviewFocus.ts"],
+      "keywords": ["focusable", "focusedEntity", "stackLegends", "axis break", "log scale"],
+      "paths": ["assets/js/views/Energy.vue", "assets/js/components/Energy/GroupChart.vue", "assets/js/components/Sessions/LegendList.vue"]
+    },
+    {
       "name": "Grundlagen, auf denen der Fork aufbaut",
       "files": ["core/loadpoint_lm.go"],
       "prs": [30367]
