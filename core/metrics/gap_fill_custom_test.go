@@ -660,3 +660,53 @@ func TestRecovering(t *testing.T) {
 	c.restored = true
 	assert.True(t, c.Recovering())
 }
+
+// TestGapFillHomeNotWithGapLeftOut: a pv gap left out for want of a shape keeps its
+// energy in the catch-up slot, so the home of that gap would be made up from it
+func TestGapFillHomeNotWithGapLeftOut(t *testing.T) {
+	gapDB(t)
+
+	grid, err := createEntity(Grid, Grid, Grid)
+	require.NoError(t, err)
+	pv, err := createEntity(PV, "pv", "pv")
+	require.NoError(t, err)
+	_, err = createEntity(Home, "home", "home")
+	require.NoError(t, err)
+
+	// a shape for the grid only
+	for i := range 3 {
+		ts := gapTime(9, 8, 0).Add(time.Duration(i) * 15 * time.Minute)
+		require.NoError(t, persist(grid, ts, 1, 0, nil, false))
+	}
+	for _, e := range []entity{grid, pv} {
+		require.NoError(t, persist(e, gapTime(10, 7, 45), 1, 0, nil, false))
+	}
+	require.NoError(t, persist(grid, gapTime(10, 8, 30), 3, 0, nil, true))
+	require.NoError(t, persist(pv, gapTime(10, 8, 30), 6, 0, nil, true))
+
+	plan, err := planGapFill(gapTime(10, 0, 0), gapTime(11, 0, 0))
+	require.NoError(t, err)
+	require.Len(t, plan.parts, 1, "the grid is spread, the pv left out")
+	assert.Equal(t, grid.Id, plan.parts[0].meter)
+	assert.Empty(t, plan.home, "no home from the pv catch-up slot")
+}
+
+// TestGapFillApplyChangedMeanwhile: a gap slot written between plan and write rolls
+// the write back, the catch-up slot keeps its energy
+func TestGapFillApplyChangedMeanwhile(t *testing.T) {
+	one := []float64{1, 1, 1, 1, 1, 1, 1, 1, 1}
+	grid := gapFixture(t, one, one)
+
+	plan, err := planGapFill(gapTime(10, 0, 0), gapTime(11, 0, 0))
+	require.NoError(t, err)
+	require.Len(t, plan.parts, 1)
+
+	require.NoError(t, persist(grid, gapTime(10, 9, 0), 0.5, 0, nil, false))
+
+	_, err = plan.apply()
+	require.ErrorIs(t, err, ErrGapChanged)
+
+	rows := gapSlotsOf(t, grid, gapTime(10, 8, 0), gapTime(10, 10, 15))
+	assert.Len(t, rows, 2, "only the slot written meanwhile and the catch-up slot")
+	assert.InDelta(t, 4.0, rows[gapTime(10, 10, 0).Unix()].Energy, 1e-12)
+}

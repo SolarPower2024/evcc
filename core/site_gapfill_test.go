@@ -91,12 +91,9 @@ func TestGapFillAfterRestart(t *testing.T) {
 	require.False(t, col.Recovering())
 	assert.EqualValues(t, 7, gapFillCount(t))
 
-	// checked once per slot
-	site.updateGapFill(clk.Now())
-	assert.False(t, site.gapFill().done)
-
-	// the next slot: 09:00 to 09:45 are filled, the catch-up slot keeps its share
-	clk.Set(gapFillTime(10, 30, 5))
+	// the next cycle of the same slot: 09:00 to 09:45 are filled, the catch-up slot
+	// keeps its share
+	clk.Set(gapFillTime(10, 15, 35))
 	site.updateGapFill(clk.Now())
 	assert.True(t, site.gapFill().done)
 	assert.EqualValues(t, 11, gapFillCount(t))

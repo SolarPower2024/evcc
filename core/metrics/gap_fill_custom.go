@@ -18,10 +18,12 @@ package metrics
 //     gapRefDays further back, else 0). A gap longer than a day repeats the last
 //     day before it. The sum stays exactly the energy of the catch-up slot.
 //     Without any shape the energy is spread evenly, except for the production
-//     (PV) and the grid's feed-in: they never come at night, so without a shape
-//     (no day to take it from) the counter's gap is left out and its energy stays
-//     in the catch-up slot, and a shape of only zeros keeps all of it there.
-//  3. Home of a slot of the gap, where every counter that had values in the days
+//     (PV) and the grid: production and feed-in never come at night, so without
+//     a shape (no day to take it from) the whole gap of such a counter, draw and
+//     feed-in, is left out and its energy stays in the catch-up slot, and a shape
+//     of only zeros keeps all of it there. The home of a gap left out stays empty.
+//     The shape is the day before in fixed 24 h, after a clock change one hour off.
+//  3. Home of a slot of the gap (not of a gap left out in 2), where every counter that had values in the days
 //     before the gap has one in this slot and the home row is missing:
 //     max(0, PV + draw + battery out - feed-in - battery in - loadpoints).
 //  4. New slots are recovered like the catch-up slot: they show in the energy view
@@ -66,6 +68,9 @@ var gapInternal = []string{Temperature, Forecast, Home, GridPeak}
 // ErrGapRange is returned for a range that cannot be taken
 var ErrGapRange = errors.New("invalid range")
 
+// ErrGapChanged is returned when a slot of a gap was written between plan and write
+var ErrGapChanged = errors.New("statistics changed meanwhile, try again")
+
 // GapEnergy is the energy of a group spread over a gap, in kWh
 type GapEnergy struct {
 	Group        string  `json:"group"`
@@ -108,9 +113,10 @@ type gapHome struct {
 
 // gapPlan is what a run writes
 type gapPlan struct {
-	parts []gapPart
-	home  []gapHome
-	gaps  []Gap
+	parts   []gapPart
+	home    []gapHome
+	gaps    []Gap
+	skipped map[int64]bool // slots of the gaps left out, the catch-up slot included
 }
 
 // gapRange checks the range of the gap functions
@@ -276,6 +282,13 @@ func planGapFill(from, to time.Time) (gapPlan, error) {
 		// production and feed-in never come at night: without a day to take the shape
 		// from nothing is made up, the energy stays in the catch-up slot
 		if we == nil && (g.group == PV || g.group == Grid) {
+			// the balance of these slots misses this counter's share: no home either
+			if plan.skipped == nil {
+				plan.skipped = make(map[int64]bool)
+			}
+			for i := range g.slots + 1 {
+				plan.skipped[g.start+int64(i)*slotSeconds] = true
+			}
 			continue
 		}
 
@@ -415,7 +428,7 @@ func (p *gapPlan) homeFromBalance() error {
 	slices.Sort(tss)
 
 	for _, ts := range tss {
-		if b := bal[ts]; !b.hasHome && b.hasGrid && b.hasPV && b.complete(required) {
+		if b := bal[ts]; !p.skipped[ts] && !b.hasHome && b.hasGrid && b.hasPV && b.complete(required) {
 			p.home = append(p.home, gapHome{ts: ts, meter: homes[0].Id, energy: b.home()})
 		}
 	}
@@ -535,8 +548,14 @@ func (p gapPlan) apply() (int64, error) {
 
 		for _, part := range p.parts {
 			for i := range part.slots {
-				if err := insert(part.meter, part.start+int64(i)*slotSeconds, part.energy[i], part.returnE[i]); err != nil {
+				ts := part.start + int64(i)*slotSeconds
+				before := written
+				if err := insert(part.meter, ts, part.energy[i], part.returnE[i]); err != nil {
 					return err
+				}
+				// written since the plan: its share would go missing from the catch-up slot
+				if written == before {
+					return fmt.Errorf("%w: meter %d, slot %s", ErrGapChanged, part.meter, time.Unix(ts, 0).Format(time.RFC3339))
 				}
 			}
 

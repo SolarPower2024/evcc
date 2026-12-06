@@ -1655,9 +1655,11 @@ a hole and then one big bar. The fork spreads that energy over the missing slots
    energy of the same counter 24 h earlier (measured or interpolated slots only; a slot missing
    there or holding catch-up energy takes the same slot of an earlier day, up to 7 days back,
    else 0; a gap longer than a day repeats the last day before it). Without any shape a counter
-   is spread evenly, except production (PV) and the grid's feed-in, which never come at night:
-   without a day to take the shape from, the gap of such a counter is left out and its energy
-   stays in the catch-up slot (a shape of only 0 keeps all of it there too). The catch-up slot
+   is spread evenly, except production (PV) and the grid, whose production and feed-in never
+   come at night: without a day to take the shape from, the whole gap of such a counter (draw
+   and feed-in) is left out and its energy stays in the catch-up slot (a shape of only 0 keeps
+   all of it there too); the home of that gap, catch-up slot included, is left out as well.
+   The day before is 24 h back in fixed time, after a clock change one hour off. The catch-up slot
    takes the remainder, so the sum stays exactly its energy. Not spread and not shown: the
    peak counter, the EEG counters, forecast, temperature, home.
 3. **Home** (no meter reading, so no catch-up slot): for every slot of the gap with draw and
@@ -1670,14 +1672,16 @@ a hole and then one big bar. The fork spreads that energy over the missing slots
    in the load profile, the battery identification and the monthly peak (these read
    `recovered` = 0 only, `TestGapFillNotInProfileAndPeak`). Only slots that are still
    missing are written (`INSERT OR IGNORE`), the catch-up slot only while it is one, so a
-   second run changes nothing. The write is one transaction through evcc's `writeDays`, which
+   second run changes nothing; a gap slot written between preview and write rolls the whole
+   write back (`ErrGapChanged`). The write is one transaction through evcc's `writeDays`, which
    drops the rolled up days of the range.
 
 - **After a restart** (`core/site_gapfill.go`, `updateGapFill` in `updateCustom`): once, in
   the first cycle after the first full slot of the start in which every collector has written
-  its first slot (`Collector.Recovering`), at the latest two slots after the start; the range
-  is `[start - 7 days, start + 30 min)`. At most one check per slot. A failing fill is tried again in the next slot, three times at most, then logged
-  once as warning (with the hint to the Debug section); it never disturbs the cycle. evcc's collector is not touched. The setting
+  its first slot (`Collector.Recovering`, checked every cycle), at the latest two slots after
+  the start (then logged once at info that a counter's gap stays); the range is
+  `[start - 7 days, start + 30 min)`. A failing fill is tried again in the next slot (logged at
+  info), three times at most, then logged once as warning (with the hint to the Debug section); it never disturbs the cycle. evcc's collector is not touched. The setting
   `gapFillAuto` (default on) switches it (`POST /api/gapfillauto/{true|false}`, login, state
   `gapFillAuto`, in `settingKeys` of the test version exchange).
 - **By hand for the past** (*Konfiguration → System → Debug → Lücken berechnen*,
