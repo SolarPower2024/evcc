@@ -1,6 +1,6 @@
 # Tests of the fork on every push and pull request: the whole Go testsuite
-# (evcc's own and the fork's), the race detector on the fork's packages, and
-# the ui checks. Runs on GitHub's standard runners, free for a public
+# (evcc's own and the fork's), the race detector on the fork's packages, a
+# shuffled run and the ui checks. Runs on GitHub's standard runners, free for a public
 # repository. evcc's own workflows need depot runners and stay disabled here.
 #
 # Also called by custom-image.yml, so an image is only built from a green state.
@@ -34,73 +34,34 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # main.go embeds the ui, an empty dist is enough for the tests
-      - run: mkdir -p dist && touch dist/empty
-
+      # the steps live in .github/fork-tests/go.sh, the local check before a push runs the same script
       - name: Build
-        run: go build ./...
+        run: bash .github/fork-tests/go.sh build
 
-      # -z: git ls-files quotes names with umlauts (charger/weidmüller.go) otherwise
       - name: Format
-        run: |
-          unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
-          if [ -n "$unformatted" ]; then
-            echo "$unformatted" | sed "s/^/::error file=/;s/$/::not formatted (gofmt)/"
-            exit 1
-          fi
+        run: bash .github/fork-tests/go.sh format
 
       - name: Mod tidy
-        run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
+        run: bash .github/fork-tests/go.sh tidy
 
       - name: Vet
-        run: go vet ./core/... ./charger/ ./server/ ./tariff/ ./util/logstash/ ./cmd/ ./api/globalconfig/
+        run: bash .github/fork-tests/go.sh vet
 
       - name: Update check report filter
-        run: bash .github/upstream-check/clean-report-test.sh
+        run: bash .github/fork-tests/go.sh report
 
       # failures also as annotations, shown on the run page without the log
       - name: Test
-        run: |
-          set -o pipefail
-          CGO_ENABLED=0 go test -tags=release ./... 2>&1 | tee /tmp/test.log || {
-            grep -E "^(--- FAIL|FAIL|panic:)|_test.go:[0-9]+:" /tmp/test.log | head -30 | sed "s/^/::error::/"
-            exit 1
-          }
+        run: bash .github/fork-tests/go.sh test
 
       - name: Race detector
-        run: |
-          set -o pipefail
-          # charger: only the fork's tests, evcc's TestTemplates has an intermittent race of its own.
-          # tariff: the same for evcc's tariff tests, only the fork's TestHAForecast*.
-          # core: evcc's enableAutomatic (optimizer_automatic_test.go) writes sponsor.Subject while an
-          # optimizer run started by an earlier evcc test still reads it; evcc runs no race detector.
-          # The skip list is built from the sources (every test calling enableAutomatic, directly or
-          # through a helper that calls it, e.g. the fork's gateScenario), so new tests of this kind
-          # need no change here.
-          autos="enableAutomatic|$(awk '/^func /{n=$2; sub(/\(.*/,"",n)} /enableAutomatic\(t\)/{if(n!~/^Test/)print n}' core/*_test.go | sort -u | paste -sd'|')"
-          evccRace="^($(awk -v re="($autos)[(]t[,)]" '/^func Test/{n=$2; sub(/\(.*/,"",n)} $0 ~ re {print n}' core/*_test.go | sort -u | paste -sd'|'))\$"
-          echo "skipped for race (evcc enableAutomatic): $evccRace"
-          {
-            go test -race -count=1 ./core/lm/... ./core/peak/ ./server/ ./util/logstash/ ./core/metrics/ ./core/circuit/ ./core/loadpoint/ &&
-              go test -race -count=1 -skip "$evccRace" ./core/ &&
-              go test -race -count=1 -run 'TestSwitchStages|TestSwitchSocketRatedPower' ./charger/ &&
-                go test -race -count=1 -run 'TestHAForecast' ./tariff/
-          } 2>&1 | tee /tmp/race.log || {
-            grep -E "^(--- FAIL|FAIL|panic:)" /tmp/race.log | head -20 | sed "s/^/::error::/"
-            # each race report as one annotation, newlines encoded
-            awk '/^WARNING: DATA RACE/{r=""; on=1} on{r=r $0 "%0A"} /^={10,}/{if(on){print "::error title=Data race::" r; on=0}}' /tmp/race.log | head -5
-            exit 1
-          }
+        run: bash .github/fork-tests/go.sh race
 
   order:
     name: Test order
     runs-on: ubuntu-latest
-    # evcc's own newDeleteTestSite leaves its database open, which breaks evcc's
-    # settings tests TestProfilePercentile and TestOptimizerRiskProfile in some
-    # orders; reported, not blocking
-    continue-on-error: true
+    # blocking: a test that depends on the order fails the run, not only this job
+    # (evcc's tests known to do so are skipped in go.sh)
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -111,10 +72,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - run: mkdir -p dist && touch dist/empty
-
       - name: Shuffled
-        run: CGO_ENABLED=0 go test -count=1 -shuffle=on -skip 'TestProfilePercentile|TestOptimizerRiskProfile' ./core/ ./core/lm/... ./core/peak/ ./server/ ./util/logstash/ ./core/metrics/ ./core/circuit/
+        run: bash .github/fork-tests/go.sh order
 
   ui:
     name: UI
