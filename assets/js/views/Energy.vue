@@ -509,44 +509,25 @@ import {
 import type { DeviceColors, UiSolarDetails } from "@/types/evcc";
 import { CURRENCY } from "@/types/evcc";
 import api from "../api";
-// custom: export split by feed-in tariff, see core/site_feedin_eeg.go
+// custom: the fork's state of this page and the helpers its hooks call, see energyFork.ts
+import energyFork from "../components/Energy/energyFork";
 import {
 	feedInSplitTotals,
 	importEegLegends,
-	importEegSeries,
-	loadFeedInSplit,
 	withoutFeedInEeg,
-	type FeedInSplit,
-	type FeedInSplitTotals,
 } from "../components/Energy/feedInEeg";
-// custom: battery grid charging in orange, see core/metrics/gridcharge_custom.go
 import {
 	gridChargeLegends,
 	gridChargeOverview,
-	gridChargeSeries,
 	gridChargeUsage,
-	loadGridCharge,
-	splitGridCharge,
-	type GridChargeBucket,
-	type GridChargeSplit,
 } from "../components/Energy/gridCharge";
-import { eegActive } from "../utils/eeg";
-import { smallExport, smallExportSeries } from "../components/Energy/smallExport"; // custom
+import { smallExport } from "../components/Energy/smallExport";
+import { focusLegend } from "../components/Energy/overviewFocus";
 import {
-	activeFocus,
-	focusedSeries,
-	focusLegend,
-	toggleFocus,
-	type OverviewFocus,
-} from "../components/Energy/overviewFocus"; // custom
-import {
-	loadEegSummary,
-	eegSummaryOf,
 	eegOverview,
 	eegOverviewPart,
 	eegSankeyFlows,
 	eegSankeyTotals,
-	type EegSummary,
 } from "../components/Energy/eegSummary";
 import settings from "../settings";
 import formatter from "../mixins/formatter";
@@ -636,7 +617,7 @@ export default defineComponent({
 		SourcesModal,
 		ConsumerRiver,
 	},
-	mixins: [formatter],
+	mixins: [formatter, energyFork], // custom: energyFork,
 	props: {
 		day: { type: Number, default: undefined },
 		month: { type: Number, default: undefined },
@@ -650,7 +631,6 @@ export default defineComponent({
 			flow: null as FlowResult | null,
 			tariffs: [] as TariffSlot[],
 			series: [] as HistorySeries[],
-			overviewFocus: null as OverviewFocus | null, // custom: see overviewFocus.ts
 			// daily buckets for the calendar, only fetched for year and total
 			dailySeries: [] as HistorySeries[],
 			settings,
@@ -670,9 +650,6 @@ export default defineComponent({
 			forecastGap: false,
 			sourcesDetail: { owner: "", title: "", rows: [] } as SourcesDetail,
 			startDate: new Date(2020, 0, 1),
-			feedInSplit: [] as FeedInSplit[], // custom: see feedInEeg.ts
-			eegSummary: null as EegSummary | null, // custom: see eegSummary.ts
-			gridCharge: [] as GridChargeBucket[], // custom: see gridCharge.ts
 		};
 	},
 	head() {
@@ -951,19 +928,6 @@ export default defineComponent({
 		},
 		overviewTitle(): string {
 			return this.overviewOptions.find((o) => o.value === this.overview)?.name || "";
-		},
-		// custom: a tapped legend entry alone in the overview, see overviewFocus.ts
-		overviewFocusView(): string {
-			return `${this.overview}|${this.shownKey}`;
-		},
-		overviewActive(): string | null {
-			return activeFocus(this.overviewFocus, this.overviewFocusView, this.stackSeries);
-		},
-		overviewShown(): HistorySeries[] {
-			return focusedSeries(this.stackSeries, this.overviewActive);
-		},
-		overviewFocusLabel(): string {
-			return this.stackLegends.find((l) => l.focusKey === this.overviewActive)?.label || "";
 		},
 		// the buckets every stack is built on: union of all series, a newly added
 		// meter alone would only cover the slots since it was added
@@ -1265,51 +1229,6 @@ export default defineComponent({
 		},
 		gridSeries(): HistorySeries[] {
 			return this.withData("grid");
-		},
-		// custom: export split by feed-in tariff, see feedInEeg.ts
-		feedInEeg(): FeedInSplitTotals | null {
-			if (!this.feedInSplit.length || !eegActive(store.state.eeg, "export")) return null;
-			return feedInSplitTotals(this.feedInSplit);
-		},
-		// custom: changes with the EEG setting, see eegSummary.ts; not with the live
-		// battery price, the history keeps the price stored per slot
-		eegKey(): string {
-			const e = store.state.eeg;
-			if (!e) return "null";
-			return JSON.stringify([
-				e.importEntity,
-				e.importPrice,
-				e.exportEntity,
-				e.exportPrice,
-				e.batteryPriceEntity,
-			]);
-		},
-		// custom: the energy community in the summary, see eegSummary.ts
-		eegSummaryActive() {
-			return eegSummaryOf(this.eegSummary, store.state.eeg);
-		},
-		// custom: the EEG import as a green bar of its own, only while its counter is set
-		importEegSplit(): FeedInSplit[] {
-			return store.state.eeg?.importEntity ? this.feedInSplit : [];
-		},
-		// custom: the battery part of the import in orange, see gridCharge.ts
-		gridChargeSplit(): GridChargeSplit {
-			return splitGridCharge(this.gridSeries, this.gridCharge);
-		},
-		// custom: the calendar view of the grid card stays as it is
-		gridChargeCard(): GridChargeSplit {
-			return this.gridDaily
-				? { grid: this.gridSeries, slots: [], total: 0 }
-				: this.gridChargeSplit;
-		},
-		gridChartSeries(): HistorySeries[] {
-			const grid = gridChargeSeries(
-				this.gridChargeSplit,
-				this.gridSeries,
-				this.$t("energy.gridCharge.battery")
-			); // custom
-			// custom: no small export bars in the day view, see smallExport.ts
-			return smallExportSeries(importEegSeries(grid, this.importEegSplit), this.isDay);
 		},
 		// with the price overlay on, both prices as lines with their range over the period
 		gridLegends(): Legend[] {
@@ -1686,10 +1605,6 @@ export default defineComponent({
 	},
 	watch: {
 		homeSourcesDetail: "refreshSources",
-		// custom: the state arrives after a direct call, or the setting changes: load again
-		eegKey() {
-			this.loadFeedInSplit(this.fetchKey, this.requested);
-		},
 		// runs before the page re-renders for the new period: the place to note what
 		// the user is looking at
 		fetchKey() {
@@ -1717,11 +1632,6 @@ export default defineComponent({
 		this.holdStop?.();
 	},
 	methods: {
-		// custom: see overviewFocus.ts
-		pickOverviewLegend(legend: Legend) {
-			const key = String(legend.focusKey);
-			this.overviewFocus = toggleFocus(this.overviewActive, key, this.overviewFocusView);
-		},
 		groupColor,
 		// one value per slot, day or month spanning the whole period, so a running day
 		// stays empty on the right
@@ -1795,10 +1705,12 @@ export default defineComponent({
 			this.loading = true;
 			const requestKey = this.fetchKey;
 			const span = this.requested;
-			this.eegSummary = null; // custom: no summary of another period
-			this.gridCharge = []; // custom: no grid charging of another period
-			this.loadFeedInSplit(requestKey, span); // custom: see feedInEeg.ts
-			this.loadGridCharge(requestKey, span); // custom: see gridCharge.ts
+			this.loadFork({
+				key: requestKey,
+				from: span.from,
+				to: span.to,
+				aggregate: aggregateOf(span.period),
+			}); // custom: see energyFork.ts
 			try {
 				const [flow, energy, tariffs] = await Promise.all([
 					this.fetchFlow(span.from, span.to),
@@ -1830,23 +1742,6 @@ export default defineComponent({
 					this.holdUntil = performance.now() + 700;
 				}
 			}
-		},
-		// custom: the battery part of the grid import, see gridCharge.ts
-		async loadGridCharge(requestKey: string, span: Span) {
-			const charge = await loadGridCharge(span.from, span.to, aggregateOf(span.period));
-			if (requestKey === this.fetchKey) this.gridCharge = charge;
-		},
-		// custom: export split by feed-in tariff, only with an EEG counter
-		async loadFeedInSplit(requestKey: string, span: Span) {
-			const split = await loadFeedInSplit(
-				span.from,
-				span.to,
-				aggregateOf(span.period),
-				store.state.eeg?.exportEntity || store.state.eeg?.importEntity
-			);
-			if (requestKey === this.fetchKey) this.feedInSplit = split;
-			const eeg = await loadEegSummary(span.from, span.to, store.state.eeg);
-			if (requestKey === this.fetchKey) this.eegSummary = eeg;
 		},
 		fetchFlow(from: Date, to: Date) {
 			return api.get("history/flow", {
