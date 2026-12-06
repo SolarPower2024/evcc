@@ -81,4 +81,5 @@ var settingKeys = []string{
 	keys.LogFile,
 	keys.SnowCover,
 	keys.SnowAuto,
+	keys.GapFillAuto,
 }

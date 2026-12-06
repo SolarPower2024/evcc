@@ -79,6 +79,10 @@ type CustomAPI interface {
 	GetSnowAuto() bool
 	SetSnowAuto(bool) error
 
+	// statistics gap after a restart: fill it automatically, see core/site_gapfill.go
+	GetGapFillAuto() bool
+	SetGapFillAuto(bool) error
+
 	// peak shaving, see core/site_peakshaving.go
 	GetPeakShaving() bool
 	SetPeakShaving(bool) error

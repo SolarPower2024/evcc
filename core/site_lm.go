@@ -104,6 +104,7 @@ type siteCustom struct {
 	lm           lmState
 	peak         peakState
 	snow         snowState           // snow on pv, see site_snow.go
+	gapFill      gapFillState        // statistics gap after a restart, see site_gapfill.go
 	planPower    planPowerState      // limits and home draw for the charge planner, see site_planpower.go
 	export       exportForecastState // planned grid export as forecast in Home Assistant, see site_lm_export_forecast.go
 	peakCircuit  peakCircuitState    // monthly peak from the main circuit meter, see site_peak_circuit.go
@@ -129,11 +130,13 @@ func (site *Site) restoreCustom() {
 	site.restoreBatteryPrice()
 	site.restoreLogFile()
 	site.restoreSnowCover()
+	site.restoreGapFill()
 }
 
 // updateCustom runs the fork's per cycle work once the meters are read, before
 // upstream decides on battery grid charging and the battery mode: peak shaving,
-// the energy community (EEG), the battery identification and snow on pv
+// the energy community (EEG), the battery identification, snow on pv and the
+// statistics gap after a restart
 func (site *Site) updateCustom(state siteState) {
 	site.dropOrphanCircuits()
 	site.updatePeakCircuit() // before peak shaving, which takes the reading
@@ -145,6 +148,7 @@ func (site *Site) updateCustom(state siteState) {
 	site.updateBatteryPrice()
 	site.updateBatteryIdent()
 	site.updateSnowCover(time.Now())
+	site.updateGapFill(time.Now())
 	site.saveLmEvents(false)
 }
 

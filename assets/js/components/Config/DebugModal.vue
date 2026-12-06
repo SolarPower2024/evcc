@@ -14,6 +14,22 @@
 			<h6>{{ $t(`config.lmdebug.${s.name}.title`) }}</h6>
 			<p class="mb-2">{{ s.description }}</p>
 
+			<div v-if="s.name === 'gapFill'" class="form-check form-switch mb-2">
+				<input
+					id="debug-gapfill-auto"
+					class="form-check-input"
+					type="checkbox"
+					role="switch"
+					:checked="gapFillAuto"
+					:disabled="busy"
+					data-testid="debug-gapfill-auto"
+					@change="setGapFillAuto"
+				/>
+				<label class="form-check-label" for="debug-gapfill-auto">
+					{{ $t("config.lmdebug.gapFill.auto") }}
+				</label>
+			</div>
+
 			<div v-if="isFeedInSection(s.name)" class="d-flex gap-2 mb-2">
 				<div class="flex-fill min-w-0">
 					<label class="form-label mb-1" :for="`debug-${s.name}-from`">
@@ -24,7 +40,7 @@
 						v-model="from"
 						type="date"
 						class="form-control"
-						:max="latest"
+						:max="maxDay(s.name)"
 						:data-testid="`debug-${s.name.toLowerCase()}-from`"
 						@change="rangeChanged"
 					/>
@@ -39,7 +55,7 @@
 						type="date"
 						class="form-control"
 						:min="from"
-						:max="latest"
+						:max="maxDay(s.name)"
 						:data-testid="`debug-${s.name.toLowerCase()}-to`"
 						@change="rangeChanged"
 					/>
@@ -109,8 +125,41 @@
 							})
 						}}
 					</p>
+					<div
+						v-if="s.name === 'gapFill' && gapPreview"
+						class="mb-3"
+						data-testid="debug-gapfill-preview"
+					>
+						<p
+							v-if="!gapPreview.length"
+							class="fw-bold mb-0"
+							data-testid="debug-gapfill-none"
+						>
+							{{ $t("config.lmdebug.gapFill.none") }}
+						</p>
+						<div
+							v-for="gap in gapPreview"
+							:key="`${gap.start}-${gap.slots}`"
+							class="mb-2"
+							data-testid="debug-gapfill-gap"
+						>
+							<div class="fw-bold">
+								{{ fmtFullDateTime(new Date(gap.start)) }},
+								{{ fmtDurationLong(gapSeconds(gap.slots), "short") }}
+							</div>
+							<div
+								v-for="g in sortGapGroups(gap.groups)"
+								:key="g.group"
+								class="d-flex justify-content-between gap-3"
+								data-testid="debug-gapfill-group"
+							>
+								<span>{{ groupLabel(g.group) }}</span>
+								<span class="text-nowrap">{{ groupValue(g) }}</span>
+							</div>
+						</div>
+					</div>
 				</template>
-				<p v-if="!isFeedInSection(s.name) || hasPreview" class="mb-3">
+				<p v-if="(!isFeedInSection(s.name) || hasPreview) && !noGaps(s.name)" class="mb-3">
 					{{ $t("config.lmdebug.confirm") }}
 				</p>
 
@@ -124,6 +173,7 @@
 						{{ $t("config.general.cancel") }}
 					</button>
 					<button
+						v-if="!noGaps(s.name)"
 						type="submit"
 						class="btn btn-danger"
 						:disabled="busy"
@@ -158,7 +208,7 @@ import formatter from "@/mixins/formatter";
 import store from "@/store";
 import api from "@/api";
 import { isLoggedIn } from "../Auth/auth";
-import type { FeedInRecalcSummary, FeedInSummary } from "@/types/evcc-lm";
+import type { FeedInRecalcSummary, FeedInSummary, Gap, GapEnergy } from "@/types/evcc-lm";
 import {
 	feedInAnswer,
 	feedInRequest,
@@ -166,6 +216,12 @@ import {
 	loginMissing,
 	type FeedInSection,
 } from "@/utils/debugFeedIn";
+import {
+	gapSeconds,
+	hasBothDirections,
+	isKnownGapGroup,
+	sortGapGroups,
+} from "@/utils/debugGapFill";
 
 type Section = "peakReset" | FeedInSection | "events" | "guard";
 
@@ -177,6 +233,12 @@ const validateStatus = (code: number) => [200, 204, 400, 401, 403].includes(code
 const yesterday = () => {
 	const d = new Date();
 	return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+};
+
+// The gap fill takes today as well: the slots of a restart are complete
+const today = () => {
+	const d = new Date();
+	return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -201,6 +263,7 @@ export default defineComponent({
 	data() {
 		return {
 			latest: dayString(yesterday()),
+			latestGap: dayString(today()),
 			from: dayString(yesterday()),
 			to: dayString(yesterday()),
 			confirming: "" as Section | "",
@@ -212,6 +275,7 @@ export default defineComponent({
 			password: "",
 			preview: null as FeedInSummary | null,
 			recalcPreview: null as FeedInRecalcSummary | null,
+			gapPreview: null as Gap[] | null,
 			guardCount: 0,
 		};
 	},
@@ -225,11 +289,17 @@ export default defineComponent({
 		limit(): string {
 			return this.fmtW(store.state?.gridPeakBaseline ?? 0);
 		},
+		gapFillAuto(): boolean {
+			return store.state?.gapFillAuto !== false;
+		},
 		hasPreview(): boolean {
-			return !!this.preview || !!this.recalcPreview;
+			return !!this.preview || !!this.recalcPreview || !!this.gapPreview;
 		},
 		rangeValid(): boolean {
 			return !!this.from && !!this.to && this.from <= this.to && this.to <= this.latest;
+		},
+		gapRangeValid(): boolean {
+			return !!this.from && !!this.to && this.from <= this.to && this.to <= this.latestGap;
 		},
 		sections(): { name: Section; description: string; enabled: boolean }[] {
 			const t = (key: string, p: Record<string, unknown> = {}) =>
@@ -246,6 +316,7 @@ export default defineComponent({
 					description: t("feedInRecalc"),
 					enabled: this.rangeValid,
 				},
+				{ name: "gapFill", description: t("gapFill"), enabled: this.gapRangeValid },
 				{ name: "events", description: t("events"), enabled: true },
 				{
 					name: "guard",
@@ -257,8 +328,39 @@ export default defineComponent({
 	},
 	methods: {
 		isFeedInSection,
+		gapSeconds,
+		sortGapGroups,
+		maxDay(name: string): string {
+			return name === "gapFill" ? this.latestGap : this.latest;
+		},
+		// the gap preview has nothing to write
+		noGaps(name: string): boolean {
+			return name === "gapFill" && this.gapPreview?.length === 0;
+		},
+		groupLabel(group: string): string {
+			if (!isKnownGapGroup(group)) return group;
+			return this.$t(`config.lmdebug.gapFill.group.${group}`);
+		},
+		groupValue(g: GapEnergy): string {
+			const energy = this.fmtKWh(g.energy);
+			return hasBothDirections(g.group)
+				? `${energy} / ${this.fmtKWh(g.returnEnergy)}`
+				: energy;
+		},
+		async setGapFillAuto(e: Event) {
+			const input = e.target as HTMLInputElement;
+			this.error = "";
+			try {
+				await api.post(`gapfillauto/${input.checked}`);
+			} catch (err) {
+				const res = err as { response?: { data?: { error?: string } }; message?: string };
+				input.checked = this.gapFillAuto;
+				this.error = res?.response?.data?.error || res?.message || "";
+			}
+		},
 		open() {
 			this.latest = dayString(yesterday());
+			this.latestGap = dayString(today());
 			this.from = this.to = this.latest;
 			this.reset();
 			this.done = "";
@@ -276,6 +378,7 @@ export default defineComponent({
 			this.password = "";
 			this.preview = null;
 			this.recalcPreview = null;
+			this.gapPreview = null;
 		},
 		async loadGuardCount() {
 			try {
@@ -357,6 +460,8 @@ export default defineComponent({
 
 			if (confirmed) {
 				this.finish(name);
+			} else if (name === "gapFill") {
+				this.gapPreview = res.data?.gaps ?? [];
 			} else if (name === "feedInRecalc") {
 				this.recalcPreview = res.data;
 			} else {

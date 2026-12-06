@@ -255,6 +255,12 @@
       "paths": ["core/metrics/db_flow.go", "assets/js/views/Energy.vue", "assets/js/components/Energy/"]
     },
     {
+      "name": "Lücken in der Statistik nach Neustart füllen (konzepte/2026-12-06-luecken-berechnen.md)",
+      "files": ["core/metrics/gap_fill_custom.go", "core/metrics/collector_gap_custom.go", "core/site_gapfill.go"],
+      "keywords": ["fillGaps", "gapFill", "backfillGap", "catch-up slot", "slotRecovered"],
+      "paths": ["core/metrics/fill.go", "core/metrics/collector.go"]
+    },
+    {
       "name": "Grundlagen, auf denen der Fork aufbaut",
       "files": ["core/loadpoint_lm.go"],
       "prs": [30367]

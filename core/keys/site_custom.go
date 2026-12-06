@@ -101,6 +101,11 @@ const (
 	SnowSeen          = "snowSeen"          // end of the last snow already counted
 )
 
+// fill the gap a downtime leaves in the statistics, see core/site_gapfill.go
+const (
+	GapFillAuto = "gapFillAuto" // setting: fill the gap once after a restart (default on)
+)
+
 // monthly peak from the main circuit's meter, see core/site_peak_circuit.go
 const (
 	GridPeakMeter = "gridPeakMeter" // the circuit meter the peak collector recorded last

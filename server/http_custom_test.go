@@ -133,6 +133,7 @@ var customRouteSamples = map[string]string{
 	"logfiledownload":               "/logfile/files/evcc-2026-10-05.log",
 	"snowcover":                     "/snowcover/true",
 	"snowauto":                      "/snowauto/true",
+	"gapfillauto":                   "/gapfillauto/true",
 	"peakshaving":                   "/peakshaving/false",
 	"peakshavinglimit":              "/peakshavinglimit/7000",
 	"peaktariff":                    "/peaktariff/price/40",
@@ -210,6 +211,7 @@ func TestCustomRoutesMatch(t *testing.T) {
 	// the snow switch is not checked: the detection takes it off when turned on
 	// after it, and the routes come in map order (core: TestSnowAutoHandOff)
 	assert.True(t, site.GetSnowAuto())
+	assert.True(t, site.GetGapFillAuto())
 }
 
 // TestPeakMarstekRoutes: the battery type takes byd and marstek only, the entities

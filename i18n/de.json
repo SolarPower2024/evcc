@@ -805,6 +805,22 @@
         "skipped": "{count} Viertelstunden ohne Hausverbrauch bleiben, höchstens so viel wie Erzeugung und Batterieentladung.",
         "title": "Einspeisung neu berechnen"
       },
+      "gapFill": {
+        "action": "Berechnen",
+        "auto": "Nach Neustart automatisch",
+        "description": "Verteilt die Energie, die ein Neustart in eine Viertelstunde gebucht hat, auf die fehlenden Viertelstunden davor; Haus aus der Bilanz. Nicht umkehrbar. Vorher eine Sicherung herunterladen.",
+        "group": {
+          "battery": "Batterie (Laden / Entladen)",
+          "consumer": "Verbraucher",
+          "grid": "Netz (Bezug / Einspeisung)",
+          "home": "Haus",
+          "loadpoint": "Ladepunkte",
+          "meter": "Zähler",
+          "pv": "PV"
+        },
+        "none": "Keine Lücken im Zeitraum.",
+        "title": "Lücken berechnen"
+      },
       "guard": {
         "action": "Aufheben",
         "description": "{count} gesperrte Lasten dürfen sofort wieder starten.",

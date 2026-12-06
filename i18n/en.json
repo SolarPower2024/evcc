@@ -805,6 +805,22 @@
         "skipped": "{count} quarter hours without home consumption stay, at most production plus battery discharge.",
         "title": "Recalculate feed-in"
       },
+      "gapFill": {
+        "action": "Calculate",
+        "auto": "Automatically after a restart",
+        "description": "Spreads the energy a restart booked into one quarter hour over the missing quarter hours before it; home from the balance. Cannot be undone. Download a backup first.",
+        "group": {
+          "battery": "Battery (charge / discharge)",
+          "consumer": "Consumers",
+          "grid": "Grid (draw / feed-in)",
+          "home": "Home",
+          "loadpoint": "Loadpoints",
+          "meter": "Meters",
+          "pv": "PV"
+        },
+        "none": "No gaps in this range.",
+        "title": "Calculate gaps"
+      },
       "guard": {
         "action": "Lift",
         "description": "{count} locked loads may start again right away.",

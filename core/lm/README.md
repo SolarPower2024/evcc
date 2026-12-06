@@ -33,6 +33,7 @@ Part 1 describes the features, part 2 how the fork is kept maintainable.
 21. [Debug](#21-debug)
 22. [Test version: data of evcc custom](#22-test-version-data-of-evcc-custom)
 23. [Charge planner power](#23-charge-planner-power)
+24. [Statistics gaps](#24-statistics-gaps)
 
 **Part 2: maintenance**
 
@@ -1506,6 +1507,7 @@ feed-in routes the admin password like evcc's own deletion routes (`api/db`).
   sensor change, first grid row first), the preview counts these slots. Only `return_energy` of the grid changes, no slot is created; the EEG
   counter stays (unlike the deletion), the revenue, EEG split and flow follow. Cannot be undone,
   download a backup first. Tests `TestRecalcFeedIn`, `TestRecalcFeedInWithoutHome`, `TestRecalcFeedInWithoutHomeCapped`, `TestBalanceFeedIn`, `TestRecalcFeedInNotToday`, `TestFeedInRecalcRoutes`.
+- **Fill gaps** (`GET`/`POST /api/db/metrics/gapfill?from&to`): the gaps a restart left, spread from the catch-up slot, see [24](#24-statistics-gaps).
 - **Clear event list** (`DELETE /api/lmevents`): empties the event log of the peak shaving dialog
   and what is stored (`TestClearLmEvents`).
 - **Lift shed locks** (`POST /api/lmguardrelease`, count: `GET /api/lmguardcount`, off without a
@@ -1622,6 +1624,66 @@ and `powerReason` (`peak`, `circuit`; missing if nothing limits, and on the
 optimizer's own plan), `server/http_loadpoint_planpower.go`. No setting.
 UI steps: `testtools/steps_planpower.mjs`.
 
+## 24. Statistics gaps
+
+After a restart or an outage the statistics lack quarter hours. evcc fills one missing
+slot between two measured ones (mean, `core/metrics/fill.go`). For longer gaps it writes the
+energy of the whole downtime of a counter with an energy meter into the first slot after it
+(`recovered`, the catch-up slot) and leaves the slots before it empty: the energy view shows
+a hole and then one big bar. The fork spreads that energy over the missing slots
+(`core/metrics/gap_fill_custom.go`):
+
+1. **Gap** of a counter: one or more missing slots directly before a catch-up slot, at most
+   7 days, with an existing slot before it. Temperature, forecast and the home group are not
+   touched; a counter without an energy meter has no catch-up slot, its gap stays.
+2. **Spread** per counter, draw and feed-in each on their own: the weight of a slot is the
+   energy of the same counter 24 h earlier (measured or interpolated slots only; a slot missing
+   there or holding catch-up energy takes the same slot of an earlier day, up to 7 days back,
+   else 0; a gap longer than a day repeats the last day before it). Without any shape a counter
+   is spread evenly, except production (PV) and the grid's feed-in, which never come at night:
+   without a day to take the shape from, the gap of such a counter is left out and its energy
+   stays in the catch-up slot (a shape of only 0 keeps all of it there too). The catch-up slot
+   takes the remainder, so the sum stays exactly its energy. Not spread and not shown: the
+   peak counter, the EEG counters, forecast, temperature, home.
+3. **Home** (no meter reading, so no catch-up slot): for every slot of the gap with draw and
+   production but without a home slot, and only where every counter that had values in the two
+   days before the gap (grid, PV, battery, loadpoints) has one in that slot,
+   `max(0, PV + draw + battery out - feed-in - battery in - loadpoints)`. The catch-up slot's
+   own home slot is missing after a restart too and is worked out the same way. The preview
+   lists one gap per catch-up slot, from the earliest start of its counters.
+4. **Marked** `recovered` like the catch-up slot: the slots show in the energy view, but not
+   in the load profile, the battery identification and the monthly peak (these read
+   `recovered` = 0 only, `TestGapFillNotInProfileAndPeak`). Only slots that are still
+   missing are written (`INSERT OR IGNORE`), the catch-up slot only while it is one, so a
+   second run changes nothing. The write is one transaction through evcc's `writeDays`, which
+   drops the rolled up days of the range.
+
+- **After a restart** (`core/site_gapfill.go`, `updateGapFill` in `updateCustom`): once, in
+  the first cycle after the first full slot of the start in which every collector has written
+  its first slot (`Collector.Recovering`), at the latest two slots after the start; the range
+  is `[start - 7 days, start + 30 min)`. At most one check per slot. A failing fill is tried again in the next slot, three times at most, then logged
+  once as warning (with the hint to the Debug section); it never disturbs the cycle. evcc's collector is not touched. The setting
+  `gapFillAuto` (default on) switches it (`POST /api/gapfillauto/{true|false}`, login, state
+  `gapFillAuto`, in `settingKeys` of the test version exchange).
+- **By hand for the past** (*Konfiguration → System → Debug → Lücken berechnen*,
+  `GET`/`POST /api/db/metrics/gapfill?from&to`, admin password like the feed-in routes): a range
+  of at most 366 days (today included, unlike the feed-in functions). `GET` lists each gap with
+  its start, length (`slots`) and the energy spread per group (`groups`) and changes nothing,
+  `POST` writes and answers the number of written slots. A range that cannot be taken is a 400.
+  The section shares the date fields, password and two steps of the feed-in functions (*Prüfen*
+  shows each gap with its start, length and the energy per group, handy at 360 px; *Berechnen*
+  writes; without a gap the section says so and offers nothing to write). Download a backup
+  first. The switch *Nach Neustart automatisch* under the description sets `gapFillAuto`.
+
+Tests: `TestGapFillSpreadByDayBefore`, `TestGapFillEven`, `TestGapFillDayBeforeRecovered`,
+`TestGapFillLongGapRepeatsDay`, `TestGapFillLimits` (7 days, no slot before, interpolated,
+single slot, temperature/forecast/home), `TestGapFillHome`, `TestGapFillHomeFloor`,
+`TestGapFillApply` (preview changes nothing, rollup dropped, second run changes nothing),
+`TestGapFillRange`, `TestGapFillNotInProfileAndPeak`, `TestGapFillRoutes`;
+`TestGapFillAfterRestart`, `TestGapFillWaitsAtMostTwoSlots`, `TestGapFillSwitchOff`,
+`TestGapFillRestore`, `TestGapFillRetries`, `TestGapFillGivesUp`; `TestGapFillNoShapeNoNight`, `TestGapFillMissingReferenceSlot`, `TestGapFillHomeNeedsAllCounters`, `TestGapFillPreviewInternalCounters`, `TestGapFillSummaryHomePerGap`; ui: `utils/debugGapFill.test.ts`, `debugFeedIn.test.ts`, steps
+`testtools/steps_luecken.mjs` (scenario `luecken`, a gap in the seed data).
+
 ---
 
 ## Rules
@@ -1666,7 +1728,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 | List | Routes |
 |---|---|
 | `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge` |
-| `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmhomeprofile` (POST, DELETE, csv), `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, charge, energy, each with delete) |
+| `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmhomeprofile` (POST, DELETE, csv), `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)`, `gapfillauto` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, charge, energy, each with delete) |
 
 ## Upstream touch points
 
@@ -1697,7 +1759,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `cmd/root.go` | `logstash.CloseFile()` at the end of `runRoot`, after the shutdown functions; `forkUpdateCheck()` (always false, `cmd/root_custom.go`) in the condition of the update check: no "new version" hint in the fork, updates come with the add-on |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance`: the config page shows the switch of each stage of a heater in stages (`server/http_config_custom.go`) |
-| `server/http.go` | `addCustomSiteRoutes`: `api.Use(noCompressLogFiles)` before `handlers.CompressHandler` keeps the log file downloads uncompressed (`TestLogFileDownloadNotCompressed`); a route colliding with an evcc route is left out and logged; `setCustomAuth(auth)` in `RegisterSystemHandler` hands the authentication to the fork's configuration routes (see [Rules](#rules)); `addCustomDbRoutes(routes)` in the `api/db` block adds the EEG price routes and the feed-in routes of the debug area (`server/http_custom_db.go`; `GET`/`DELETE /api/db/metrics/feedin?from&to`, preview and set to 0, admin password like evcc's deletion routes; `TestFeedInRoutes`; `GET`/`POST /api/db/metrics/feedinrecalc?from&to`, recalculation from the energy balance, `TestFeedInRecalcRoutes`), a colliding route is left out and logged |
+| `server/http.go` | `addCustomSiteRoutes`: `api.Use(noCompressLogFiles)` before `handlers.CompressHandler` keeps the log file downloads uncompressed (`TestLogFileDownloadNotCompressed`); a route colliding with an evcc route is left out and logged; `setCustomAuth(auth)` in `RegisterSystemHandler` hands the authentication to the fork's configuration routes (see [Rules](#rules)); `addCustomDbRoutes(routes)` in the `api/db` block adds the EEG price routes and the feed-in routes of the debug area (`server/http_custom_db.go`; `GET`/`DELETE /api/db/metrics/feedin?from&to`, preview and set to 0, admin password like evcc's deletion routes; `TestFeedInRoutes`; `GET`/`POST /api/db/metrics/feedinrecalc?from&to`, recalculation from the energy balance, `TestFeedInRecalcRoutes`; `GET`/`POST /api/db/metrics/gapfill?from&to`, the gaps a restart left, `TestGapFillRoutes`), a colliding route is left out and logged |
 | `assets/js/views/App.vue` | mounts `LoadManagement/GlobalModals.vue` |
 | `assets/js/views/Battery.vue` | mounts the battery cards and the profile selection; `gridChargeVisible` passes evcc's own condition through `priceCardVisible` (`utils/gridChargeMode.ts`): the price card is hidden for grid charging by soc only; the soc card has a `v-if` (`socCardShown`) and, like one-time charging, needs a battery that offers the charge mode (`chargeSupported`) and one-time charging a card of its own (`BatteryGridChargeOnceCard`) for price only; contract test: `utils/gridChargeMode.test.ts` and `TestForkHooksInPlace` |
 | `assets/js/views/Log.vue` | mounts `LogFile/LogFileButton.vue` next to the search field (`d-flex gap-2` on its column; beside the download button it did not fit on a phone); below `sm` the update and the search column get a row each (`col-12 col-sm-6`), so neither the update label nor the search is cut |
@@ -1737,6 +1799,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
+| statistics gaps | `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/collector_gap_custom.go`, `assets/js/utils/debugGapFill.ts` (the section itself is in `DebugModal.vue`) |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue` |
 | split grid tariff | `templates/definition/tariff/fixed-netz.yaml`, `tariff/fixed_netz_test.go`, `assets/js/utils/lmGridTariff.ts`, `assets/js/components/Config/GridFeeZonesField.vue`, `GridFeeZoneForm.vue`, `GridFeeZoneSummary.vue` |
 | charge planner | `core/site_planpower.go`, `core/loadpoint_planpower.go`, `server/http_loadpoint_planpower.go`, `assets/js/components/ChargingPlans/PlanPowerHint.vue` |

@@ -23,6 +23,7 @@ describe("debugFeedIn", () => {
   test("the day range sections", () => {
     expect(isFeedInSection("feedIn")).toBe(true);
     expect(isFeedInSection("feedInRecalc")).toBe(true);
+    expect(isFeedInSection("gapFill")).toBe(true);
     expect(isFeedInSection("events")).toBe(false);
   });
 
@@ -37,5 +38,7 @@ describe("debugFeedIn", () => {
       method: "post",
       url: "/db/metrics/feedinrecalc",
     });
+    expect(feedInRequest("gapFill", false)).toEqual({ method: "get", url: "/db/metrics/gapfill" });
+    expect(feedInRequest("gapFill", true)).toEqual({ method: "post", url: "/db/metrics/gapfill" });
   });
 });

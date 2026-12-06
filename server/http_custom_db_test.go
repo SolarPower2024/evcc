@@ -384,3 +384,78 @@ func TestGridChargeRouteStatus(t *testing.T) {
 	require.NoError(t, db.Instance.Exec("DROP TABLE IF EXISTS meters").Error)
 	assert.Equal(t, http.StatusInternalServerError, get("aggregate=day"))
 }
+
+// TestGapFillRoutes: the preview lists the gap and its energy without changing
+// anything, the POST fills it, both need the admin password, a range that cannot
+// be taken is a 400
+func TestGapFillRoutes(t *testing.T) {
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	require.NoError(t, metrics.SetupSchema())
+
+	_, err := metrics.NewCollector(metrics.Grid, "grid", "grid")
+	require.NoError(t, err)
+
+	// down for one slot: 08:00 is missing, 08:15 holds the energy of both slots
+	base := time.Date(2026, 9, 10, 7, 45, 0, 0, time.UTC)
+	require.NoError(t, db.Instance.Exec(`INSERT INTO meters (meter, ts, energy, return_energy, recovered)
+		SELECT id, ?, 1, 0, 0 FROM entities WHERE "group" = 'grid'`, base.Unix()).Error)
+	require.NoError(t, db.Instance.Exec(`INSERT INTO meters (meter, ts, energy, return_energy, recovered)
+		SELECT id, ?, 4, 0, 1 FROM entities WHERE "group" = 'grid'`, base.Add(30*time.Minute).Unix()).Error)
+
+	// the day before gives the shape
+	for _, d := range []time.Duration{15 * time.Minute, 30 * time.Minute} {
+		require.NoError(t, db.Instance.Exec(`INSERT INTO meters (meter, ts, energy, return_energy, recovered)
+			SELECT id, ?, 1, 0, 0 FROM entities WHERE "group" = 'grid'`, base.Add(d-24*time.Hour).Unix()).Error)
+	}
+
+	const pw = "secret"
+	r := mux.NewRouter()
+	sub := r.PathPrefix("/db").Subrouter()
+	sub.Use(ensureDbAuth(fakeAuth{mode: auth.Enabled, password: pw}))
+	for _, rt := range customDbRoutes() {
+		sub.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
+	}
+
+	call := func(method, password string, from, to time.Time) (int, string) {
+		q := url.Values{"from": {from.Format(time.RFC3339)}, "to": {to.Format(time.RFC3339)}}
+		req := httptest.NewRequest(method, "/db/metrics/gapfill?"+q.Encode(), nil)
+		if password != "" {
+			req.Header.Set("X-Admin-Password", password)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	day, next := base.Add(-12*time.Hour), base.Add(12*time.Hour)
+
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		code, _ := call(method, "", day, next)
+		assert.Equal(t, http.StatusUnauthorized, code, method)
+	}
+
+	code, body := call(http.MethodGet, pw, day, next)
+	assert.Equal(t, http.StatusOK, code)
+	assert.JSONEq(t, `{"gaps":[{"start":"`+base.Add(15*time.Minute).In(time.Local).Format(time.RFC3339)+
+		`","slots":1,"groups":[{"group":"grid","energy":4,"returnEnergy":0}]}]}`, body)
+
+	var rows int64
+	require.NoError(t, db.Instance.Raw(`SELECT COUNT(*) FROM meters`).Scan(&rows).Error)
+	assert.EqualValues(t, 4, rows, "the preview changes nothing")
+
+	code, body = call(http.MethodPost, pw, day, next)
+	assert.Equal(t, http.StatusOK, code)
+	assert.JSONEq(t, `{"written":1}`, body)
+	require.NoError(t, db.Instance.Raw(`SELECT COUNT(*) FROM meters`).Scan(&rows).Error)
+	assert.EqualValues(t, 5, rows)
+
+	code, body = call(http.MethodGet, pw, day, next)
+	assert.Equal(t, http.StatusOK, code)
+	assert.JSONEq(t, `{"gaps":[]}`, body, "the gap is closed")
+
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		code, _ = call(method, pw, next, day)
+		assert.Equal(t, http.StatusBadRequest, code, method+" invalid range")
+		code, _ = call(method, pw, day, day.AddDate(2, 0, 0))
+		assert.Equal(t, http.StatusBadRequest, code, method+" too long")
+	}
+}

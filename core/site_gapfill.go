@@ -1,0 +1,163 @@
+package core
+
+// Custom extension: fills the gap a restart leaves in the statistics, once, as
+// soon as the counters have written the catch-up slot of the downtime (their first
+// slot after the start, see core/metrics/gap_fill_custom.go for the rules). It waits
+// at most two slots after the start, then fills what is there. It runs in the
+// cycle, evcc's collectors stay as they are. Failing is logged and never disturbs
+// the cycle. The switch is a setting, on by default; the past is filled by hand
+// under Konfiguration → System → Debug.
+
+import (
+	"sync"
+	"time"
+
+	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/core/metrics"
+	"github.com/evcc-io/evcc/db/settings"
+	"github.com/evcc-io/evcc/tariff"
+	"github.com/evcc-io/evcc/util"
+)
+
+// gapFillBefore is how far before the start gaps are looked for, and gapFillAfter
+// how far after it the catch-up slots lie
+const (
+	gapFillBefore = 7 * 24 * time.Hour
+	gapFillAfter  = 30 * time.Minute
+)
+
+// gapFillState is the state of the gap fill after a restart
+type gapFillState struct {
+	mu      sync.Mutex
+	auto    bool      // the setting
+	started time.Time // the first cycle, memory only
+	checked time.Time // start of the slot last checked, memory only
+	done    bool      // memory only
+	failed  int       // attempts that failed, memory only
+}
+
+// gapFillAttempts is how many quarter hours in a row a failing fill is tried
+const gapFillAttempts = 3
+
+// gapFill returns the gap fill state
+func (site *Site) gapFill() *gapFillState {
+	return &site.custom.gapFill
+}
+
+// restoreGapFill applies the persisted setting, on without one
+func (site *Site) restoreGapFill() {
+	s := site.gapFill()
+
+	s.mu.Lock()
+	s.auto = true
+	if v, err := settings.Bool(keys.GapFillAuto); err == nil {
+		s.auto = v
+	}
+	auto := s.auto
+	s.mu.Unlock()
+
+	site.publish(keys.GapFillAuto, auto)
+}
+
+// GetGapFillAuto returns whether the gap after a restart is filled
+func (site *Site) GetGapFillAuto() bool {
+	s := site.gapFill()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.auto
+}
+
+// SetGapFillAuto sets whether the gap after a restart is filled
+func (site *Site) SetGapFillAuto(val bool) error {
+	s := site.gapFill()
+
+	s.mu.Lock()
+	changed := s.auto != val
+	s.auto = val
+	s.mu.Unlock()
+
+	if !changed {
+		return nil
+	}
+
+	site.log.DEBUG.Println("set fill gaps after restart:", val)
+	settings.SetBool(keys.GapFillAuto, val)
+	site.publish(keys.GapFillAuto, val)
+
+	return nil
+}
+
+// updateGapFill fills the gap of the restart once, called with the clock's time
+// each cycle: when the first slot after the start is complete and every counter
+// has written it, at the latest when the second one is
+func (site *Site) updateGapFill(now time.Time) {
+	s := site.gapFill()
+
+	s.mu.Lock()
+	if s.started.IsZero() {
+		s.started = now
+	}
+	started, slot := s.started, now.Truncate(tariff.SlotDuration)
+	first := started.Truncate(tariff.SlotDuration)
+
+	// at most once per slot, from the first complete slot
+	if s.done || slot.Equal(s.checked) || slot.Before(first.Add(tariff.SlotDuration)) {
+		s.mu.Unlock()
+		return
+	}
+	s.checked = slot
+	s.mu.Unlock()
+
+	if slot.Before(first.Add(2*tariff.SlotDuration)) && site.gapFillWaiting() {
+		return
+	}
+
+	s.mu.Lock()
+	auto := s.auto
+	if !auto {
+		s.done = true
+	}
+	s.mu.Unlock()
+
+	if !auto {
+		return
+	}
+
+	n, err := metrics.FillGaps(started.Add(-gapFillBefore), started.Add(gapFillAfter))
+
+	// done after success; a failure is tried again in the next slot, three times at most
+	s.mu.Lock()
+	if err == nil {
+		s.done = true
+	} else if s.failed++; s.failed >= gapFillAttempts {
+		s.done = true
+	}
+	giveUp := err != nil && s.done
+	s.mu.Unlock()
+
+	if err != nil {
+		if giveUp {
+			site.log.WARN.Printf("fill statistics gaps after the restart failed, not tried again (Konfiguration → System → Debug → Lücken berechnen): %v", err)
+		} else {
+			site.log.DEBUG.Println("fill statistics gaps:", err)
+		}
+		return
+	}
+
+	if n > 0 {
+		site.log.INFO.Printf("statistics gap after the restart filled: %d slots", n)
+		util.ResetCached()
+	}
+}
+
+// gapFillWaiting reports whether a counter has not written its catch-up slot yet
+func (site *Site) gapFillWaiting() bool {
+	for _, c := range site.collectors {
+		if c.Recovering() {
+			return true
+		}
+	}
+	return false
+}
