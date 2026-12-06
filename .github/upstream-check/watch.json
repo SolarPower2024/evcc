@@ -267,6 +267,11 @@
       "paths": ["assets/js/views/Energy.vue", "assets/js/components/Energy/GroupChart.vue", "assets/js/components/Sessions/LegendList.vue"]
     },
     {
+      "name": "Erweiterte Einstellungen (Lastmanagement-Details → Erweitert)",
+      "files": ["core/site_lm_advanced.go", "assets/js/components/Config/LmAdvancedModal.vue"],
+      "keywords": ["holdOff", "peakFreeze", "gridChargeWindow", "advanced settings", "lmadvanced"]
+    },
+    {
       "name": "Grundlagen, auf denen der Fork aufbaut",
       "files": ["core/loadpoint_lm.go"],
       "prs": [30367]
