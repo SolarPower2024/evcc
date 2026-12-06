@@ -522,6 +522,7 @@ import {
 	type GridChargeSplit,
 } from "../components/Energy/gridCharge";
 import { eegActive } from "../utils/eeg";
+import { smallExport, smallExportSeries } from "../components/Energy/smallExport"; // custom
 import {
 	loadEegSummary,
 	eegSummaryOf,
@@ -1033,7 +1034,7 @@ export default defineComponent({
 			const slots = this.flowSlots;
 			const pv = this.slotSum("pv", "energy");
 			const gridIn = this.slotSum("grid", "energy");
-			const gridOut = this.slotSum("grid", "returnEnergy");
+			const gridOut = smallExport(this.slotSum("grid", "returnEnergy"), this.isDay); // custom: see smallExport.ts
 			const batIn = this.slotSum("battery", "energy");
 			const batOut = this.slotSum("battery", "returnEnergy");
 			const build = (
@@ -1269,7 +1270,8 @@ export default defineComponent({
 				this.gridSeries,
 				this.$t("energy.gridCharge.battery")
 			); // custom
-			return importEegSeries(grid, this.importEegSplit);
+			// custom: no small export bars in the day view, see smallExport.ts
+			return smallExportSeries(importEegSeries(grid, this.importEegSplit), this.isDay);
 		},
 		// with the price overlay on, both prices as lines with their range over the period
 		gridLegends(): Legend[] {

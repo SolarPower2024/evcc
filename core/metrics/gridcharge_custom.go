@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// gridChargeMin is the least grid charging of a 15 minute slot that is shown: below
+// it the attribution is mostly meter timing, the slot stays plain grid import
+const gridChargeMin = 0.05 // kWh
+
 // GridCharge is the grid energy of one bucket that went into the home battery
 type GridCharge struct {
 	Start  time.Time `json:"start"`
@@ -31,8 +35,8 @@ func gridChargeOf(s flowSlot) float64 {
 }
 
 // QueryGridCharge returns the grid energy that charged the battery in [from,to)
-// per bucket of the energy history (15m, hour, day, month), oldest first. Buckets
-// without it are left out.
+// per bucket of the energy history (15m, hour, day, month), oldest first. Slots
+// below gridChargeMin do not count, buckets without it are left out.
 // ErrInvalidAggregate is returned for an unknown aggregate, a client error
 var ErrInvalidAggregate = errors.New("invalid aggregate value")
 
@@ -52,7 +56,7 @@ func QueryGridCharge(from, to time.Time, aggregate string) ([]GridCharge, error)
 	var res []GridCharge
 	for _, s := range slots {
 		x := gridChargeOf(s)
-		if x <= 0 {
+		if x < gridChargeMin {
 			continue
 		}
 

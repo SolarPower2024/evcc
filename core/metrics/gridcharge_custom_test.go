@@ -48,7 +48,8 @@ func TestQueryGridCharge(t *testing.T) {
 		return time.Date(2026, 9, day, 2, 0, 0, 0, loc).Add(time.Duration(n) * 15 * time.Minute)
 	}
 
-	// day 1: two slots charge from the grid, one only draws; day 2: one slot
+	// day 1: two slots charge from the grid, one only draws; day 2: one slot, one
+	// below 50 Wh that does not count and one at 50 Wh that does
 	for _, s := range []struct {
 		day, n        int
 		gridIn, batIn float64
@@ -57,6 +58,8 @@ func TestQueryGridCharge(t *testing.T) {
 		{1, 1, 0.8, 0.5},
 		{1, 2, 0.3, 0},
 		{2, 0, 1, 1},
+		{2, 1, 0.04, 0.04},
+		{2, 2, 0.05, 0.05},
 	} {
 		require.NoError(t, persist(grid, slot(s.day, s.n), s.gridIn, 0, nil, false))
 		require.NoError(t, persist(bat, slot(s.day, s.n), s.batIn, 0, nil, false))
@@ -69,16 +72,16 @@ func TestQueryGridCharge(t *testing.T) {
 	require.Len(t, res, 2)
 	assert.Equal(t, from, res[0].Start)
 	assert.InDelta(t, 1.3, res[0].Energy, 1e-9)
-	assert.InDelta(t, 1, res[1].Energy, 1e-9)
+	assert.InDelta(t, 1.05, res[1].Energy, 1e-9)
 
 	res, err = QueryGridCharge(from, to, "month")
 	require.NoError(t, err)
 	require.Len(t, res, 1)
-	assert.InDelta(t, 2.3, res[0].Energy, 1e-9)
+	assert.InDelta(t, 2.35, res[0].Energy, 1e-9)
 
 	res, err = QueryGridCharge(from, to, "15m")
 	require.NoError(t, err)
-	assert.Len(t, res, 3)
+	assert.Len(t, res, 4)
 
 	_, err = QueryGridCharge(from, to, "week")
 	assert.Error(t, err)
