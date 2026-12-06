@@ -54,7 +54,7 @@ func (site *Site) metricsMonthPeak() (monthPeaks, metricsState) {
 
 	energy, at, err := c.PeakCompleted(time.Time{}, &s.monthPeak)
 	if err != nil {
-		site.log.ERROR.Printf("month's peak: %v", err)
+		site.monthPeakFailed("month's peak: %v", err)
 		return monthPeaks{}, metricsFailed
 	}
 
@@ -67,13 +67,30 @@ func (site *Site) metricsMonthPeak() (monthPeaks, metricsState) {
 	if reset {
 		since, _, err := c.PeakCompleted(from, &s.sincePeak)
 		if err != nil {
-			site.log.ERROR.Printf("month's peak since the reset: %v", err)
+			site.monthPeakFailed("month's peak since the reset: %v", err)
 			return monthPeaks{}, metricsFailed
 		}
 		res.since, res.reset = toPower(since), true
 	}
 
+	if s.monthErr {
+		s.monthErr = false
+		site.log.INFO.Println("month's peak: read again from the statistics")
+	}
+
 	return res, metricsOK
+}
+
+// monthPeakFailed logs a failed read of the month's peak: as error once, then at
+// debug until a read works again, it is tried every cycle. Called with monthMu held.
+func (site *Site) monthPeakFailed(format string, err error) {
+	s := site.peak()
+	if s.monthErr {
+		site.log.DEBUG.Printf(format, err)
+		return
+	}
+	s.monthErr = true
+	site.log.ERROR.Printf(format+" (the stored peak stays until it works again)", err)
 }
 
 // toPower is the average power of a quarter hour of energy in kWh, in W

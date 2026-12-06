@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"errors"
 	"time"
 
 	"github.com/evcc-io/evcc/db"
@@ -77,6 +78,10 @@ func completedPeak(group string, slotStart, from time.Time) (float64, time.Time,
 		Scan(&ts).Error
 	if err != nil {
 		return 0, time.Time{}, err
+	}
+	// changed between the two reads: no time rather than 1970
+	if ts == 0 {
+		return 0, time.Time{}, errors.New("peak slot not found")
 	}
 
 	return peak, time.Unix(ts, 0), nil

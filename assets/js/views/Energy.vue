@@ -60,6 +60,7 @@
 						:currency="currency"
 						:eeg="eegSummaryActive"
 					/>
+					<!-- custom: title, parent and @parent for a tapped legend entry, see overviewFocus.ts -->
 					<Card
 						:title="overviewFocusLabel || overviewTitle"
 						:parent="overviewFocusLabel ? overviewTitle : ''"
@@ -92,6 +93,7 @@
 							<FlowChart v-else :flows="flowChartFlows" :totals="flowChartTotals" />
 						</div>
 						<template v-else>
+							<!-- custom: :series="overviewShown", see overviewFocus.ts -->
 							<GroupChart
 								group="meter"
 								:color="colors.grid || ''"
@@ -108,6 +110,7 @@
 								:lower-label="$t('energy.flow.withdrawal')"
 								@slot="drillDown"
 							/>
+							<!-- custom: @focus, see overviewFocus.ts -->
 							<LegendList
 								class="mt-4"
 								:legends="stackLegends"
@@ -1793,6 +1796,7 @@ export default defineComponent({
 			const requestKey = this.fetchKey;
 			const span = this.requested;
 			this.eegSummary = null; // custom: no summary of another period
+			this.gridCharge = []; // custom: no grid charging of another period
 			this.loadFeedInSplit(requestKey, span); // custom: see feedInEeg.ts
 			this.loadGridCharge(requestKey, span); // custom: see gridCharge.ts
 			try {

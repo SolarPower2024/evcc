@@ -77,9 +77,10 @@ func (site *Site) peakConfigured() bool {
 // the limit the grid power allowed in the running 15 minute window (without meter
 // values the peak limit) and the switch on.
 // Otherwise the switch is turned off, but only if evcc turned it on (protOwned);
-// limit and threshold stay. The battery type BYD gets the limit in every cycle, also
-// without peak shaving: it is the sign of life of evcc, see bydLimitRule. Called
-// with s.out held.
+// limit and threshold stay. For the battery type BYD the limit is checked in every
+// cycle, also without peak shaving, and written when it falls, the entity shows 0,
+// a rise is needed or at least once per quarter hour as the sign of life of evcc,
+// see bydLimitRule. Called with s.out held.
 func (site *Site) applyOmniProtection() {
 	s := site.peak()
 

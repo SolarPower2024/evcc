@@ -34,12 +34,12 @@ func gridChargeOf(s flowSlot) float64 {
 	return res
 }
 
-// QueryGridCharge returns the grid energy that charged the battery in [from,to)
-// per bucket of the energy history (15m, hour, day, month), oldest first. Slots
-// below gridChargeMin do not count, buckets without it are left out.
 // ErrInvalidAggregate is returned for an unknown aggregate, a client error
 var ErrInvalidAggregate = errors.New("invalid aggregate value")
 
+// QueryGridCharge returns the grid energy that charged the battery in [from,to)
+// per bucket of the energy history (15m, hour, day, month), oldest first. Slots
+// below gridChargeMin do not count, buckets without it are left out.
 func QueryGridCharge(from, to time.Time, aggregate string) ([]GridCharge, error) {
 	addDuration, ok := aggregateDurations[aggregate]
 	if !ok {

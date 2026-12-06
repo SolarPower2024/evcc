@@ -72,6 +72,7 @@ type peakState struct {
 	monthMu   sync.Mutex            // the month's peak from the metrics, see site_peak_month.go
 	monthPeak metrics.CompletedPeak // the whole month, cached per slot, locked by monthMu
 	sincePeak metrics.CompletedPeak // since a reset of the month's peak, likewise
+	monthErr  bool                  // the last read failed and was logged as error, locked by monthMu
 
 	shaving  bool // hysteresis state: below the reserve
 	covering bool // covering a peak right now, for the event log
