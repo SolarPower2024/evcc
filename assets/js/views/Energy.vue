@@ -522,7 +522,13 @@ import {
 	type GridChargeSplit,
 } from "../components/Energy/gridCharge";
 import { eegActive } from "../utils/eeg";
-import { loadEegSummary, eegSummaryOf, type EegSummary } from "../components/Energy/eegSummary";
+import {
+	loadEegSummary,
+	eegSummaryOf,
+	eegOverview,
+	eegOverviewPart,
+	type EegSummary,
+} from "../components/Energy/eegSummary";
 import settings from "../settings";
 import formatter from "../mixins/formatter";
 import store from "../store";
@@ -1063,12 +1069,14 @@ export default defineComponent({
 				build(this.$t("energy.flow.export"), colors.export || "", exportUp),
 			];
 			// custom: battery grid charging below the grid import, see gridCharge.ts
-			return gridChargeOverview(
+			const charged = gridChargeOverview(
 				series,
 				this.gridChargeSplit,
 				this.$t("energy.gridCharge.battery"),
 				batIn // custom: the charge gives up the grid part
 			);
+			// custom: the EEG import out of the self-consumption, see eegSummary.ts
+			return eegOverview(charged, this.importEegSplit, this.$t("energy.eegSummary.import"));
 		},
 		stackLegends(): Legend[] {
 			// the usage stack carries consumption as two series, one entity in the legend
@@ -1078,12 +1086,13 @@ export default defineComponent({
 					.filter((x) => entity(x) === entity(s))
 					.flatMap((x) => x.data)
 					.reduce((acc, slot) => acc + slot.energy + slot.returnEnergy, 0);
-			const [self, charge, discharge, gridImport, gridExport, gridCharge] = this.flowSeries; // custom: gridCharge, see gridCharge.ts
+			const { flow, eeg } = eegOverviewPart(this.flowSeries); // custom: see eegSummary.ts
+			const [self, charge, discharge, gridImport, gridExport, gridCharge] = flow; // custom: gridCharge, see gridCharge.ts
 			// both read top down like their stack
 			const ordered =
 				this.overview === OVERVIEW_VIEW.USAGE
 					? [...this.usageSeries].reverse()
-					: [gridExport, charge, self, discharge, gridImport, gridCharge];
+					: [gridExport, charge, eeg, self, discharge, gridImport, gridCharge]; // custom: eeg
 			return ordered
 				.filter(
 					(s, i): s is HistorySeries =>

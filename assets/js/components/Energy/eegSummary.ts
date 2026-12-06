@@ -8,6 +8,7 @@ import type { EegState } from "@/types/evcc-lm";
 import { eegActive } from "@/utils/eeg";
 import { sinkCost } from "./mix";
 import type { Flow, FlowCost, StatItem } from "./types";
+import type { HistorySeries } from "./GroupChart.vue";
 
 export interface EegSummary {
   importHome: number; // kWh of the EEG import into the home
@@ -185,4 +186,54 @@ export function eegStats(
     }
     return s;
   });
+}
+
+// the EEG part of the overview's series, found again for the legend
+const overviewEeg = new WeakSet<HistorySeries>();
+
+/**
+ * The overview's self-consumption (first series) split into the own pv and the EEG
+ * import (blue, as in the rings), right above it. Per bucket the EEG import counts at
+ * most up to the self-consumption: the rest went into the battery and stays in its
+ * band, as the summary's import into the battery. Unchanged without EEG import.
+ */
+export function eegOverview(
+  flow: HistorySeries[],
+  split: { start: string; importEeg: number }[],
+  title: string
+): HistorySeries[] {
+  const self = flow[0];
+  const part = new Map(split.map((b) => [new Date(b.start).getTime(), b.importEeg]));
+  if (!self || ![...part.values()].some((v) => v > 0)) return flow;
+
+  const take = (slot: { start: string; energy: number }) =>
+    Math.max(0, Math.min(slot.energy, part.get(new Date(slot.start).getTime()) || 0));
+  const eeg: HistorySeries = {
+    title,
+    group: self.group,
+    color: eegColor(),
+    data: self.data.map((slot) => ({
+      start: slot.start,
+      end: slot.end,
+      energy: take(slot),
+      returnEnergy: 0,
+    })),
+  };
+  overviewEeg.add(eeg);
+  const own: HistorySeries = {
+    ...self,
+    data: self.data.map((slot) => ({ ...slot, energy: slot.energy - take(slot) })),
+  };
+  return [own, eeg, ...flow.slice(1)];
+}
+
+/** The overview's series without the EEG part of eegOverview, and that part. */
+export function eegOverviewPart(flow: HistorySeries[]): {
+  flow: HistorySeries[];
+  eeg?: HistorySeries;
+} {
+  return {
+    flow: flow.filter((s) => !overviewEeg.has(s)),
+    eeg: flow.find((s) => overviewEeg.has(s)),
+  };
 }

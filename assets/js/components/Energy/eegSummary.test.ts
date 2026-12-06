@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vite-plus/test";
-import { eegRing, eegStats, eegSummaryOf, type EegSummary } from "./eegSummary";
+import {
+  eegOverview,
+  eegOverviewPart,
+  eegRing,
+  eegStats,
+  eegSummaryOf,
+  type EegSummary,
+} from "./eegSummary";
+import type { HistorySeries } from "./GroupChart.vue";
 import type { Flow, FlowCost, StatItem } from "./types";
 
 const t = (key: string, params?: Record<string, string>) =>
@@ -151,5 +159,58 @@ describe("eegStats", () => {
   test("no price: the savings stay empty", () => {
     const noPrice: StatItem[] = [{ key: "savings", empty: "x" }];
     expect(eegStats(noPrice, eeg, { ...ctx, cost: undefined })).toEqual(noPrice);
+  });
+});
+
+describe("eegOverview", () => {
+  const a = "2026-06-01T00:00:00+02:00";
+  const b = "2026-06-01T01:00:00+02:00";
+  const c = "2026-06-01T02:00:00+02:00";
+  const series = (title: string, up: number[], down = [0, 0]): HistorySeries => ({
+    title,
+    group: "meter",
+    color: "x",
+    data: [
+      { start: a, end: b, energy: up[0]!, returnEnergy: down[0]! },
+      { start: b, end: c, energy: up[1]!, returnEnergy: down[1]! },
+    ],
+  });
+  const flow = () => [
+    series("self", [2, 1]),
+    series("charge", [1, 0]),
+    series("grid", [0, 0], [1, 3]),
+  ];
+
+  test("without EEG import nothing changes", () => {
+    const f = flow();
+    expect(eegOverview(f, [], "EEG")).toBe(f);
+    expect(eegOverview(f, [{ start: a, importEeg: 0 }], "EEG")).toBe(f);
+  });
+
+  test("the EEG import comes out of the self-consumption, at most all of it", () => {
+    // the bucket start as the feed-in split sends it, another notation of the same time
+    const res = eegOverview(
+      flow(),
+      [
+        { start: "2026-05-31T22:00:00Z", importEeg: 0.5 },
+        { start: b, importEeg: 4 },
+      ],
+      "EEG"
+    );
+    expect(res.map((s) => s.title)).toEqual(["self", "EEG", "charge", "grid"]);
+    expect(res[0]!.data.map((d) => d.energy)).toEqual([1.5, 0]);
+    expect(res[1]!.data.map((d) => d.energy)).toEqual([0.5, 1]);
+    expect(res[1]!.data.map((d) => d.returnEnergy)).toEqual([0, 0]);
+    // the stack keeps its height
+    expect(res[0]!.data[0]!.energy + res[1]!.data[0]!.energy).toBe(2);
+    expect(res[2]).toEqual(flow()[1]);
+  });
+
+  test("the legend finds the part again", () => {
+    const res = eegOverview(flow(), [{ start: a, importEeg: 1 }], "EEG");
+    const { flow: rest, eeg } = eegOverviewPart(res);
+    expect(eeg?.title).toBe("EEG");
+    expect(rest.map((s) => s.title)).toEqual(["self", "charge", "grid"]);
+    expect(eegOverviewPart(flow()).eeg).toBeUndefined();
   });
 });
