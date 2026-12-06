@@ -13,10 +13,13 @@ import (
 // does it, and without stored colors the list is empty
 func TestRestoreChartColors(t *testing.T) {
 	t.Cleanup(func() { _, _ = ui.SetChartColor("export", "") })
+	// restoreCustom restores everything: keys other tests left behind (e.g. a
+	// battery circuit) must not reach it in a shuffled run
+	freshSettings(t)
 
 	published := func() any {
 		ch := make(chan util.Param, 1000)
-		site := &Site{valueChan: ch}
+		site := &Site{valueChan: ch, log: util.NewLogger("test")}
 		site.restoreCustom()
 		close(ch)
 
