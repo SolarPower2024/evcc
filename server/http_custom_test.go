@@ -570,6 +570,7 @@ func TestEegRoute(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, post(`{"importEntity":"","importPrice":0.14}`))
 	assert.Equal(t, http.StatusBadRequest, post(`{"importEntity":"sensor.x","importPrice":-1}`))
 	assert.Equal(t, http.StatusBadRequest, post(`nope`))
+	assert.Equal(t, http.StatusBadRequest, post(`{"importEntity":"`+strings.Repeat("x", 8<<10)+`"}`))
 	assert.Equal(t, site.Eeg{}, s.GetEeg())
 
 	assert.Equal(t, http.StatusOK, post(`{"importEntity":"","importPrice":null,"exportEntity":"","exportPrice":null}`))

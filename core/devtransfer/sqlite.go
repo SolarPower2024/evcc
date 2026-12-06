@@ -225,7 +225,7 @@ func commonColumns(ctx context.Context, q queryer, table string, skip ...string)
 	var cols []string
 	for _, c := range dst {
 		if slices.Contains(src, c) && !slices.Contains(skip, c) {
-			cols = append(cols, `"`+c+`"`)
+			cols = append(cols, `"`+strings.ReplaceAll(c, `"`, `""`)+`"`)
 		}
 	}
 

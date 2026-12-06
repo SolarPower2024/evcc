@@ -574,7 +574,7 @@ func noCompressLogFiles(next http.Handler) http.Handler {
 func eegHandler(s site.API) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var cfg site.Eeg
-		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&cfg); err != nil {
 			jsonError(w, http.StatusBadRequest, err)
 			return
 		}
