@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/evcc-io/evcc/core"
+	"github.com/evcc-io/evcc/db"
 	"github.com/evcc-io/evcc/ui"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,11 @@ import (
 // TestChartColorRoute: a color is stored and reset by an empty one, an unknown key
 // or a color that is not #RRGGBB is a 400 and changes nothing; the device colors stay
 func TestChartColorRoute(t *testing.T) {
+	// settings in memory only: another test may leave a database without the settings table
+	prev := db.Instance
+	db.Instance = nil
+	t.Cleanup(func() { db.Instance = prev })
+
 	r := mux.NewRouter()
 	for _, rt := range customSiteRoutes(core.NewSite()) {
 		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
