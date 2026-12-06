@@ -28,6 +28,7 @@ The original evcc description is in [README.md](../README.md).
 - Log file
 - Snow on PV
 - Split grid tariff
+- Absences and trips of vehicles
 
 Everything is set up in the evcc ui, nothing in `evcc.yaml`. Without
 configuration the fork behaves exactly like evcc.

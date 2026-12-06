@@ -123,6 +123,7 @@ func (site *Site) lmPrecondition(req *optimizer.OptimizationInput, batteries []o
 // applyLmOptimizerInputs adds the fork's settings to the optimizer request
 func (site *Site) applyLmOptimizerInputs(req *optimizer.OptimizationInput, batteries []optimizerBattery) {
 	site.applySnowCover(req)
+	site.applyTripInputs(batteries, time.Now())
 
 	lmActive := len(config.Circuits().Devices()) > 0
 	precondition := site.lmPrecondition(req, batteries, lmActive)

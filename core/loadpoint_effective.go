@@ -115,6 +115,8 @@ func (lp *Loadpoint) vehiclePlans(v api.Vehicle, days int) []plan {
 		}
 	}
 
+	plans = lp.tripPlans(v, days, plans) // custom: absences and trips, see core/loadpoint_trip.go
+
 	return plans
 }
 

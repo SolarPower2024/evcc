@@ -2,7 +2,11 @@
 	<div class="root position-relative">
 		<div
 			class="chart scroll-overlay-fix position-relative"
-			:class="{ 'chart--with-target': targetText, inactive }"
+			:class="{
+				'chart--with-target': targetText,
+				inactive,
+				'chart--absences': absences.length, // custom: absences and trips
+			}"
 		>
 			<div
 				v-for="(slot, index) in slots"
@@ -15,6 +19,7 @@
 					hovered: activeIndex === index,
 					toLate: slot.toLate,
 					warning: slot.warning,
+					absent: slot.absent, // custom: absences and trips
 					'cursor-pointer': slot.selectable,
 					faded: activeIndex !== null && activeIndex !== index,
 				}"
@@ -39,6 +44,11 @@
 					<span v-if="showWeekday(index)">{{ slot.day }}</span>
 				</div>
 			</div>
+			<TariffAbsences
+				v-if="absences.length"
+				:slots="slots"
+				:windows="absences"
+			/><!-- custom: absences and trips -->
 			<div
 				v-if="targetText && !targetNearlyOutOfRange"
 				class="target-inline"
@@ -65,12 +75,15 @@ import { is12hFormat } from "@/units";
 import PlanEndIcon from "../MaterialIcon/PlanEnd.vue";
 import formatter from "@/mixins/formatter";
 import type { Slot } from "@/types/evcc";
+import TariffAbsences from "./TariffAbsences.vue"; // custom
+import type { LmTripWindow } from "@/types/evcc-lm"; // custom
 const BAR_WIDTH = 8;
 
 export default defineComponent({
 	name: "TariffChart",
 	components: {
 		PlanEndIcon,
+		TariffAbsences, // custom: absences and trips
 	},
 	mixins: [formatter],
 	props: {
@@ -78,6 +91,7 @@ export default defineComponent({
 		targetText: [String, null],
 		targetOffset: { type: Number, default: 0 },
 		inactive: { type: Boolean, default: false },
+		absences: { type: Array as PropType<LmTripWindow[]>, default: () => [] }, // custom: absences of the vehicle
 	},
 	emits: ["slot-hovered", "slot-selected"],
 	data() {

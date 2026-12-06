@@ -15,12 +15,18 @@
 		@updated="$emit('vehicle-changed')"
 		@removed="$emit('vehicle-changed')"
 		@disable="$emit('disable', $event)"
-	/>
+	>
+		<!-- custom: absences and trips, see core/lm/README.md (absences and trips) -->
+		<template v-if="!isNew" #post-content>
+			<TripsSettings :vehicle-name="`db:${id}`" form-id-prefix="vehicle-trips" />
+		</template>
+	</DeviceModalBase>
 </template>
 
 <script lang="ts">
 import { defineComponent } from "vue";
 import DeviceModalBase from "./DeviceModal/DeviceModalBase.vue";
+import TripsSettings from "../ChargingPlans/TripsSettings.vue"; // custom
 import { ConfigType } from "@/types/evcc";
 import { customTemplateOption, type TemplateGroup } from "./DeviceModal/TemplateSelector.vue";
 import type { Product, ApiData, DeviceValues, TemplateParam } from "./DeviceModal";
@@ -40,6 +46,7 @@ export default defineComponent({
 	name: "VehicleModal",
 	components: {
 		DeviceModalBase,
+		TripsSettings, // custom: absences and trips
 	},
 	props: {
 		isSponsor: Boolean,

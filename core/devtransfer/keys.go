@@ -52,6 +52,12 @@ var stateKeys = []string{
 // settingKeys are the fork keys that are set in the UI and replaced when the
 // settings are given back
 var settingKeys = []string{
+	// absences and trips: per vehicle (the name is appended), replaced with the settings; the range
+	// is what the vehicle last showed and is measured again, a per name key cannot be a state key
+	keys.TripsPrefix,
+	keys.TripSourcePrefix,
+	keys.TripConsumPrefix,
+	keys.TripRangePrefix,
 	keys.ChartColors,
 	keys.BatterySocGridCharge,
 	keys.BatterySocGridChargeStart,

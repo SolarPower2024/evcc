@@ -79,6 +79,7 @@ type batteryDetail struct {
 	SocUnknown bool        `json:"socUnknown,omitempty"`
 
 	PlanGoals []loadpoint.PlanGoal `json:"planGoals,omitempty"` // vehicle plan goals within the horizon, not capped at the limit
+	Trips     *tripsDetail         `json:"trips,omitempty"`     // custom: absences and trips of the vehicle, see core/site_optimizer_trips.go
 
 	loadpoint    *int              // originating loadpoint id for loadpoint/vehicle entries
 	controllable bool              // device can act on suggestions

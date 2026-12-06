@@ -161,6 +161,11 @@ var customRouteSamples = map[string]string{
 	"lmguardcount":                  "/lmguardcount",
 	"lmguardrelease":                "/lmguardrelease",
 	"devtransfer":                   "/devtransfer",
+	"trips":                         "/vehicles/vehicle_1/trips",
+	"tripsset":                      "/vehicles/vehicle_1/trips",
+	"tripskip":                      "/vehicles/vehicle_1/trips/1/skip",
+	"tripskipclear":                 "/vehicles/vehicle_1/trips/1/skip",
+	"tripsource":                    "/vehicles/vehicle_1/tripsource",
 }
 
 // TestCustomRoutesMatch sends a request to every custom route through a real
@@ -189,6 +194,10 @@ func TestCustomRoutesMatch(t *testing.T) {
 			body = strings.NewReader(`{"importEntity":"sensor.eeg_import","importPrice":0.14,"exportEntity":"","exportPrice":null}`)
 		case "chartcolors":
 			body = strings.NewReader(`{"key":"grid","color":"#2563EB"}`)
+		case "tripsset":
+			body = strings.NewReader(`[{"occasion":"work","active":true,"weekdays":[1],"time":"07:30","endTime":"17:30","km":25,"roundTrip":true}]`)
+		case "tripsource":
+			body = strings.NewReader(`{"source":"fixed","consumption":28}`)
 		case "lmhomeprofile":
 			body = strings.NewReader("zeit;01\n00:00;500\n")
 		}

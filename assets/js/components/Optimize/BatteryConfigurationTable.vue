@@ -76,6 +76,9 @@
 								{{ battery.s_goal.length }} goals
 							</span>
 							<span v-else class="text-muted">None</span>
+							<TripRaisedHint
+								:trips="batteryDetails[index]?.trips"
+							/><!-- custom: absences and trips -->
 						</td>
 					</tr>
 				</tbody>
@@ -87,6 +90,7 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import formatter from "@/mixins/formatter";
+import TripRaisedHint from "./TripRaisedHint.vue"; // custom
 import type { CURRENCY, BatteryDetail } from "@/types/evcc";
 
 export interface BatteryConfig {
@@ -105,6 +109,7 @@ export interface BatteryConfig {
 
 export default defineComponent({
 	name: "BatteryConfigurationTable",
+	components: { TripRaisedHint }, // custom: absences and trips
 	mixins: [formatter],
 	props: {
 		batteries: {

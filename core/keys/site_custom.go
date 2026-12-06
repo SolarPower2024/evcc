@@ -115,3 +115,11 @@ const (
 const (
 	GridPeakMeter = "gridPeakMeter" // the circuit meter the peak collector recorded last
 )
+
+// absences and trips of a vehicle, the vehicle's name is appended, see core/site_trips.go
+const (
+	TripsPrefix      = "lm.trips."       // the entries as json
+	TripSourcePrefix = "lm.tripsource."  // where km become percent: sessions, range or fixed
+	TripConsumPrefix = "lm.consumption." // fixed consumption in kWh per 100 km
+	TripRangePrefix  = "lm.range."       // km per percent the vehicle's range last showed
+)

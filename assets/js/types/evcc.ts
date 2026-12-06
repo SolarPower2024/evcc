@@ -3,7 +3,7 @@
 // regenerate server/openapi.state.yaml and server/mcp/openapi.json.
 
 // custom: this fork's types, see evcc-lm.ts
-import type { LmConfigLoadpoint, LmState } from "./evcc-lm";
+import type { LmConfigLoadpoint, LmState, LmTripsDetail } from "./evcc-lm";
 export type * from "./evcc-lm";
 
 // react-native-webview
@@ -1456,6 +1456,7 @@ export interface Slot {
   warning?: boolean | null;
   isTarget?: boolean | null;
   selectable?: boolean | null;
+  absent?: boolean; // custom: the vehicle is away, see core/lm/README.md (absences and trips)
 }
 
 /** A forecast time slot as [start, end, value] array. Start and end are unix seconds. Value unit depends on the forecast type. A trailing 1 marks an estimate. */
@@ -1676,6 +1677,7 @@ export interface BatteryDetail {
   name: string; // Internal name/identifier
   capacity: number; // Battery capacity (kWh)
   planGoals?: { time: string; soc: number }[]; // Vehicle plan goals within the horizon (%), not capped at the limit
+  trips?: LmTripsDetail; // custom: absences and trips of the vehicle
 }
 
 // Single profile summarized into the household demand time series

@@ -109,6 +109,7 @@ type siteCustom struct {
 	export       exportForecastState // planned grid export as forecast in Home Assistant, see site_lm_export_forecast.go
 	peakCircuit  peakCircuitState    // monthly peak from the main circuit meter, see site_peak_circuit.go
 	eegOptimizer eegOptimizerState   // EEG share of the export for the optimizer, see site_optimizer_eeg.go
+	trips        tripState           // what is learned for the absences and trips of the vehicles, see site_trips.go
 }
 
 // restoreCustom restores the fork's settings, deferred at the start of upstream's
@@ -132,6 +133,7 @@ func (site *Site) restoreCustom() {
 	site.restoreSnowCover()
 	site.restoreGapFill()
 	site.restoreChartColors()
+	site.restoreTrips()
 }
 
 // updateCustom runs the fork's per cycle work once the meters are read, before

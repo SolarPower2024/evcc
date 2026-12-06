@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/core/lm/profile"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/core/site"
@@ -62,6 +63,7 @@ var customOperateRoutes = []string{
 	"batterygridchargeonce", "batterygridchargeonceuntil", "batterygridchargeoncecancel",
 	"lmprofileapply", "snowcover", "snowauto",
 	"peakshaving", "peakshavingreserve", "peakshavingevents", "feedinsplit", "eegsummary", "gridcharge",
+	"trips", "tripsset", "tripskip", "tripskipclear", "tripsource",
 }
 
 // customAuth is the authentication of the http server, set by
@@ -204,6 +206,13 @@ func customSiteRoutes(site site.API) map[string]route {
 		"gridcharge":  {"GET", "/gridcharge", gridChargeHandler},
 		"eegsummary":  {"GET", "/eegsummary", eegSummaryHandler},
 
+		// absences and trips of a vehicle, like its plans open, see core/site_trips.go
+		"trips":         {"GET", "/vehicles/{name:" + namePattern + "}/trips", tripsHandler(site)},
+		"tripsset":      {"POST", "/vehicles/{name:" + namePattern + "}/trips", tripsSetHandler(site)},
+		"tripskip":      {"POST", "/vehicles/{name:" + namePattern + "}/trips/{id:[0-9]+}/skip", tripSkipHandler(site, true)},
+		"tripskipclear": {"DELETE", "/vehicles/{name:" + namePattern + "}/trips/{id:[0-9]+}/skip", tripSkipHandler(site, false)},
+		"tripsource":    {"POST", "/vehicles/{name:" + namePattern + "}/tripsource", tripSourceHandler(site)},
+
 		// colors of the fixed chart colors, see ui/colors_chart.go
 		"chartcolors": {"PUT", "/chartcolors", chartColorHandler(site)},
 
@@ -253,6 +262,87 @@ func customSiteRoutes(site site.API) map[string]route {
 		"peakshavingchargepower":        {"POST", "/peakshavingchargepower/{value:[0-9.]+}", floatHandler(site.SetPeakShavingChargePower, site.GetPeakShavingChargePower)},
 		"peakshavingcircuit":            {"POST", "/peakshavingcircuit/{value:" + namePattern + "}", stringHandler(site.SetPeakShavingCircuit, site.GetPeakShavingCircuit)},
 		"peakshavingcircuitdelete":      {"DELETE", "/peakshavingcircuit", stringHandler(site.SetPeakShavingCircuit, site.GetPeakShavingCircuit)},
+	}
+}
+
+// tripsHandler returns the absences and trips of a vehicle
+func tripsHandler(site site.API) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		res, err := site.GetTrips(mux.Vars(r)["name"])
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		jsonWrite(w, res)
+	}
+}
+
+// tripsSetHandler replaces the entries of a vehicle sent as json
+func tripsSetHandler(site site.API) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var trips []lm.Trip
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&trips); err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		res, err := site.SetTrips(mux.Vars(r)["name"], trips)
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		site.Optimize()
+
+		jsonWrite(w, res)
+	}
+}
+
+// tripSkipHandler skips the next departure of an entry or takes the skip back
+func tripSkipHandler(site site.API, skip bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		vars := mux.Vars(r)
+
+		id, err := strconv.Atoi(vars["id"])
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		res, err := site.SkipTrip(vars["name"], id, skip)
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		site.Optimize()
+
+		jsonWrite(w, res)
+	}
+}
+
+// tripSourceHandler sets where km become percent for a vehicle, sent as json
+func tripSourceHandler(site site.API) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Source      string  `json:"source"`
+			Consumption float64 `json:"consumption"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		res, err := site.SetTripSource(mux.Vars(r)["name"], body.Source, body.Consumption)
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		site.Optimize()
+
+		jsonWrite(w, res)
 	}
 }
 

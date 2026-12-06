@@ -480,3 +480,69 @@ export interface DevTransferResult {
   prices: number;
   months: number;
 }
+
+// Absences and trips of a vehicle, see core/lm/README.md (absences and trips)
+
+export type LmTripOccasion = "work" | "shopping" | "leisure" | "trip" | "other";
+export type LmTripSource = "sessions" | "range" | "fixed";
+
+/** An entry as saved. Weekdays empty = once (start, end), else weekly (time, endTime). */
+export interface LmTrip {
+  id: number;
+  occasion: LmTripOccasion;
+  active: boolean;
+  weekdays?: number[];
+  tz?: string;
+  time?: string;
+  endTime?: string;
+  start?: string;
+  end?: string;
+  km?: number;
+  roundTrip: boolean;
+  percent?: number;
+  arrivalSoc?: number;
+  skipDate?: string;
+}
+
+export interface LmTripWindow {
+  start: string;
+  end: string;
+}
+
+/** An entry with what it comes to. */
+export interface LmTripView extends LmTrip {
+  need: number;
+  needKnown: boolean;
+  reserve: number;
+  goal: number;
+  next?: LmTripWindow;
+  nextDepart?: string;
+  skipped?: boolean;
+}
+
+export interface LmTripsState {
+  trips: LmTripView[];
+  source: LmTripSource;
+  consumption: number;
+  kmPerPercent: number;
+  learned?: { kmPerPercent: number; drives: number };
+  range?: number;
+  reserve: number;
+  windows: LmTripWindow[];
+}
+
+/** An entry in the optimizer's details. */
+export interface LmTripDetail {
+  occasion: LmTripOccasion;
+  depart: string;
+  return: string;
+  km?: number;
+  percent: number;
+  reserve: number;
+  goal: number;
+}
+
+export interface LmTripsDetail {
+  entries: LmTripDetail[];
+  raised?: number;
+}

@@ -273,6 +273,13 @@
       "paths": ["assets/js/views/Energy.vue", "assets/js/components/Energy/GroupChart.vue", "assets/js/components/Sessions/LegendList.vue"]
     },
     {
+      "name": "Abwesenheiten und Fahrten mit km (konzepte/2026-12-06-abwesenheit-fahrten.md)",
+      "files": ["core/lm/trip.go", "core/site_trips.go", "core/loadpoint_trip.go", "core/site_optimizer_trips.go", "core/loadpoint_effective.go"],
+      "prs": [33758],
+      "keywords": ["absence", "Absence", "trip"],
+      "paths": ["core/loadpoint_plan.go", "core/vehicle/"]
+    },
+    {
       "name": "Erweiterte Einstellungen (Lastmanagement-Details → Erweitert)",
       "files": ["core/site_lm_advanced.go", "assets/js/components/Config/LmAdvancedModal.vue"],
       "keywords": ["holdOff", "peakFreeze", "gridChargeWindow", "advanced settings", "lmadvanced"]

@@ -327,6 +327,7 @@ export default defineComponent({
 				title: d.title || d.name,
 				capacity: d.capacity,
 				planGoals: d.planGoals,
+				trips: d.trips, // custom: absences and trips
 				color: this.batteryColors[i] || "",
 			}));
 			return [

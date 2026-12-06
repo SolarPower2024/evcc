@@ -28,11 +28,13 @@
 				</div>
 			</div>
 		</div>
+		<!-- custom: :absences, absences and trips of the vehicle -->
 		<TariffChart
 			class="mb-3"
 			:slots="slots"
 			:target-text="targetText"
 			:target-offset="targetOffset"
+			:absences="absences"
 			@slot-hovered="slotHovered"
 		/>
 		<p
@@ -60,6 +62,8 @@ import TariffChart from "../Tariff/TariffChart.vue";
 import OptimizerAuto from "../MaterialIcon/OptimizerAuto.vue";
 import PlanPowerHint from "./PlanPowerHint.vue"; // custom
 import { SMART_COST_TYPE, type CURRENCY, type Rate, type Slot } from "@/types/evcc";
+import type { LmTripWindow } from "@/types/evcc-lm"; // custom
+import { isAbsent } from "@/utils/lmTrips"; // custom
 
 export default defineComponent({
 	name: "ChargingPlanPreview",
@@ -76,6 +80,7 @@ export default defineComponent({
 		plan: Array as PropType<Rate[]>,
 		optimizer: Boolean,
 		powerReason: String, // custom: what limits the plan power
+		absences: { type: Array as PropType<LmTripWindow[]>, default: () => [] }, // custom: absences of the vehicle
 		smartCostType: String as PropType<SMART_COST_TYPE>,
 		targetTime: [Date, null],
 		currency: String as PropType<CURRENCY>,
@@ -192,6 +197,7 @@ export default defineComponent({
 					charging,
 					toLate: this.targetTime && this.targetTime <= start,
 					warning,
+					absent: isAbsent(start, end, this.absences), // custom: absences and trips
 					isTarget: this.targetTime && start <= this.targetTime && end > this.targetTime,
 				};
 			});

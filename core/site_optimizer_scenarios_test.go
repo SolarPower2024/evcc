@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/config"
@@ -752,6 +753,59 @@ func TestLmOptimizerScenarios(t *testing.T) {
 			capped.gridImport(), uncapped.gridImport(), capped.export(), uncapped.export())
 		assert.Greater(t, uncapped.gridImport(), capped.gridImport()+1000, "without the cap grid charging to sell")
 		assert.Greater(t, uncapped.export(), capped.export()+1000)
+	})
+
+	// absences and trips (core/site_optimizer_trips.go): the issue's example moved to the
+	// scenario's 18:00. The vehicle is at 50 %, leaves at 22:00 for four hours and uses 20 %
+	// (goal 40 % at the departure), the plan wants 45 % at 07:00, the cheap hours are 19:00 to 21:00.
+	// Without the raised goal the optimizer sees a car that is full enough and charges nothing.
+	t.Run("trip: charges before the departure for the plan after the return", func(t *testing.T) {
+		f := newTripFixture(t)
+		base := time.Date(2026, 12, 5, 18, 0, 0, 0, f.loc)
+		f.clk.Set(base)
+		f.setup(t, "", lm.Trip{Id: 1, Occasion: lm.OccasionShopping, Active: true, Percent: 20,
+			Start: base.Add(4 * time.Hour), End: base.Add(8 * time.Hour)})
+		f.staticPlan(45, base.Add(13*time.Hour))
+
+		day := scenarioDay{steps: 96, price: func(i int) float64 {
+			if i >= 4 && i < 12 {
+				return 0.05
+			}
+			return 0.30
+		}, demand: 400}
+
+		solve := func(raise bool) scenarioResult {
+			req, batteries := day.request(50)
+			site, vehicles, minLen := f.tripOptimizer(t)
+			require.Equal(t, 96, minLen)
+			vehicles[0].cfg.CMin, vehicles[0].cfg.CMax, vehicles[0].cfg.ChargeFromGrid = 1400, 11000, true
+			vehicles[0].cfg.SGoal = slices.Clone(vehicles[0].cfg.SGoal)
+			if raise {
+				site.applyTripInputs(vehicles, base)
+			}
+			batteries = append(batteries, vehicles[0])
+			finish(&req, batteries)
+			req.Batteries[1].PA = 0 // the vehicle's energy has no value at the end: it charges only for its goals
+			return solveReq(t, req)
+		}
+
+		charged := func(r scenarioResult, from, to int) (wh float64) {
+			for _, v := range r.res.Batteries[1].ChargingPower[from:to] {
+				wh += float64(v)
+			}
+			return wh
+		}
+
+		morning := planSlot(base, base.Add(13*time.Hour))
+		depart := planSlot(base, base.Add(4*time.Hour))
+
+		without := solve(false)
+		with := solve(true)
+
+		t.Logf("charged before the departure: without %.0f Wh, with %.0f Wh", charged(without, 0, depart), charged(with, 0, depart))
+		assert.Less(t, charged(without, 0, morning+1), 100.0, "without the raise the optimizer charges nothing")
+		assert.Greater(t, charged(with, 0, depart), 11000.0, "with it, the 15 % are charged in the cheap hours before the trip")
+		assert.GreaterOrEqual(t, with.res.Batteries[1].StateOfCharge[morning], float32(socToWh(84, 65))-1, "65 % at 07:00")
 	})
 }
 

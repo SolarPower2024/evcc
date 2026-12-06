@@ -69,6 +69,12 @@ type CustomAPI interface {
 	GetEeg() Eeg
 	SetEeg(Eeg) error
 
+	// absences and trips of a vehicle, see core/site_trips.go
+	GetTrips(vehicle string) (Trips, error)
+	SetTrips(vehicle string, trips []lm.Trip) (Trips, error)
+	SkipTrip(vehicle string, id int, skip bool) (Trips, error)
+	SetTripSource(vehicle, source string, consumption float64) (Trips, error)
+
 	// log in daily files, see core/site_logfile.go
 	LogFile() logstash.FileState
 	SetLogFile(logstash.FileConfig) error
@@ -126,4 +132,39 @@ type Eeg struct {
 	ExportPrice        *float64 `json:"exportPrice"`
 	BatteryPriceEntity string   `json:"batteryPriceEntity"`
 	BatteryPrice       *float64 `json:"batteryPrice"`
+}
+
+// TripLearned is the consumption learned from the charging sessions
+type TripLearned struct {
+	KmPerPercent float64 `json:"kmPerPercent"`
+	Drives       int     `json:"drives"`
+}
+
+// TripView is an entry of the list with what it comes to: the percent the trip
+// takes, the reserve on arrival and the soc to leave with, the next absence that
+// counts and the next departure, which a skip would take out.
+type TripView struct {
+	lm.Trip
+	Need       int        `json:"need"`
+	NeedKnown  bool       `json:"needKnown"` // false: a distance without a consumption
+	Reserve    int        `json:"reserve"`
+	Goal       int        `json:"goal"`
+	Next       *lm.Window `json:"next,omitempty"`
+	NextDepart *time.Time `json:"nextDepart,omitempty"`
+	Skipped    bool       `json:"skipped,omitempty"` // the next departure is skipped
+}
+
+// Trips is the list of a vehicle with the way km become percent. KmPerPercent is
+// the value of the chosen source, 0 if it has none; Learned and Range are the
+// values of the other sources, 0 if they have none. Windows are the absences of
+// the next days joined.
+type Trips struct {
+	Trips        []TripView   `json:"trips"`
+	Source       string       `json:"source"`
+	Consumption  float64      `json:"consumption"` // kWh per 100 km, for the fixed source
+	KmPerPercent float64      `json:"kmPerPercent"`
+	Learned      *TripLearned `json:"learned,omitempty"`
+	Range        float64      `json:"range,omitempty"`
+	Reserve      int          `json:"reserve"` // arrival reserve of an entry without its own
+	Windows      []lm.Window  `json:"windows"`
 }

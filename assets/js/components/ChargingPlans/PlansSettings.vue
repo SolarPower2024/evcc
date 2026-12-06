@@ -40,6 +40,13 @@
 					:optimizer-controlled="optimizerControlled"
 					@update="updatePlanStrategy"
 				/>
+				<!-- custom: absences and trips of the vehicle, see core/lm/README.md (absences and trips) -->
+				<TripsSettings
+					v-if="vehicle?.name"
+					:vehicle-name="vehicle.name"
+					:form-id-prefix="`lp${id}-trips`"
+					@windows="absences = $event"
+				/>
 			</div>
 		</div>
 		<hr />
@@ -54,7 +61,11 @@
 			</div>
 		</h5>
 		<!-- custom: :power-reason, the limit of the plan power, see core/lm/README.md (charge planner power) -->
-		<ChargingPlanPreview v-bind="chargingPlanPreviewProps" :power-reason="plan.powerReason" />
+		<ChargingPlanPreview
+			v-bind="chargingPlanPreviewProps"
+			:power-reason="plan.powerReason"
+			:absences="absences"
+		/>
 		<ChargingPlanWarnings v-bind="chargingPlanWarningsProps" />
 	</div>
 </template>
@@ -66,6 +77,8 @@ import PlanStaticSettings from "./PlanStaticSettings.vue";
 import ChargingPlanStrategy from "./PlanStrategy.vue";
 import RepeatingSettings from "./PlansRepeatingSettings.vue";
 import Warnings from "./Warnings.vue";
+import TripsSettings from "./TripsSettings.vue"; // custom
+import { planNumberLabel } from "@/utils/lmTrips"; // custom
 import formatter from "@/mixins/formatter";
 import collector from "@/mixins/collector";
 import api from "@/api";
@@ -73,6 +86,7 @@ import deepEqual from "@/utils/deepEqual";
 import { debounceLeading } from "@/utils/debounceLeading";
 import { defineComponent, type PropType } from "vue";
 import type {
+	LmTripWindow, // custom
 	CURRENCY,
 	UiForecast,
 	PlanResponse,
@@ -95,6 +109,7 @@ export default defineComponent({
 		ChargingPlanStrategy,
 		ChargingPlansRepeatingSettings: RepeatingSettings,
 		ChargingPlanWarnings: Warnings,
+		TripsSettings, // custom: absences and trips
 	},
 	mixins: [formatter, collector],
 	props: {
@@ -132,6 +147,7 @@ export default defineComponent({
 			staticPlanPreview: {} as StaticPlan,
 			plan: {} as PlanWrapper,
 			activeTab: "time",
+			absences: [] as LmTripWindow[], // custom: absences of the vehicle in the preview
 			nextPlanId: 0,
 			planRequest: 0,
 			updatePlanPreviewDebounced: null as any as () => void,
@@ -165,7 +181,8 @@ export default defineComponent({
 			return this.plan.duration === 0;
 		},
 		nextPlanTitle(): string {
-			return `${this.$t("main.targetCharge.nextPlan")}: #${this.nextPlanId}`;
+			// custom: trips are labelled, not numbered
+			return `${this.$t("main.targetCharge.nextPlan")}: ${planNumberLabel(this.nextPlanId, this.$t("trips.plan"))}`;
 		},
 	},
 	watch: {

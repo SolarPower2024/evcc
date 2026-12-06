@@ -34,6 +34,7 @@ Part 1 describes the features, part 2 how the fork is kept maintainable.
 22. [Test version: data of evcc custom](#22-test-version-data-of-evcc-custom)
 23. [Charge planner power](#23-charge-planner-power)
 24. [Statistics gaps](#24-statistics-gaps)
+25. [Absences and trips](#25-absences-and-trips)
 
 **Part 2: maintenance**
 
@@ -1617,7 +1618,7 @@ the line of the last give back.
   (`dropRollup`, a database without the tables is left as it is; `TestGiveBackDropsRollup`, `TestRollupTableNames`) (the last readings of an existing entity follow only if the
   test version recorded later than the real file, evcc custom carries on from them); peak: per month from the month of `since` the entry with the higher `peak`; devices:
   `configs` replaced; settings: `settings` replaced except `stateKeys` (`keys.go`: statistics and state of
-  the fork keys, `TestForkKeysClassified` makes every key of `core/keys/site_custom.go` a setting or a state);
+  the fork keys, `TestForkKeysClassified` makes every key of `core/keys/site_custom.go` a setting or a state; the per vehicle keys of absences and trips (`lm.trips.`, `lm.tripsource.`, `lm.consumption.`, `lm.range.` plus the name) are settings and replaced with the rest);
   the key `devTransferApplied` (`{at, items}`) is written in the same transaction. An error rolls back. Only
   devices or only settings: the preview warns, references between them may be missing. Tests `TestGiveBack*`,
   `TestSummary`.
@@ -1752,6 +1753,93 @@ single slot, temperature/forecast/home), `TestGapFillHome`, `TestGapFillHomeFloo
 `TestGapFillRestore`, `TestGapFillRetries`, `TestGapFillGivesUp`; `TestGapFillNoShapeNoNight`, `TestGapFillMissingReferenceSlot`, `TestGapFillHomeNeedsAllCounters`, `TestGapFillPreviewInternalCounters`, `TestGapFillSummaryHomePerGap`; ui: `utils/debugGapFill.test.ts`, `debugFeedIn.test.ts`, steps
 `testtools/steps_luecken.mjs` (scenario `luecken`, a gap in the seed data).
 
+## 25. Absences and trips
+
+Per vehicle: when it is away (once or on weekdays), optionally how far it goes.
+The distance becomes battery percent and a goal at the departure, so the car
+leaves with enough charge to come back with a reserve, and the cheap hours before
+the trip are used (the planner alone sees the goal as reached and does not charge
+at noon). Without entries nothing changes: plans, planner and optimizer are as in
+evcc. The names of the entries follow evcc PR 33758 (absence scheduling); the
+distance is the fork's addition.
+
+An entry has an occasion (work, shopping, leisure, trip, other), a departure and
+a return in steps of 15 minutes, on, off, and optionally a distance, a reserve on
+arrival and the switch *round trip* (on by default: the distance counts twice).
+A repeating entry has weekdays and times in its time zone (the return is the next
+time after the departure, after midnight if it is not later); a single entry has
+a date and time for both and may last days. A single entry that has returned is
+dropped at the next save and at the start. *Skip next time* skips only the next
+departure of a repeating entry (`skipDate`, the day of that departure), the
+entry runs again after it. Entries are stored per vehicle as json
+(`lm.trips.<vehicle>`), not in evcc's vehicle settings.
+
+**Where km become percent**, chosen per vehicle (`lm.tripsource.<vehicle>`), no
+automatic switch between them:
+
+| Source | Value | Needs |
+| --- | --- | --- |
+| charging sessions (default) | median of km per percent of the last 30 days: between two sessions the odometer difference over the soc left at the end of one less the soc at the start of the next; a drive outside 1 to 15 km per percent (charged on the way) does not count | at least 3 drives |
+| range | the range the vehicle reports over its soc, kept (`lm.range.<vehicle>`) for the time it is away | the vehicle reports a range |
+| fixed | capacity over the consumption in kWh per 100 km (`lm.consumption.<vehicle>`) | capacity and consumption set |
+
+Without a value for the chosen source a distance has no percent: no goal, the
+dialog says so and takes percent directly (`percent` of the entry, used without km).
+
+**Plans** (`core/loadpoint_trip.go`, the hook in `vehiclePlans` feeds them into
+everything that reads plans: planner, `nextActivePlan`, plan goals of the
+optimizer, preview). An entry with km or percent adds a plan at its departure:
+reserve (the entry's, else the vehicle's minimum soc, else 20 %) plus the percent
+of the trip, at most 100 %. 60 km at 3 km per percent with a reserve of 20 % leave
+with 40 %. A vehicle already above it is not charged. The plan has the id 100 plus
+the number of the entry, evcc's ids stay (1 single, 2 and up repeating). A plan of
+evcc inside an absence that has not begun moves to the departure (plan 80 % at
+07:00, absence from 06:30: 80 % at 06:30). An absence that has begun does nothing:
+a car still plugged in after the departure is plugged in, the normal plans apply and
+evcc counts from the real soc; a plan that is already charging goes on to its goal
+as any plan does after its time.
+
+**Routes** (open like the vehicle plans): `GET` and `POST /api/vehicles/{name}/trips`
+(the whole list; a new entry has id 0), `POST` and `DELETE
+/api/vehicles/{name}/trips/{id}/skip`, `POST /api/vehicles/{name}/tripsource`
+(`{"source","consumption"}`). Home Assistant can set entries from a calendar this way.
+
+**Optimizer** (`core/site_optimizer_trips.go`): the optimizer has no field for a vehicle that is away
+or for the energy a trip uses, it assumes it could charge during the absence. The goals of the
+entries reach it through the plan goals (hook above). So that a plan after the return is not seen
+as reached with energy the trip will use, every goal at or after the return of an entry is raised
+by that trip's energy: 12:00 at 50 %, a trip from 14:00 to 18:00 takes 20 %, the plan wants 45 %
+at 07:00, so the optimizer gets 65 % at 07:00 (and 40 % at the departure, which is not raised) and
+may charge in the cheap hours before the trip, which the planner alone would not (evcc issue 32970).
+It may still plan charging inside the absence for a later plan; then the car is charged after the
+return, as without the entries. The optimizer page (*Optimize*, `SocChart`) shows the real goals,
+the entries of a connected vehicle and by how much the goals after a return were raised
+(`batteryDetail.Trips`, `lm.TripsDetail`); a vehicle that is not connected is not in the optimizer run.
+
+**UI**: one component (`ChargingPlans/TripsSettings.vue`, entries in `TripEntry.vue`) in two places,
+under the strategy in the charging plan window and in the vehicle's dialog (Settings, Vehicles; saved
+vehicles only, the name is `db:<id>`). It lists the entries, the switch "Round trip" (default on), the link
+"Skip next time" and the source of the km conversion; the preview of the plan (`Preview.vue`,
+`TariffChart.vue`, `Tariff/TariffAbsences.vue`) shows the absence as a bracket over the bars with
+"away 07:30 – 17:30" and the bars of the absence red (`var(--bs-danger)`), the charging slots stay
+green. A plan of an entry is called "Trip" instead of "#101". On the optimizer page `SocChart` shades the
+absence, calls the goal "Trip goal" with distance, percent and reserve in its tooltip, and
+`BatteryConfigurationTable` shows by how much the goals were raised (`Optimize/TripRaisedHint.vue`).
+The extra setting `lm.range.<vehicle>` holds the range the vehicle last reported, for the source "range".
+
+Own files: `core/lm/trip.go`, `core/site_trips.go`, `core/loadpoint_trip.go`, `core/site_optimizer_trips.go`,
+`assets/js/utils/lmTrips.ts`, `lmTripsChart.ts`, the components named above.
+Tests: `assets/js/utils/lmTrips.test.ts`, `lmTripsChart.test.ts` (quarter grid, units, brackets, goal at the departure),
+steps `testtools/steps_trips.mjs` (entry in both places, %-display, phone, dark),  `core/lm/trip_test.go` (repeating, time zones and summer time, several days,
+expired, skip, merging, percent, learned consumption with outliers and too few
+drives), `core/loadpoint_trip_test.go` (goal at the departure, round trip, reserve,
+cap, range and learned source, a plan in an absence, an absence that has begun, no
+entries = the plans as before, `TestTripPlanIsRepeatingForEvcc`), `core/site_optimizer_trips_test.go` (the goal after the
+return is raised, the one at the departure and before the return are not, nothing without entries),
+scenario `TestLmOptimizerScenarios/trip` (only with the optimizer: without the raise nothing is charged,
+with it 14 kWh before the departure), `core/site_trips_test.go`
+(routes' methods, numbering, refused entries, restart), `TestCustomRoutesMatch`.
+
 ---
 
 ## Rules
@@ -1795,7 +1883,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 
 | List | Routes |
 |---|---|
-| `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge` |
+| `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge`, `trips`, `tripsset`, `tripskip`, `tripskipclear`, `tripsource` (absences and trips of a vehicle, [section 25](#25-absences-and-trips)) |
 | `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmhomeprofile` (POST, DELETE, csv), `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)`, `gapfillauto` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, charge, energy, each with delete) |
 
 ## Upstream touch points
@@ -1814,10 +1902,10 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `core/metrics/daily.go` | `deleteEegDaily(tx, from, to)` in `deleteDaily`: the cached EEG summary per day goes along with evcc's rolled up days (`core/metrics/eeg_daily_custom.go`, [section 15](#15-energy-community-eeg); contract test `TestEegSummaryDaily`; follows evcc's rollup, see `watch.json`) |
 | `core/metrics/db_flow.go` | `eegFlowPrice(acc, slots, perSlot, from, to)` at the end of `accumulate`: adds the difference of the EEG import price and the battery price to evcc's cost of the consumers and loadpoints (`core/metrics/eeg_flow_custom.go`, [section 15](#15-energy-community-eeg); contract tests `TestEegFlowPriceSumsToCostDelta`, `TestEegFlowPriceWithoutRows` (no price row: evcc's flows), `TestEegFlowPriceInRollup`; follows evcc's `accumulate`, `attribute` and `flowEntity.share`, see `watch.json`) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental` and `peakLimitAvailable` also on the static tab: the battery card links there |
-| `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff` for the grid price, `eegFeedInRates` right after `feedInRates` (the export price with the EEG share, `core/site_optimizer_eeg.go`, [section 15](#15-energy-community-eeg); contract test `TestEegFeedInRatesHookBeforePE`, scenario `TestLmOptimizerScenarios/export_at_the_EEG_price`, follows evcc's `feedInRates` and the `PE` list, see `watch.json`) and `applyLmOptimizerInputs` where the request is assembled (`site_optimizer_request.go`), `lmOptimizerResult` after the solve (`site_optimizer.go`), `lmForecastLowest` for the forecast (`site_optimizer_result.go`) |
+| `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff` for the grid price, `eegFeedInRates` right after `feedInRates` (the export price with the EEG share, `core/site_optimizer_eeg.go`, [section 15](#15-energy-community-eeg); contract test `TestEegFeedInRatesHookBeforePE`, scenario `TestLmOptimizerScenarios/export_at_the_EEG_price`, follows evcc's `feedInRates` and the `PE` list, see `watch.json`) and `applyLmOptimizerInputs` where the request is assembled (`site_optimizer_request.go`), `lmOptimizerResult` after the solve (`site_optimizer.go`), `lmForecastLowest` for the forecast (`site_optimizer_result.go`); the field `Trips` of `batteryDetail` (`// custom`, `tripsDetail`): the absences and trips of a connected vehicle for the optimizer page, set by `applyTripInputs` ([section 25](#25-absences-and-trips); `forkUiHooks`, contract test `TestTripOptimizerHookRuns`) |
 | `core/site/api.go` | embeds `CustomAPI` |
 | `core/loadpoint.go` | `loadpointCustom` field; `setLimit` checks against `lp.lmCircuit()` and calls `done`, evcc's rule that a charging loadpoint keeps its minimum on a full circuit asks `keepsMin` (with the priorities on top, what a higher priority waits for is still shed); three `lp.lmm().Peek*` probes; `pvEnablePhases` (the phases a disabled charger starts on) decides on `enablePhaseCurrents`, `pvMaxCurrent` then takes the limits of those phases; 1p currents: restore and publish calls, phase scaling (`pvScalePhases`, `pvMaxCurrent`, `fastChargingPhases`, `boostPower`) asks `effectiveMinCurrentFor`/`effectiveMaxCurrentFor` (the 1p check in `pvScalePhases` through `min1pCurrentOr`: evcc's `minCurrent` without 1p values), `scalePhases` drops to `minCurrentScaleUp` before scaling up (3p min if above the 1p min), `pvMaxCurrent` projects a pending 1p switch with `projectPhaseSwitch1p` (wraps evcc's `projectPhaseSwitch`), `holdStage` (in front of the disable branch, behind the always-charge/battery return) keeps a heater in stages on its running stages until the disable delay has passed, the phase timers take `phaseScaleDelay` (scaling down: `phaseScaleDelay1p`, the disable delay when 1p is not sustainable and evcc disables instead), `batterySupported` projects a pending 1p switch with `projectPhaseSwitch1p`; `publishStages` after `publishPhaseSwitch`; `publishChargePower` instead of publishing `chargePower`, `meteredPower` for the energy collector and the charge rater (heater in stages without a power sensor); `NewLoadpointFromConfig` leaves out evcc's warning "poll mode may deplete your battery" (marked `// custom: warned in Prepare`, checked as a text mark in `forkUiHooks`, `TestLoadConfigDoesNotWarnPollMode`), `Prepare` calls `warnPollMode` in place of that warning (a vehicle from Home Assistant is polled from Home Assistant only: the warning stays only if a vehicle of the site is not one; none: silent; `TestWarnPollMode`, `TestWarnPollModeHomeAssistantTypes`, `TestWarnPollModeBehindWrapper`); `syncCharger` leaves out evcc's warning "current mismatch" in the branch that reads the current back from the charger when `isStagesCharger()` (a heater in stages reports its own current on purpose; the current is still adopted and published; contract test `TestSyncChargerStagesNoMismatchWarning`, other chargers keep the warning) |
-| `core/loadpoint_effective.go` | `effectiveMinCurrent`/`effectiveMaxCurrent` split per phase count (as in evcc PR 32505), min/max power use it |
+| `core/loadpoint_effective.go` | `effectiveMinCurrent`/`effectiveMaxCurrent` split per phase count (as in evcc PR 32505), min/max power use it; `plans = lp.tripPlans(v, days, plans)` before the return of `vehiclePlans`: adds the plans of the vehicle's absences and trips and moves plans that fall into an absence to its departure (`core/loadpoint_trip.go`, [section 25](#25-absences-and-trips); contract tests `TestTripPlansWithoutEntriesChangeNothing`, `TestTripPlanIsRepeatingForEvcc`, `TestForkHooksInPlace`; follows evcc's `vehiclePlans` and the plan ids, see `watch.json`) |
 | `core/loadpoint_plan.go` | `GetPlanRequiredDuration` takes the plan power: `maxPower, _ = lp.PlanPower(maxPower)` in front of its lock (`core/loadpoint_planpower.go`, [section 23](#23-charge-planner-power); contract test `TestGetPlanRequiredDurationPlanPower`, `TestForkHooksInPlace`) |
 | `server/http_loadpoint_handler.go` | `planHandler` and `staticPlanPreviewHandler`: `planPowerOf(lp, lp.EffectiveMaxPower())` gives the power and the reason, the answer goes through `planWithReason`/`planPreviewWithReason`, which embed evcc's response and add `powerReason` (`peak`, `circuit`, missing if nothing limits; not on the optimizer's plan); evcc's types and `loadpoint.API` stay (`server/http_loadpoint_planpower.go`; contract tests `TestPlanRoutesPlanPower`, `TestPlanRouteOptimizerHasNoReason`) |
 | `core/loadpoint/config.go`, `server/http_config_loadpoint_handler.go` | `PhaseSwitchConfig` in the dynamic config, applied after min/max current, read back for the ui |
@@ -1851,7 +1939,10 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/components/Energy/GroupChart.vue` | `entryColors`: a series with a color of its own (`HistorySeries.color`, the EEG import) keeps it in a group without color picker, the other series are graded as before among themselves (`ownSeriesColors` in `feedInEeg.ts`); contract test `TestForkHooksInPlace` and `feedInEeg.test.ts` |
 | `assets/js/i18n.ts` | `forkTexts` (`i18nFork.ts`) on the messages of every locale: evcc keys the fork words differently get the text of a fork key, the json files keep evcc's text; *Verbrauch* of the energy page (consumers card, overview legend) and of the optimizer chart reads *Hausverbrauch* (`energy.forkText.homeConsumption`): it is the house without loadpoints; contract tests `i18nFork.test.ts`, `TestForkHooksInPlace` |
 | `assets/js/utils/version.ts`, `assets/js/components/AboutModal.vue` | `getShortVersion` drops a leading `v` before it sets one: the fork's tags (`v0.317.1-lm2`) carry it and the more menu and the about dialog showed `vv0.317.1-lm2`; the dialog shows the version as text, the evcc release page of the fork's tag does not exist (nightly keeps its commit link) |
-| `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `PlanWrapper.powerReason` |
+| `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `PlanWrapper.powerReason`; `Slot.absent`, `BatteryDetail.trips` ([section 25](#25-absences-and-trips)) |
+| `assets/js/components/ChargingPlans/PlansSettings.vue`, `assets/js/components/ChargingPlans/Preview.vue`, `assets/js/components/Tariff/TariffChart.vue` | absences and trips: `<TripsSettings>` under the strategy, `absences` handed to the preview and on to `<TariffAbsences>` in the chart, `absent` per slot, the plan of an entry is named "Trip" ([section 25](#25-absences-and-trips); `forkUiHooks`, `TestForkHooksInPlace`) |
+| `assets/js/components/Config/VehicleModal.vue` | `<TripsSettings>` in the slot `post-content` of a saved vehicle (second entry point, same component; `forkUiHooks`) |
+| `assets/js/components/Optimize/SocChart.vue`, `assets/js/components/Optimize/BatteryConfigurationTable.vue`, `assets/js/views/Optimize.vue` | absences and trips on the optimizer page: shaded absence and labelled goal in `SocChart` (entry gets `trips`), `<TripRaisedHint>` in the goals cell (`forkUiHooks`) |
 | `core/circuit/circuit_test.go`, `core/loadpoint_circuit_test.go`, `core/site_circuits_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them: the peak limit as a column of `TestHEMSConsumptionClamp`, the circuit calls of `core/lm` in the mocks, the battery among the circuit loads (`loadRecorder`), `TestCollectorDailyPeakEnergy` for the month peak, the fork tag with a v |
 | `i18n/de.json`, `i18n/en.json` | added texts only |
 
@@ -1874,6 +1965,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | statistics gaps | `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/collector_gap_custom.go`, `assets/js/utils/debugGapFill.ts` (the section itself is in `DebugModal.vue`) |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue`, `assets/js/components/Config/DebugSnow.vue` (the section in the debug dialog) |
 | split grid tariff | `templates/definition/tariff/fixed-netz.yaml`, `tariff/fixed_netz_test.go`, `assets/js/utils/lmGridTariff.ts`, `assets/js/components/Config/GridFeeZonesField.vue`, `GridFeeZoneForm.vue`, `GridFeeZoneSummary.vue` |
+| absences and trips | `core/lm/trip.go`, `core/site_trips.go`, `core/loadpoint_trip.go`, `core/site_optimizer_trips.go`, `assets/js/utils/lmTrips.ts`, `assets/js/utils/lmTripsChart.ts`, `assets/js/components/ChargingPlans/TripsSettings.vue`, `TripEntry.vue`, `assets/js/components/Tariff/TariffAbsences.vue`, `assets/js/components/Optimize/TripRaisedHint.vue` |
 | charge planner | `core/site_planpower.go`, `core/loadpoint_planpower.go`, `server/http_loadpoint_planpower.go`, `assets/js/components/ChargingPlans/PlanPowerHint.vue` |
 | optimizer | `core/site_optimizer_lm.go`, `core/site_optimizer_gate.go`, `core/site_optimizer_reserve_pass.go`, `core/site_optimizer_soc_pass.go`, `core/site_lm_export_forecast.go`, `tariff/homeassistant_forecast.go`, `templates/definition/tariff/homeassistant-forecast.yaml` |
 | test version | `core/devtransfer/`, `server/http_custom_devtransfer.go`, `assets/js/utils/debugDevTransfer.ts`, `assets/js/components/Config/DebugDevTransfer.vue` |

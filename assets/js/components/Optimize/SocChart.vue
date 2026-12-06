@@ -30,6 +30,9 @@ import type { EvoptData } from "./TimeSeriesDataTable.vue";
 import LegendList from "../Sessions/LegendList.vue";
 import type { Legend } from "../Sessions/types";
 import { slotTimes, transientHoverDot } from "./chart";
+import { tripAtGoal, tripMarkArea, tripRows } from "@/utils/lmTripsChart"; // custom
+import { distanceUnit, distanceValue } from "@/units"; // custom
+import type { LmTripsDetail } from "@/types/evcc-lm"; // custom
 
 export interface SocChartEntry {
 	index: number; // index into evopt.res.batteries
@@ -37,6 +40,7 @@ export interface SocChartEntry {
 	capacity: number; // kWh
 	color: string;
 	planGoals?: { time: string; soc: number }[];
+	trips?: LmTripsDetail; // custom: absences and trips of the vehicle
 }
 
 export default defineComponent({
@@ -170,6 +174,12 @@ export default defineComponent({
 							label: { show: false },
 							silent: true,
 						},
+						// custom: absences and trips of the vehicle, see core/lm/README.md (absences and trips)
+						...tripMarkArea(
+							this.entry.trips,
+							(t) => this.$t(`trips.occasions.${t.occasion}`),
+							dimColor(colors.muted || this.entry.color) || ""
+						),
 						// ring at the goal, value pill at the bottom of the plot
 						markPoint: {
 							data: this.goals.flatMap(([t, soc], i) => {
@@ -229,9 +239,26 @@ export default defineComponent({
 			if (!goal) {
 				return tooltipTable(head, [{ values: [this.fmtPercentage(v)] }]);
 			}
+			// custom: the goal of a trip is labelled
+			const trip = tripAtGoal(this.entry.trips, goal[0]);
 			return tooltipTable(head, [
 				{ name: "Charge", values: [this.fmtPercentage(v)] },
-				{ name: "Goal", values: [this.fmtPercentage(goal[1])] },
+				{
+					name: trip ? this.$t("trips.optimizer.goal") : "Goal",
+					values: [this.fmtPercentage(goal[1])],
+				},
+				...(trip
+					? tripRows(
+							trip,
+							{
+								distance: this.$t("trips.distance"),
+								need: this.$t("trips.optimizer.need"),
+								reserve: this.$t("trips.optimizer.reserve"),
+							},
+							(p) => this.fmtPercentage(p),
+							(km) => `${this.fmtNumber(distanceValue(km), 0)} ${distanceUnit()}`
+						)
+					: []),
 			]);
 		},
 	},
