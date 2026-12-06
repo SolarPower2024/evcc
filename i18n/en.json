@@ -1984,6 +1984,9 @@
       "eeg": "EEG",
       "revenue": "EEG revenue"
     },
+    "gridCharge": {
+      "battery": "Battery grid charging"
+    },
     "eegSummary": {
       "consumption": "Consumption",
       "export": "EEG export",

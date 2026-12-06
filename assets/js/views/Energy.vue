@@ -510,6 +510,16 @@ import {
 	type FeedInSplit,
 	type FeedInSplitTotals,
 } from "../components/Energy/feedInEeg";
+// custom: battery grid charging in orange, see core/metrics/gridcharge_custom.go
+import {
+	gridChargeLegends,
+	gridChargeOverview,
+	gridChargeSeries,
+	loadGridCharge,
+	splitGridCharge,
+	type GridChargeBucket,
+	type GridChargeSplit,
+} from "../components/Energy/gridCharge";
 import { eegActive } from "../utils/eeg";
 import { loadEegSummary, eegSummaryOf, type EegSummary } from "../components/Energy/eegSummary";
 import settings from "../settings";
@@ -635,6 +645,7 @@ export default defineComponent({
 			startDate: new Date(2020, 0, 1),
 			feedInSplit: [] as FeedInSplit[], // custom: see feedInEeg.ts
 			eegSummary: null as EegSummary | null, // custom: see eegSummary.ts
+			gridCharge: [] as GridChargeBucket[], // custom: see gridCharge.ts
 		};
 	},
 	head() {
@@ -1029,7 +1040,7 @@ export default defineComponent({
 			const exportUp = (t: string) => Math.min(pv(t), gridOut(t));
 			const batUp = (t: string) => Math.min(batIn(t), Math.max(0, pv(t) - gridOut(t)));
 			const selfUp = (t: string) => Math.max(0, pv(t) - gridOut(t) - batIn(t));
-			return [
+			const series = [
 				build(this.$t("main.energyflow.selfConsumption"), groupColor("pv"), selfUp),
 				build(this.$t("energy.flow.batteryCharge"), groupColor("battery"), batUp),
 				build(
@@ -1041,6 +1052,12 @@ export default defineComponent({
 				build(this.$t("energy.flow.grid"), colors.grid || "", () => 0, gridIn),
 				build(this.$t("energy.flow.export"), colors.export || "", exportUp),
 			];
+			// custom: battery grid charging below the grid import, see gridCharge.ts
+			return gridChargeOverview(
+				series,
+				this.gridChargeSplit,
+				this.$t("energy.gridCharge.battery")
+			);
 		},
 		stackLegends(): Legend[] {
 			// the usage stack carries consumption as two series, one entity in the legend
@@ -1050,12 +1067,12 @@ export default defineComponent({
 					.filter((x) => entity(x) === entity(s))
 					.flatMap((x) => x.data)
 					.reduce((acc, slot) => acc + slot.energy + slot.returnEnergy, 0);
-			const [self, charge, discharge, gridImport, gridExport] = this.flowSeries;
+			const [self, charge, discharge, gridImport, gridExport, gridCharge] = this.flowSeries; // custom: gridCharge, see gridCharge.ts
 			// both read top down like their stack
 			const ordered =
 				this.overview === OVERVIEW_VIEW.USAGE
 					? [...this.usageSeries].reverse()
-					: [gridExport, charge, self, discharge, gridImport];
+					: [gridExport, charge, self, discharge, gridImport, gridCharge];
 			return ordered
 				.filter(
 					(s, i): s is HistorySeries =>
@@ -1216,8 +1233,23 @@ export default defineComponent({
 		importEegSplit(): FeedInSplit[] {
 			return store.state.eeg?.importEntity ? this.feedInSplit : [];
 		},
+		// custom: the battery part of the import in orange, see gridCharge.ts
+		gridChargeSplit(): GridChargeSplit {
+			return splitGridCharge(this.gridSeries, this.gridCharge);
+		},
+		// custom: the calendar view of the grid card stays as it is
+		gridChargeCard(): GridChargeSplit {
+			return this.gridDaily
+				? { grid: this.gridSeries, slots: [], total: 0 }
+				: this.gridChargeSplit;
+		},
 		gridChartSeries(): HistorySeries[] {
-			return importEegSeries(this.gridSeries, this.importEegSplit);
+			const grid = gridChargeSeries(
+				this.gridChargeSplit,
+				this.gridSeries,
+				this.$t("energy.gridCharge.battery")
+			); // custom
+			return importEegSeries(grid, this.importEegSplit);
 		},
 		// with the price overlay on, both prices as lines with their range over the period
 		gridLegends(): Legend[] {
@@ -1236,7 +1268,7 @@ export default defineComponent({
 				{
 					label: this.$t("energy.grid.import"),
 					color: colors.grid || "",
-					value: this.fmtKWh(this.gridImport),
+					value: this.fmtKWh(this.gridImport - this.gridChargeCard.total), // custom: without the battery part
 					...pick("import"),
 				},
 			];
@@ -1248,6 +1280,13 @@ export default defineComponent({
 					(key) => this.$t(key),
 					this.fmtKWh
 				);
+			// custom: the battery part of the import, see gridCharge.ts
+			list = gridChargeLegends(
+				list,
+				this.gridChargeCard,
+				this.$t("energy.gridCharge.battery"),
+				this.fmtKWh
+			);
 			const prices = this.gridPrices;
 			const range = (band: PriceBand) => {
 				const known = (v: (number | null)[]) => v.filter((x): x is number => x !== null);
@@ -1693,6 +1732,7 @@ export default defineComponent({
 			const span = this.requested;
 			this.eegSummary = null; // custom: no summary of another period
 			this.loadFeedInSplit(requestKey, span); // custom: see feedInEeg.ts
+			this.loadGridCharge(requestKey, span); // custom: see gridCharge.ts
 			try {
 				const [flow, energy, tariffs] = await Promise.all([
 					this.fetchFlow(span.from, span.to),
@@ -1724,6 +1764,11 @@ export default defineComponent({
 					this.holdUntil = performance.now() + 700;
 				}
 			}
+		},
+		// custom: the battery part of the grid import, see gridCharge.ts
+		async loadGridCharge(requestKey: string, span: Span) {
+			const charge = await loadGridCharge(span.from, span.to, aggregateOf(span.period));
+			if (requestKey === this.fetchKey) this.gridCharge = charge;
 		},
 		// custom: export split by feed-in tariff, only with an EEG counter
 		async loadFeedInSplit(requestKey: string, span: Span) {

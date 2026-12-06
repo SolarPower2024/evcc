@@ -1027,6 +1027,23 @@ supplier only).
 See `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`,
 `core/metrics/feedin_eeg_custom.go`.
 
+### Battery grid charging on the energy page
+
+The part of the grid import that charged the home battery is shown in orange
+(*Netzladen Batterie*, en *Battery grid charging*) in the overview (*Übersicht*,
+below the grid import) and in the grid card (*Netz*, a bar of its own like the EEG
+import); the grid import loses that part, so the sum stays. The *Verbrauch* and
+*Fluss* views, the calendar view of the grid card and the cost tiles stay as they
+are. Without a battery or without grid charging in the period nothing changes.
+
+`GET /api/gridcharge?from&to&aggregate` returns per bucket the flow grid > battery
+of evcc's attribution (`attribute`, `core/metrics/gridcharge_custom.go`), summed
+over the quarter hours of the bucket: the grid feeds home first, then the battery
+(a month or year bar is the sum of its quarter hours, not a calculation on its
+totals). It is a calculation like in the flow diagram, not a measurement; no
+database column, so it applies to all stored days. The page splits the series in
+`components/Energy/gridCharge.ts`; the color is evcc's `--evcc-orange`.
+
 ## 16. Optimizer inputs
 
 The optimizer plans battery and vehicle charging and today advises (soc
@@ -1648,7 +1665,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 
 | List | Routes |
 |---|---|
-| `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary` |
+| `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge` |
 | `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmhomeprofile` (POST, DELETE, csv), `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, charge, energy, each with delete) |
 
 ## Upstream touch points
@@ -1696,7 +1713,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/components/Config/PropertyField.vue` | `GridFeeZonesField` (`GridFeeZonesField.vue`) for the param `gridfeeZones` of the template `fixed-netz`, before evcc's zones field (contract test `TestGridFeeZonesHook`) |
 | `assets/js/components/ChargingPlans/Preview.vue`, `PlansSettings.vue` | `PlanPowerHint` (`PlanPowerHint.vue`, "(Peak-Grenze)"/"(Lastmanagement)" behind the power of the plan preview, only with a reason), `PlansSettings` hands `plan.powerReason` on (contract tests `PlanPowerHint.test.ts`, `TestForkHooksInPlace`) |
 | `assets/js/components/Energyflow/Energyflow.vue` | "(Netzladen)" label (`batteryChargeLabelKey` in `utils/lmEnergyflow.ts`) |
-| `assets/js/views/Energy.vue`, `assets/js/components/Energy/GridStats.vue` | EEG split of the grid revenue tiles, meters without the EEG counters, the EEG import as a series and legend entry of the grid chart (`gridChartSeries`, `importEegLegends`; chart and legend of the export as upstream); the EEG revenue tile selects the export side; `loadFeedInSplit` also fetches `eegsummary` (`eegSummaryActive`, the `:eeg` prop of the summary); the logic (`feedInEegStats`, `isExportKey`, `feedInEegExportKey`, `importEegSeries`, `importEegLegends`, `loadFeedInSplit`) is in `feedInEeg.ts`, the files only call it |
+| `assets/js/views/Energy.vue`, `assets/js/components/Energy/GridStats.vue` | EEG split of the grid revenue tiles, meters without the EEG counters, the EEG import as a series and legend entry of the grid chart (`gridChartSeries`, `importEegLegends`; chart and legend of the export as upstream); the EEG revenue tile selects the export side; `loadFeedInSplit` also fetches `eegsummary` (`eegSummaryActive`, the `:eeg` prop of the summary); the logic (`feedInEegStats`, `isExportKey`, `feedInEegExportKey`, `importEegSeries`, `importEegLegends`, `loadFeedInSplit`) is in `feedInEeg.ts`, the files only call it; battery grid charging in orange: `gridChargeOverview` (the overview's series, `flowSeries`/`stackLegends`), `gridChargeSeries`, `gridChargeLegends`, `gridChargeCard`, `loadGridCharge` (logic in `gridCharge.ts`, contract tests `gridCharge.test.ts`, `TestForkHooksInPlace`) |
 | `assets/js/components/Energy/Summary.vue` | the summary of the energy page: `eeg` prop; `ring()` takes its total and parts from `eegRing` (the production ring shows the own pv and splits the export, the consumption ring gets the EEG import as a part of its own), the end of `stats` goes through `eegStats` (subline of the autarky, savings with the EEG import price), with the EEG a wrapped label keeps its dot on the first line (`eeg-dot`), the label of the production part is *Verbrauch* (`energy.eegSummary.consumption`; evcc's `selfConsumption` stays on the home page); the logic is in `eegSummary.ts`; the parts are taken by position (used, battery, export / pv, battery, grid), contract tests `eegSummary.test.ts`, `TestForkHooksInPlace` |
 | `assets/js/components/Energy/GroupChart.vue` | `entryColors`: a series with a color of its own (`HistorySeries.color`, the EEG import) keeps it in a group without color picker, the other series are graded as before among themselves (`ownSeriesColors` in `feedInEeg.ts`); contract test `TestForkHooksInPlace` and `feedInEeg.test.ts` |
 | `assets/js/utils/version.ts`, `assets/js/components/AboutModal.vue` | `getShortVersion` drops a leading `v` before it sets one: the fork's tags (`v0.317.1-lm2`) carry it and the more menu and the about dialog showed `vv0.317.1-lm2`; the dialog shows the version as text, the evcc release page of the fork's tag does not exist (nightly keeps its commit link) |

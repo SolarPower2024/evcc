@@ -61,7 +61,7 @@ var customOperateRoutes = []string{
 	"batterysocgridcharge", "batterysocgridchargestart", "batterysocgridchargestop",
 	"batterygridchargeonce", "batterygridchargeonceuntil", "batterygridchargeoncecancel",
 	"lmprofileapply", "snowcover", "snowauto",
-	"peakshaving", "peakshavingreserve", "peakshavingevents", "feedinsplit", "eegsummary",
+	"peakshaving", "peakshavingreserve", "peakshavingevents", "feedinsplit", "eegsummary", "gridcharge",
 }
 
 // customAuth is the authentication of the http server, set by
@@ -201,6 +201,7 @@ func customSiteRoutes(site site.API) map[string]route {
 		// energy community (EEG): counters and prices, see core/site_eeg.go
 		"eeg":         {"POST", "/eeg", eegHandler(site)},
 		"feedinsplit": {"GET", "/feedinsplit", feedInSplitHandler},
+		"gridcharge":  {"GET", "/gridcharge", gridChargeHandler},
 		"eegsummary":  {"GET", "/eegsummary", eegSummaryHandler},
 
 		// the events of the peak status in the battery page, see core/site_lm_events.go
@@ -597,6 +598,37 @@ func eegSummaryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := metrics.QueryEegSummary(from, to)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	cacheUntilNextSlot(w)
+	jsonWrite(w, res)
+}
+
+// gridChargeHandler returns the grid energy that charged the home battery in the
+// buckets of the energy history
+func gridChargeHandler(w http.ResponseWriter, r *http.Request) {
+	from, to, ok := historyRange(w, r)
+	if !ok {
+		return
+	}
+
+	if to.IsZero() {
+		to = time.Now().AddDate(0, 0, 1)
+	}
+
+	aggregate := r.URL.Query().Get("aggregate")
+	if aggregate == "" {
+		aggregate = "15m"
+	}
+
+	res, err := metrics.QueryGridCharge(from, to, aggregate)
+	if errors.Is(err, metrics.ErrInvalidAggregate) {
+		jsonError(w, http.StatusBadRequest, err)
+		return
+	}
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err)
 		return

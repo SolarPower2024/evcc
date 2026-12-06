@@ -1807,6 +1807,9 @@
       "eeg": "EEG",
       "revenue": "EEG-Vergütung"
     },
+    "gridCharge": {
+      "battery": "Netzladen Batterie"
+    },
     "eegSummary": {
       "consumption": "Verbrauch",
       "export": "EEG-Einspeisung",

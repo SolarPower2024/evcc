@@ -249,6 +249,12 @@
       "paths": ["core/site_battery.go", "meter/"]
     },
     {
+      "name": "Energieseite: Batterie-Netzladen",
+      "files": ["core/metrics/gridcharge_custom.go"],
+      "keywords": ["gridCharge", "batteryGridCharge"],
+      "paths": ["core/metrics/db_flow.go", "assets/js/views/Energy.vue", "assets/js/components/Energy/"]
+    },
+    {
       "name": "Grundlagen, auf denen der Fork aufbaut",
       "files": ["core/loadpoint_lm.go"],
       "prs": [30367]

@@ -127,6 +127,7 @@ var customRouteSamples = map[string]string{
 	"eeg":                           "/eeg",
 	"feedinsplit":                   "/feedinsplit?from=2026-09-01&to=2026-10-01&aggregate=day",
 	"eegsummary":                    "/eegsummary?from=2026-09-01T00:00:00Z&to=2026-10-01T00:00:00Z",
+	"gridcharge":                    "/gridcharge?from=2026-09-01&to=2026-10-01&aggregate=day",
 	"logfile":                       "/logfile",
 	"logfileset":                    "/logfile",
 	"logfiledownload":               "/logfile/files/evcc-2026-10-05.log",
