@@ -134,7 +134,9 @@ describe("loadFeedInSplit", () => {
   test("a failing request is empty", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(api.get).mockRejectedValueOnce(new Error("x"));
-    expect(await loadFeedInSplit(from, to, "day", "sensor.eeg")).toEqual([]);
+    const onError = vi.fn();
+    expect(await loadFeedInSplit(from, to, "day", "sensor.eeg", onError)).toEqual([]);
+    expect(onError).toHaveBeenCalledOnce();
   });
 });
 

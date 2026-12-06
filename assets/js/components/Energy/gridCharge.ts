@@ -46,16 +46,18 @@ export async function fetchGridCharge(
 }
 
 // The battery part per bucket, empty when it cannot be read (the page then shows the
-// grid as a whole).
+// grid as a whole and onError says so).
 export async function loadGridCharge(
   from: Date,
   to: Date,
-  aggregate: string
+  aggregate: string,
+  onError?: () => void
 ): Promise<GridChargeBucket[]> {
   try {
     return await fetchGridCharge(from, to, aggregate);
   } catch (e) {
     console.error("Failed to load grid charge", e);
+    onError?.();
     return [];
   }
 }

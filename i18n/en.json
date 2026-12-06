@@ -2003,6 +2003,9 @@
     "gridCharge": {
       "battery": "Battery grid charging"
     },
+    "forkData": {
+      "loadFailed": "Grid charging or EEG values could not be loaded, the grid import is not split."
+    },
     "eegSummary": {
       "consumption": "Consumption",
       "export": "EEG export",

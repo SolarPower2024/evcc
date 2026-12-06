@@ -185,18 +185,21 @@ export function importEegLegends(
 }
 
 // The split of the export and the EEG import for the period, empty without an EEG
-// counter or when it cannot be read (the page then shows the grid as a whole).
+// counter or when it cannot be read (the page then shows the grid as a whole and
+// onError says so).
 export async function loadFeedInSplit(
   from: Date,
   to: Date,
   aggregate: string,
-  entity: string | undefined
+  entity: string | undefined,
+  onError?: () => void
 ): Promise<FeedInSplit[]> {
   if (!entity) return [];
   try {
     return await fetchFeedInSplit(from, to, aggregate);
   } catch (e) {
     console.error("Failed to load feed-in split", e);
+    onError?.();
     return [];
   }
 }

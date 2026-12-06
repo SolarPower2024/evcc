@@ -291,6 +291,8 @@ describe("loadGridCharge", () => {
   test("an error leaves the grid as a whole", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(api.get).mockRejectedValueOnce(new Error("x"));
-    expect(await loadGridCharge(new Date(t1), new Date(t3), "15m")).toEqual([]);
+    const onError = vi.fn();
+    expect(await loadGridCharge(new Date(t1), new Date(t3), "15m", onError)).toEqual([]);
+    expect(onError).toHaveBeenCalledOnce();
   });
 });

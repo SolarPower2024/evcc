@@ -54,7 +54,8 @@ const zero: EegSummary = {
 export async function loadEegSummary(
   from: Date,
   to: Date,
-  eeg: EegState | undefined
+  eeg: EegState | undefined,
+  onError?: () => void
 ): Promise<EegSummary | null> {
   if (!eegActive(eeg, "import") && !eegActive(eeg, "export")) return null;
   try {
@@ -64,6 +65,7 @@ export async function loadEegSummary(
     return { ...zero, ...res.data };
   } catch (e) {
     console.error("Failed to load eeg summary", e);
+    onError?.();
     return null;
   }
 }

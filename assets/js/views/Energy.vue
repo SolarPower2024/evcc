@@ -60,6 +60,14 @@
 						:currency="currency"
 						:eeg="eegSummaryActive"
 					/>
+					<!-- custom: a failed request of the fork, see energyFork.ts -->
+					<p
+						v-if="forkLoadFailed"
+						class="small text-muted"
+						data-testid="energy-fork-failed"
+					>
+						{{ $t("energy.forkData.loadFailed") }}
+					</p>
 					<!-- custom: title, parent and @parent for a tapped legend entry, see overviewFocus.ts -->
 					<Card
 						:title="overviewFocusLabel || overviewTitle"

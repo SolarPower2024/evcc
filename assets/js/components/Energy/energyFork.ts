@@ -54,6 +54,7 @@ export default defineComponent({
       eegSummary: null as EegSummary | null, // see eegSummary.ts
       gridCharge: [] as GridChargeBucket[], // see gridCharge.ts
       forkRequest: null as ForkRequest | null, // the last request, for a reload
+      forkLoadFailed: false, // a request of the fork failed: the page says so
     };
   },
   computed: {
@@ -131,12 +132,19 @@ export default defineComponent({
       this.forkRequest = req;
       this.eegSummary = null;
       this.gridCharge = [];
+      this.forkLoadFailed = false;
       this.loadFeedInSplit(req);
       this.loadGridCharge(req);
     },
+    // a failed request of the period on screen
+    forkFailed(req: ForkRequest) {
+      return () => {
+        if (req.key === page(this).fetchKey) this.forkLoadFailed = true;
+      };
+    },
     // the battery part of the grid import, see gridCharge.ts
     async loadGridCharge(req: ForkRequest) {
-      const charge = await loadGridCharge(req.from, req.to, req.aggregate);
+      const charge = await loadGridCharge(req.from, req.to, req.aggregate, this.forkFailed(req));
       if (req.key === page(this).fetchKey) this.gridCharge = charge;
     },
     // export split by feed-in tariff, only with an EEG counter, and the EEG summary
@@ -146,10 +154,11 @@ export default defineComponent({
         req.from,
         req.to,
         req.aggregate,
-        eeg?.exportEntity || eeg?.importEntity
+        eeg?.exportEntity || eeg?.importEntity,
+        this.forkFailed(req)
       );
       if (req.key === page(this).fetchKey) this.feedInSplit = split;
-      const summary = await loadEegSummary(req.from, req.to, store.state.eeg);
+      const summary = await loadEegSummary(req.from, req.to, store.state.eeg, this.forkFailed(req));
       if (req.key === page(this).fetchKey) this.eegSummary = summary;
     },
   },
