@@ -112,10 +112,11 @@ func TestSnowCoverAutoOff(t *testing.T) {
 	}
 	site.Meters.PVMetersRef = []string{"pv"}
 
-	// slot sets the energies of the running slot in Wh
+	// slot sets the energies of the running slot in Wh, the forecast the way
+	// the hook in solarDetails stores it
 	slot := func(pvWh, fcstWh float64) {
 		require.NoError(t, pv.SetEnergy(pvWh/1e3))
-		require.NoError(t, fc.SetEnergy(fcstWh/1e3))
+		require.NoError(t, fc.SetEnergy(site.snowForecastEnergy(fcstWh/1e3, clk.Now())))
 	}
 	// next completes the running slot, the controller rates it twice
 	next := func() {
@@ -206,10 +207,10 @@ func TestSnowCoverStaysForComingSnow(t *testing.T) {
 
 	free := func() {
 		require.NoError(t, pv.SetEnergy(0.3))
-		require.NoError(t, fc.SetEnergy(0.3))
+		require.NoError(t, fc.SetEnergy(site.snowForecastEnergy(0.3, clk.Now())))
 		clk.Add(15 * time.Minute)
 		require.NoError(t, pv.SetEnergy(0))
-		require.NoError(t, fc.SetEnergy(0))
+		require.NoError(t, fc.SetEnergy(site.snowForecastEnergy(0, clk.Now())))
 		site.updateSnowCover(clk.Now())
 	}
 
@@ -241,4 +242,105 @@ func TestSnowCoverNeedsMeterAndForecast(t *testing.T) {
 	site.updateSnowCover(time.Now())
 	assert.True(t, site.GetSnowCover())
 	assert.True(t, site.snow().slot.IsZero())
+}
+
+// Contract of the hook in solarDetails: the collector stores 0 while the switch
+// is on and the forecast otherwise, evcc's collector keeps what was set last in
+// the slot, and the rating still sees the real forecast.
+func TestSnowForecastEnergyStored(t *testing.T) {
+	keepSettings(t)
+
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 1, 10, 10, 0, 0, 0, time.UTC))
+
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	t.Cleanup(func() { db.Instance = nil })
+	require.NoError(t, metrics.SetupSchema())
+
+	fc, err := metrics.NewCollector(metrics.Forecast, metrics.Forecast, "", metrics.WithClock(clk))
+	require.NoError(t, err)
+
+	site := &Site{log: util.NewLogger("test"), valueChan: make(chan util.Param, 16)}
+
+	// store sets the running slot's forecast of 0.3 kWh as the hook does and
+	// completes the slot, the stored value of the completed slot in kWh
+	store := func() float64 {
+		require.NoError(t, fc.SetEnergy(site.snowForecastEnergy(0.3, clk.Now())))
+		clk.Add(15 * time.Minute)
+		require.NoError(t, fc.SetEnergy(site.snowForecastEnergy(0.2, clk.Now())))
+		v, ok := fc.LastSlotEnergy()
+		require.True(t, ok)
+		return v
+	}
+
+	assert.InDelta(t, 0.3, store(), 1e-9, "off: the forecast")
+
+	site.setSnowCover(true, false)
+	assert.InDelta(t, 0, store(), 1e-9, "on: 0")
+	fcst, ok := site.snowForecastSlot(clk.Now().Truncate(15 * time.Minute).Add(-15 * time.Minute))
+	assert.True(t, ok)
+	assert.InDelta(t, 300, fcst, 1e-9, "the real forecast in Wh")
+
+	site.setSnowCover(false, false)
+	assert.InDelta(t, 0.2, site.snowForecastEnergy(0.2, clk.Now()), 1e-9, "off again")
+}
+
+// TestSnowForecastSlotRestart: after a restart or a gap the completed slot is
+// not known and the slot is not rated, the count stays
+func TestSnowForecastSlotRestart(t *testing.T) {
+	site := &Site{log: util.NewLogger("test")}
+	t0 := time.Date(2026, 1, 10, 10, 0, 0, 0, time.UTC)
+
+	_, ok := site.snowForecastSlot(t0)
+	assert.False(t, ok, "nothing seen")
+
+	site.snowForecastEnergy(0.4, t0.Add(5*time.Minute)) // first slot after the start
+	_, ok = site.snowForecastSlot(t0)
+	assert.False(t, ok, "the running slot is not completed")
+
+	site.snowForecastEnergy(0.5, t0.Add(20*time.Minute))
+	v, ok := site.snowForecastSlot(t0)
+	assert.True(t, ok)
+	assert.InDelta(t, 400, v, 1e-9)
+
+	// a gap of two slots
+	site.snowForecastEnergy(0.5, t0.Add(65*time.Minute))
+	_, ok = site.snowForecastSlot(t0.Add(45 * time.Minute))
+	assert.False(t, ok)
+	_, ok = site.snowForecastSlot(t0.Add(15 * time.Minute))
+	assert.False(t, ok)
+}
+
+// TestSnowCoverNoForecastNoRating: switch on, collectors have the pv slot but
+// the forecast was never seen (restart): not rated, the count stays
+func TestSnowCoverNoForecastNoRating(t *testing.T) {
+	keepSettings(t)
+
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 1, 10, 10, 0, 0, 0, time.UTC))
+
+	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+	t.Cleanup(func() { db.Instance = nil })
+	require.NoError(t, metrics.SetupSchema())
+
+	pv, err := metrics.NewCollector(metrics.PV, "pv", "", metrics.WithClock(clk))
+	require.NoError(t, err)
+
+	site := &Site{
+		log:        util.NewLogger("test"),
+		valueChan:  make(chan util.Param, 16),
+		collectors: map[string]*metrics.Collector{"pv": pv},
+	}
+	site.Meters.PVMetersRef = []string{"pv"}
+	site.setSnowCover(true, false)
+	site.snow().clear = 2
+
+	require.NoError(t, pv.SetEnergy(0.3))
+	clk.Add(15 * time.Minute)
+	require.NoError(t, pv.SetEnergy(0))
+	site.updateSnowCover(clk.Now())
+
+	assert.Equal(t, 2, site.snow().clear)
+	assert.True(t, site.snow().slot.IsZero())
+	assert.True(t, site.GetSnowCover())
 }

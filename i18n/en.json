@@ -2733,7 +2733,7 @@
   "snowCover": {
     "autoHelp": "Automatic: on at ≥ 1 cm of new snow (≤ 1 °C) in 24 h per forecast.",
     "detected": "detected",
-    "help": "The optimizer plans without solar yield. Turns off once the system delivers at least 70 % of the forecast for 1 h.",
+    "help": "The optimizer plans without solar yield. Turns off once the system delivers at least 70 % of the forecast for 1 h. The energy view then counts the forecast as 0.",
     "label": "Snow on PV",
     "mode": {
       "off": "off",

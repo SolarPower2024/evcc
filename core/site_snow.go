@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
-	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/tariff"
 	optimizer "github.com/evcc-io/optimizer/client"
@@ -33,6 +33,11 @@ type snowState struct {
 	cover bool      // the switch
 	clear int       // free slots in a row, memory only
 	slot  time.Time // start of the last slot rated, memory only
+
+	// the real forecast energy (kWh) of the running and the completed slot,
+	// memory only: the collector holds 0 while the switch is on
+	fcSlot, fcPrevSlot time.Time
+	fcCur, fcPrev      float64
 
 	// detection from the weather, see site_snow_auto.go
 	auto     bool      // the setting
@@ -135,6 +140,54 @@ func snowClearStep(count int, pv, fcst float64) (int, bool) {
 	return count, count >= snowClearSlots
 }
 
+// snowSolarForecast is the forecast energy of the running slot for the forecast
+// collector (hook in solarDetails), with one clock reading for slot and value.
+func (site *Site) snowSolarForecast(solar api.Rates) float64 {
+	now := time.Now()
+	return site.snowForecastEnergy(forecastSlotEnergy(solar, now), now)
+}
+
+// snowForecastEnergy returns the forecast energy in kWh of the running slot the
+// collector stores: 0 while the switch is on, so the energy view counts no
+// forecast for snow days. The real value is kept for the rating of the slot,
+// see snowForecastSlot.
+func (site *Site) snowForecastEnergy(e float64, now time.Time) float64 {
+	s := site.snow()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if slot := now.Truncate(tariff.SlotDuration); !slot.Equal(s.fcSlot) {
+		if slot.Equal(s.fcSlot.Add(tariff.SlotDuration)) {
+			s.fcPrevSlot, s.fcPrev = s.fcSlot, s.fcCur
+		} else {
+			// a gap: the completed slot is not known
+			s.fcPrevSlot = time.Time{}
+		}
+		s.fcSlot = slot
+	}
+	s.fcCur = e
+
+	if s.cover {
+		return 0
+	}
+	return e
+}
+
+// snowForecastSlot returns the real forecast energy in Wh of the completed
+// slot starting at slot, false when it was not seen (restart, gap)
+func (site *Site) snowForecastSlot(slot time.Time) (float64, bool) {
+	s := site.snow()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.fcPrevSlot.IsZero() || !s.fcPrevSlot.Equal(slot) {
+		return 0, false
+	}
+	return s.fcPrev * 1e3, true
+}
+
 // snowSlotEnergy returns the summed energy in Wh of the last completed metrics
 // slot of the collectors, false until all of them have it
 func (site *Site) snowSlotEnergy(refs ...string) (float64, bool) {
@@ -178,12 +231,13 @@ func (site *Site) updateSnowCover(now time.Time) {
 	}
 
 	// the same energies upstream's blend of the first slots uses, the forecast
-	// unscaled; until the collectors have the slot it is tried again next cycle
+	// unscaled but the real one, not the 0 stored while the switch is on; until
+	// the slot is there it is tried again next cycle
 	pv, ok := site.snowSlotEnergy(site.Meters.PVMetersRef...)
 	if !ok {
 		return
 	}
-	fcst, ok := site.snowSlotEnergy(metrics.Forecast)
+	fcst, ok := site.snowForecastSlot(slot)
 	if !ok {
 		return
 	}

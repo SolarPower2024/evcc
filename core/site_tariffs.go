@@ -231,7 +231,8 @@ func (site *Site) solarDetails(solar api.Rates) solarDetails {
 		Complete: !last.Before(eot.AddDate(0, 0, 1)),
 	}
 
-	if err := site.collectors[metrics.Forecast].SetEnergy(forecastSlotEnergy(solar, time.Now())); err != nil {
+	// custom: snow, 0 while the switch is on, see site_snow.go
+	if err := site.collectors[metrics.Forecast].SetEnergy(site.snowSolarForecast(solar)); err != nil {
 		site.log.ERROR.Printf("solar forecast collector: %v", err)
 	}
 

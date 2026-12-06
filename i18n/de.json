@@ -2733,7 +2733,7 @@
   "snowCover": {
     "autoHelp": "Automatisch: ein bei ≥ 1 cm Neuschnee (≤ 1 °C) in 24 h laut Forecast.",
     "detected": "erkannt",
-    "help": "Der Optimizer rechnet ohne PV-Ertrag. Geht aus, wenn die Anlage 1 h lang mindestens 70 % des Forecasts liefert.",
+    "help": "Der Optimizer rechnet ohne PV-Ertrag. Geht aus, wenn die Anlage 1 h lang mindestens 70 % des Forecasts liefert. Die Energie-Übersicht zählt die Prognose dann als 0.",
     "label": "Schnee auf PV",
     "mode": {
       "off": "aus",

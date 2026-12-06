@@ -1348,6 +1348,19 @@ fixed. Fog, bad weather, an inverter outage and curtailment are not handled: if
 the system is curtailed under snow with a full battery, the switch stays on
 longer, it can be switched off by hand any time.
 
+**Forecast in the energy view:** while the switch is on, the forecast energy
+stored for the running quarter hour is 0 (`snowSolarForecast`, hook in
+`solarDetails` of `core/site_tariffs.go`). The last value of a quarter hour
+counts: switched on or off within it, the whole quarter hour follows the new
+state. The energy view (forecast tile and
+line, deviation) then shows 0 for that time, and evcc's adjustment of the
+forecast to the real yield does not count snow days as a very bad forecast.
+Switch off: unchanged. Past days are not recalculated, the times of the switch
+are not stored. The turning off above rates with the real forecast: the fork
+keeps the real value of the running and the completed quarter hour in memory
+(`snowForecastSlot`); after a restart the first completed quarter hour is not
+rated.
+
 ```
 POST /api/snowcover/{true|false}
 ```
@@ -1647,6 +1660,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `core/site.go` | `custom` field; `meteredPower` in `updateLoadpoints` (an assumed heater power stays in the home consumption); `restoreCustom` deferred at the start of `restoreSettings` (after the guard for tests, so it also runs when an evcc restore step returns an error); `updateCustom` after `updatePower`; `setPeakGridEnergy` in `updateGridMeter` (with `powerRead`: whether the grid power was read, evcc keeps the old value for a meter that is not available); `setPeakMeterRead` in `collectMeters` (the result of each power read: evcc leaves a failed read at 0 W without a mark); `batteryGridChargeRequested` and `updateBatteryModePeakAware` in place of evcc's calls; `updatePower` hands the loadpoints `eegEffectivePrice(...)` in place of `effectivePrice(greenShareLoadpoints)` (the EEG import and the battery at their own price, [section 15](#15-energy-community-eeg); contract tests `TestEegEffectivePriceLikeEvccWithoutConfig` (evcc's price without a pair and battery price), `TestEegEffectivePriceHookInUpdatePower`; follows evcc's `effectivePrice`, see `watch.json`) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` right after evcc decided the mode, before its §14a check (optimizer automatic mode; returns the mode unchanged without it) |
 | `core/site_circuits.go` | `circuitLoads()` instead of `loadpointsAsCircuitDevices()` (adds the battery) |
+| `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` around the energy of the forecast collector (`core/site_snow.go`, [section 19](#19-snow-on-pv)): 0 is stored while snow on pv is on; follows evcc's `SetEnergy(forecastSlotEnergy(...))`, contract tests `TestForkHooksInPlace`, `TestSnowForecastEnergyStored` |
 | `core/site_load_predictor.go` | `homeProfileCustom` call in `homeProfile` |
 | `core/site_gridpeak.go` | `updateGridPeak` reads the collector through `gridPeakCollector` and gets the days of the month's peak from `gridPeakEnergy` (`core/site_peak_reset.go`: evcc's `DailyPeakEnergy`, or the quarter hours since a reset of the month's peak, one query per slot from the cache of the site, never both); fast mode lifts the target only where `fastLiftsPeak` (`core/site_peak_fast.go`) allows it, not for a heating or integrated device |
 | `core/metrics/stats.go` | `dailyPeakEnergy` takes a start (`since`) next to the slot: the quarter hours before a reset of the month's peak do not count; zero = the whole month as evcc (`DailyPeakEnergySince` in `peak_reset_custom.go` with a cache of the caller, contract tests `TestDailyPeakEnergySince`, `TestDailyPeakEnergySinceCache`; follows evcc's `dailyPeakEnergy`, see `watch.json`) |
