@@ -46,6 +46,9 @@ type lmStatus struct {
 // publishLmStatus publishes the overview, only once load management is in use.
 // gridCharge is this cycle's battery grid charge decision.
 func (site *Site) publishLmStatus(gridCharge bool) {
+	// also without circuits: the optimizer reads it, see lmGridChargeBlocked
+	site.noteGridChargeShed(gridCharge)
+
 	if len(config.Circuits().Devices()) == 0 {
 		return
 	}
@@ -141,17 +144,18 @@ func (site *Site) lmBatteryStatus(now time.Time, gridCharge bool) lmLoadStatus {
 
 	s := site.lms()
 	s.mu.Lock()
-	shedUntil := s.batteryShedUntil
+	shed := s.gridShed
 	s.mu.Unlock()
 
 	switch {
+	case shed:
+		// held back by the circuit, no end in sight: it starts once there is room
+		st.State = lmStateShed
 	case gridCharge:
 		// the setpoint of dynamic charging, 0 when switched on or off
 		st.State, st.Power, st.Allowed = lmStateRunning, bat.GetChargePower(), setpoint
 	case now.Before(pause):
 		st.State, st.Until = lmStatePaused, &pause
-	case now.Before(shedUntil):
-		st.State, st.Until = lmStateShed, &shedUntil
 	}
 
 	return st

@@ -175,9 +175,8 @@ func (sc *scenario) drain() {
 	}
 }
 
-// clearHoldOffs lets time pass beyond both hold-offs
+// clearHoldOffs lets time pass beyond the peak's hold-offs
 func (sc *scenario) clearHoldOffs() {
-	sc.site.lms().batteryShedUntil = time.Time{}
 	sc.site.peak().chargePause = time.Time{}
 	sc.site.peak().batteryNeeded = time.Time{}
 }
@@ -345,9 +344,9 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
 		sc.withCircuit(12000, wallbox, 0)
 
-		// 7000 + 6250 > 12000: no charging, and the hold-off keeps it off
+		// 7000 + 6250 > 12000: no charging, in every cycle
 		assert.False(t, sc.cycle(20, 3000, 0))
-		assert.False(t, sc.cycle(20, 3000, 0), "hold-off")
+		assert.False(t, sc.cycle(20, 3000, 0), "still no room")
 
 		// same priority: the wallbox keeps its power
 		assert.Equal(t, 7000.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000))
@@ -365,8 +364,7 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 		assert.Equal(t, 5750.0, allowed)
 		wallbox.power = allowed
 
-		// after the hold-off the battery fits
-		sc.clearHoldOffs()
+		// with the room made it fits, no wait in between
 		assert.True(t, sc.cycle(20, 3000, 0))
 
 		// charging stops at the stop soc and the wallbox gets everything back
@@ -375,18 +373,18 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 		assert.Equal(t, 7000.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 5750, 7000))
 	})
 
-	t.Run("reservation outlives a hold-off longer than its timeout", func(t *testing.T) {
+	t.Run("reservation outlives its timeout while the battery keeps asking", func(t *testing.T) {
 		sc := newScenario(t)
 		wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 7000}
 		sc.withCircuit(12000, wallbox, 5)
 		sc.site.lmm().SetTimeout(20 * time.Millisecond)
 
 		assert.False(t, sc.cycle(20, 3000, 0))
-		require.True(t, time.Now().Before(sc.site.lms().batteryShedUntil), "holding off")
+		require.True(t, sc.site.lmGridChargeShed(false), "refused")
 
-		// the reservation times out, the cycles within the hold-off renew it
+		// the reservation times out, the next request renews it
 		time.Sleep(40 * time.Millisecond)
-		assert.False(t, sc.cycle(20, 3000, 0), "still holding off")
+		assert.False(t, sc.cycle(20, 3000, 0), "still no room")
 		assert.Equal(t, 5750.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000))
 	})
 
@@ -399,11 +397,11 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 		assert.True(t, sc.cycle(21, 3000, -6250))
 	})
 
-	t.Run("unknown charge power blocks", func(t *testing.T) {
+	t.Run("unknown charge power starts, as in evcc", func(t *testing.T) {
 		sc := newScenario(t)
 		sc.site.peak().chargePower = 0 // nothing entered, meter reports no limits
 		sc.withCircuit(22000, &scenarioLoad{title: "wallbox", power: 0}, 0)
-		assert.False(t, sc.cycle(20, 3000, 0))
+		assert.True(t, sc.cycle(20, 3000, 0))
 	})
 
 	t.Run("no circuit, unknown charge power does not block", func(t *testing.T) {
@@ -429,9 +427,9 @@ func TestScenarioCircuitCurrent(t *testing.T) {
 		sc := newScenario(t)
 		sc.withCircuitLimits(35, 50000, &scenarioLoad{title: "wallbox", power: 20700, current: 30}, 0)
 
-		// 30 A + 9.06 A > 35 A: no charging, and the hold-off keeps it off
+		// 30 A + 9.06 A > 35 A: no charging, in every cycle
 		assert.False(t, sc.cycle(20, 3000, 0))
-		assert.False(t, sc.cycle(20, 3000, 0), "hold-off")
+		assert.False(t, sc.cycle(20, 3000, 0), "still no room")
 	})
 
 	t.Run("battery outranks wallbox", func(t *testing.T) {

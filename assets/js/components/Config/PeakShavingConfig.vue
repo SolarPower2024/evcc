@@ -112,15 +112,14 @@ export default defineComponent({
 				},
 			];
 		},
-		// the charge power only matters once something checks against it: the
-		// circuit, or the dynamic setpoint it caps. Grid charging stays off without it.
+		// a battery with a charge power entity needs the power for its setpoint: grid
+		// charging stays off without it. Switched on and off, evcc starts without a check.
 		// the battery phases are needed for a circuit with a current limit, see core/site_lm_phases.go
 		phasesMissing(): boolean {
 			return !!store.state.lmAdvanced?.phasesMissing;
 		},
 		chargePowerMissing(): boolean {
-			const needed =
-				!!store.state.peakShavingCircuit || !!store.state.peakShavingChargeEntity;
+			const needed = !!store.state.peakShavingChargeEntity;
 			return needed && (store.state.peakShavingChargePowerEffective ?? 0) <= 0;
 		},
 	},

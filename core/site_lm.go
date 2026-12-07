@@ -67,7 +67,8 @@ type lmState struct {
 	advMu sync.Mutex
 	adv   lmAdvanced
 
-	batteryShedUntil  time.Time      // battery grid charge hold-off after a shed
+	gridDenied        bool           // the circuit refused battery grid charging when it was last asked, see batteryCircuitAllows
+	gridShed          bool           // battery grid charging is held back by the circuit, see lmGridChargeShed
 	gridOnce          gridChargeOnce // one-time grid charging, see site_lm_once.go
 	eeg               feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
 	importEeg         feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
@@ -399,7 +400,12 @@ func (site *Site) circuitLoads() []api.CircuitLoad {
 
 // batteryCircuitAllows reports whether load management leaves enough headroom to
 // grid-charge the battery. A battery driven via mode scripts can only be switched
-// on or off, so the full expected charge power has to fit.
+// on or off, so the full expected charge power has to fit to start. A battery that
+// charges already only asks for what it draws: it stops when the circuit is over
+// limit and the loads below it cannot cover that, like evcc's own check
+// (batteryChargeExceedsCircuit) holds it. It restarts once there is room for the
+// expected power again, so there is no wait to bridge. Without an expected power
+// there is nothing to check, evcc starts the battery then too.
 func (site *Site) batteryCircuitAllows() bool {
 	c := site.lmBatteryCircuit()
 	if c == nil {
@@ -410,48 +416,35 @@ func (site *Site) batteryCircuitAllows() bool {
 		return false
 	}
 
-	s := site.lms()
-
 	want, _ := site.lmBatteryChargePower()
 	if want <= 0 {
-		// Without an expected charge power there is nothing to check against.
-		// Refusing rather than waving it through: the battery was explicitly put
-		// on a circuit, so letting it draw an unknown amount is exactly what the
-		// circuit limit exists to prevent. Peak shaving refuses for the same
-		// reason, so both gates behave alike.
-		s.warnOnce.Do(func() {
-			site.log.WARN.Println("load management: battery grid charge power unknown, set it under peak load management or configure the battery's maxchargepower - grid charging stays off until then")
-		})
-		return false
+		site.setGridDenied(false)
+		return true
 	}
 
-	s.mu.Lock()
-	shedUntil := s.batteryShedUntil
-	s.mu.Unlock()
-
-	if now := time.Now(); now.Before(shedUntil) {
-		// keeps the reservation alive: with a hold-off longer than the reservation
-		// timeout the loads below would take the power back and the retry fail again
-		site.batteryCircuitBudget(c, want)
-		site.log.DEBUG.Printf("battery grid charge: shed by load management, retrying in %s", shedUntil.Sub(now).Round(time.Second))
-		return false
+	if site.GetBatteryMode() == api.BatteryCharge {
+		want = site.lmBattery().GetChargePower()
 	}
 
 	allowed := site.batteryCircuitBudget(c, want)
 	if allowed >= want {
+		site.setGridDenied(false)
 		return true
 	}
 
-	holdOff := site.lmHoldOff()
-
-	s.mu.Lock()
-	s.batteryShedUntil = time.Now().Add(holdOff)
-	s.mu.Unlock()
-
-	site.log.DEBUG.Printf("battery grid charge: load management allows %.0fW of %.0fW, holding off for %s", allowed, want, holdOff)
-	site.lmm().AddEvent(lm.Event{At: time.Now(), Type: lm.EventGridChargeDenied, A: allowed, B: want})
+	site.log.DEBUG.Printf("battery grid charge: load management allows %.0fW of %.0fW", allowed, want)
+	site.setGridDenied(true)
 
 	return false
+}
+
+// setGridDenied keeps whether the circuit refused battery grid charging
+func (site *Site) setGridDenied(denied bool) {
+	s := site.lms()
+
+	s.mu.Lock()
+	s.gridDenied = denied
+	s.mu.Unlock()
 }
 
 // batteryCircuitBudget returns how much of the requested grid charge power the
@@ -522,6 +515,7 @@ func (site *Site) gridChargeGate() bool {
 			allowed = want
 		}
 		site.recordBatteryLimit(want, allowed)
+		site.noteBatteryStart(allowed)
 
 		return ok
 	}
@@ -529,41 +523,60 @@ func (site *Site) gridChargeGate() bool {
 	power := site.batteryChargeSetpoint()
 	site.writeChargeValue(power)
 	site.recordBatteryLimit(want, power)
+	site.noteBatteryStart(power)
 
 	return power > 0
+}
+
+// noteBatteryStart tells load management what the battery was granted: until it
+// draws that, the loadpoints leave it the room, as they do for each other (the
+// reserve of a starting load). evcc does the same by giving no loadpoint headroom
+// in the cycle grid charging starts. 0 ends it.
+func (site *Site) noteBatteryStart(power float64) {
+	bat := site.lmBattery()
+
+	c := site.lmBatteryCircuit()
+	if c == nil || power <= 0 {
+		site.lmm().NoteStart(bat, nil, 0, 0)
+		return
+	}
+
+	site.lmm().NoteStart(bat, c, grid.PowerToCurrent(power, site.lmBatteryPhases()), power)
 }
 
 // releaseGridCharge stops grid charging: the charge power goes to 0 and what
 // the battery had reserved on the circuit is released, lower priority loads
 // would otherwise stay throttled until the reservation expires
 func (site *Site) releaseGridCharge() {
+	site.setGridDenied(false)
 	site.lmm().Forget(site.lmBattery())
 	site.writeChargeValue(0)
 	site.recordBatteryLimit(0, 0)
 }
 
 // releaseGridChargeUnlessShed is releaseGridCharge for the optimizer in control.
-// During the hold-off after load management refused its charge request the plan
-// is told that grid charging is blocked (lmGridChargeBlocked) and stops asking.
-// Releasing then would hand the power back to the loads below, and the request
-// after the hold-off would be refused again; so the reservation is renewed until
-// the hold-off ends and the next plan decides.
+// After load management refused its charge request the plan is told that grid
+// charging is blocked (lmGridChargeBlocked) and stops asking. Releasing then
+// would hand the power back to the loads below, and the request that follows
+// would be refused again; so the reservation is renewed for as long as the
+// circuit refuses, and the next plan decides once there is room.
 func (site *Site) releaseGridChargeUnlessShed() {
 	s := site.lms()
 
 	s.mu.Lock()
-	shed := time.Now().Before(s.batteryShedUntil)
+	denied := s.gridDenied
 	s.mu.Unlock()
 
 	c := site.lmBatteryCircuit()
 	want, _ := site.lmBatteryChargePower()
 
-	if !shed || c == nil || want <= 0 || site.batteryPhasesMissing() {
+	if !denied || c == nil || want <= 0 || site.batteryPhasesMissing() {
 		site.releaseGridCharge()
 		return
 	}
 
-	site.batteryCircuitBudget(c, want)
+	allowed := site.batteryCircuitBudget(c, want)
+	site.setGridDenied(allowed < want)
 	site.writeChargeValue(0)
 	site.recordBatteryLimit(0, 0)
 }
@@ -590,7 +603,7 @@ func (site *Site) batteryChargeSetpoint() float64 {
 	power, _ := site.lmBatteryChargePower()
 	if power <= 0 {
 		site.lms().warnOnce.Do(func() {
-			site.log.WARN.Println("load management: battery grid charge power unknown, set it under peak load management or configure the battery's maxchargepower - grid charging stays off until then")
+			site.log.WARN.Println("load management: battery grid charge power unknown, set it under peak load management or configure the battery's maxchargepower, setpoint 0")
 		})
 		return 0
 	}
@@ -600,14 +613,21 @@ func (site *Site) batteryChargeSetpoint() float64 {
 	}
 
 	// records what the circuit denies, so loads below the battery give way
+	var refused bool
 	if c := site.lmBatteryCircuit(); c != nil {
-		power = min(power, site.batteryCircuitBudget(c, power))
+		allowed := site.batteryCircuitBudget(c, power)
+		refused = allowed < power
+		power = min(power, allowed)
 	}
 
 	power = math.Floor(power)
 	if power < minGridChargePower {
+		// refused when the circuit's share is what leaves too little
+		site.setGridDenied(refused)
 		return 0
 	}
+
+	site.setGridDenied(false)
 
 	return power
 }

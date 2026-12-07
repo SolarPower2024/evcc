@@ -212,6 +212,10 @@ func (site *Site) batterySuggestionMode() (api.BatteryMode, bool) {
 // batteryChargeExceedsCircuit reports whether grid charging exceeds the root circuit's limits: starting needs
 // headroom for the batteries' charge limits, charging stops when over limit
 func (site *Site) batteryChargeExceedsCircuit() bool {
+	if site.lmBatteryOutranks() { // custom: the battery stands above a loadpoint, load management decides, see core/site_lm_grid_charge.go
+		return false
+	}
+
 	if !site.batteryCircuitManaged() {
 		return false
 	}
@@ -254,6 +258,10 @@ func (site *Site) batteryCircuitManaged() bool {
 
 // batteryMaxChargePower returns the summed charge power limit of the controllable batteries, 0 if any is unknown
 func (site *Site) batteryMaxChargePower() float64 {
+	if p, ok := site.lmGridChargePower(); ok { // custom: fork charge power input, see core/site_lm_grid_charge.go
+		return p
+	}
+
 	var res float64
 	for _, dev := range site.batteryMeters {
 		meter := dev.Instance()
