@@ -906,7 +906,6 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 	}
 
 	if site.GetBatteryMode() == api.BatteryNormal {
-		site.clearExternalBatteryTimer()
 		return false
 	}
 
@@ -1218,16 +1217,4 @@ func (site *Site) SetPeakShavingReserve(soc float64) error {
 	}
 
 	return nil
-}
-
-// clearExternalBatteryTimer ends the leave of the external battery control when the reserve
-// holds the battery in normal mode, as SetBatteryMode does; SetBatteryMode itself is not
-// called, it logs on every cycle.
-func (site *Site) clearExternalBatteryTimer() {
-	site.Lock()
-	defer site.Unlock()
-
-	if site.batteryModeExternal == api.BatteryUnknown {
-		site.batteryModeExternalTimer = time.Time{}
-	}
 }
