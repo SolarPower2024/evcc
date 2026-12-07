@@ -1802,21 +1802,27 @@ return, as without the entries. The optimizer page (*Optimize*, `SocChart`) show
 the entries of a connected vehicle and by how much the goals after a return were raised
 (`batteryDetail.Trips`, `lm.TripsDetail`); a vehicle that is not connected is not in the optimizer run.
 
-**UI**: one component (`ChargingPlans/TripsSettings.vue`, entries in `TripEntry.vue`) in two places,
-under the strategy in the charging plan window and in the vehicle's dialog (Settings, Vehicles; saved
-vehicles only, the name is `db:<id>`). It lists the entries, the switch "Round trip" (default on), the link
-"Skip next time" and the source of the km conversion; the preview of the plan (`Preview.vue`,
-`TariffChart.vue`, `Tariff/TariffAbsences.vue`) shows the absence as a bracket over the bars with
-"away 07:30 – 17:30" and the bars of the absence red (`var(--bs-danger)`), the charging slots stay
-green. A plan of an entry is called "Trip" instead of "#101". On the optimizer page `SocChart` shades the
-absence, calls the goal "Trip goal" with distance, percent and reserve in its tooltip, and
-`BatteryConfigurationTable` shows by how much the goals were raised (`Optimize/TripRaisedHint.vue`).
+**UI**: the entries have their own window (`Vehicles/LmTripsModal.vue` with `ChargingPlans/TripsSettings.vue`,
+an entry in `TripEntry.vue`; mounted by `LoadManagement/GlobalModals.vue`, opened by `utils/lmTripsModal.ts`, which
+hides the window it is opened from and shows it again when it closes). It is opened from the vehicle settings (*More*,
+*Vehicles*), where `Vehicles/LmVehicleTripFields.vue` adds two fields per vehicle: "Trips" (the number of entries, opens
+the window) and "km → %" (the source of the km conversion, the fixed consumption, the value it comes to). An entry shows
+occasion, on/off and delete in one row, the times, distance, "Round trip" (default on), the arrival soc, the link "Skip next
+time" and first "Leave with at least 36 %", then what the trip takes and when it is next. The charging plan window shows the
+entries in short (`TripsSummary.vue`: occasion, days and times, distance, goal at the departure) with the link "Edit
+absences"; the preview of the plan (`Preview.vue`, `TariffChart.vue`, `Tariff/TariffAbsences.vue`) shows the absence as a
+bracket over the bars with "away 07:30 – 17:30" (from the start of the bracket, inside the chart's padding, so it is not
+cut) and the bars of the absence red (`var(--bs-danger)`), the charging slots stay green. A plan of an entry is called
+"Trip" instead of "#101". On the optimizer page `SocChart` shades the absence, calls the goal "Trip goal" with distance,
+percent and reserve in its tooltip and draws the soc less what the trips use (`socWithTrips`: the percent of an entry
+spread over its absence, kept after the return), the optimizer's own line, which does not know the consumption, dashed
+behind it; `BatteryConfigurationTable` shows by how much the goals were raised (`Optimize/TripRaisedHint.vue`).
 The extra setting `lm.range.<vehicle>` holds the range the vehicle last reported, for the source "range".
 
 Own files: `core/lm/trip.go`, `core/site_trips.go`, `core/loadpoint_trip.go`, `core/site_optimizer_trips.go`,
 `assets/js/utils/lmTrips.ts`, `lmTripsChart.ts`, the components named above.
-Tests: `assets/js/utils/lmTrips.test.ts`, `lmTripsChart.test.ts` (quarter grid, units, brackets, goal at the departure),
-steps `testtools/steps_trips.mjs` (entry in both places, %-display, phone, dark),  `core/lm/trip_test.go` (repeating, time zones and summer time, several days,
+Tests: `assets/js/utils/lmTrips.test.ts`, `lmTripsChart.test.ts` (quarter grid, units, brackets, goal at the departure, soc with the trips),
+steps `testtools/steps_trips.mjs` (vehicle settings, window, plan window, %-display, phone, dark),  `core/lm/trip_test.go` (repeating, time zones and summer time, several days,
 expired, skip, merging, percent, learned consumption with outliers and too few
 drives), `core/loadpoint_trip_test.go` (goal at the departure, round trip, reserve,
 cap, range and learned source, a plan in an absence, an absence that has begun, no
@@ -1925,9 +1931,9 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `assets/js/i18n.ts` | `forkTexts` (`i18nFork.ts`) on the messages of every locale: evcc keys the fork words differently get the text of a fork key, the json files keep evcc's text; *Verbrauch* of the energy page (consumers card, overview legend) and of the optimizer chart reads *Hausverbrauch* (`energy.forkText.homeConsumption`): it is the house without loadpoints; contract tests `i18nFork.test.ts`, `TestForkHooksInPlace` |
 | `assets/js/utils/version.ts`, `assets/js/components/AboutModal.vue` | `getShortVersion` drops a leading `v` before it sets one: the fork's tags (`v0.317.1-lm2`) carry it and the more menu and the about dialog showed `vv0.317.1-lm2`; the dialog shows the version as text, the evcc release page of the fork's tag does not exist (nightly keeps its commit link) |
 | `assets/js/types/evcc.ts` | `State`/`ConfigLoadpoint` extend the types in `evcc-lm.ts`; `PlanWrapper.powerReason`; `Slot.absent`, `BatteryDetail.trips` ([section 25](#25-absences-and-trips)) |
-| `assets/js/components/ChargingPlans/PlansSettings.vue`, `assets/js/components/ChargingPlans/Preview.vue`, `assets/js/components/Tariff/TariffChart.vue` | absences and trips: `<TripsSettings>` under the strategy, `absences` handed to the preview and on to `<TariffAbsences>` in the chart, `absent` per slot, the plan of an entry is named "Trip" ([section 25](#25-absences-and-trips); `forkUiHooks`, `TestForkHooksInPlace`) |
-| `assets/js/components/Config/VehicleModal.vue` | `<TripsSettings>` in the slot `post-content` of a saved vehicle (second entry point, same component; `forkUiHooks`) |
-| `assets/js/components/Optimize/SocChart.vue`, `assets/js/components/Optimize/BatteryConfigurationTable.vue`, `assets/js/views/Optimize.vue` | absences and trips on the optimizer page: shaded absence and labelled goal in `SocChart` (entry gets `trips`), `<TripRaisedHint>` in the goals cell (`forkUiHooks`) |
+| `assets/js/components/ChargingPlans/PlansSettings.vue`, `assets/js/components/ChargingPlans/Preview.vue`, `assets/js/components/Tariff/TariffChart.vue` | absences and trips: `<TripsSummary>` (short list, link to the window) under the strategy, `absences` handed to the preview and on to `<TariffAbsences>` in the chart, `absent` per slot, the plan of an entry is named "Trip" ([section 25](#25-absences-and-trips); `forkUiHooks`, `TestForkHooksInPlace`) |
+| `assets/js/components/Vehicles/SettingsModal.vue` | `<LmVehicleTripFields>` per vehicle after the soc fields: "Trips" (opens the window of the entries) and "km → %" (the source of the km conversion) ([section 25](#25-absences-and-trips); `forkUiHooks`) |
+| `assets/js/components/Optimize/SocChart.vue`, `assets/js/components/Optimize/BatteryConfigurationTable.vue`, `assets/js/views/Optimize.vue` | absences and trips on the optimizer page: shaded absence, labelled goal and the line less what the trips use (the optimizer's own line dashed) in `SocChart` (entry gets `trips`), `<TripRaisedHint>` in the goals cell (`forkUiHooks`) |
 | `core/circuit/circuit_test.go`, `core/loadpoint_circuit_test.go`, `core/site_circuits_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them: the peak limit as a column of `TestHEMSConsumptionClamp`, the circuit calls of `core/lm` in the mocks, the battery among the circuit loads (`loadRecorder`), `TestCollectorDailyPeakEnergy` for the month peak, the fork tag with a v |
 | `i18n/de.json`, `i18n/en.json` | added texts only |
 
@@ -1949,7 +1955,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | statistics gaps | `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/collector_gap_custom.go`, `assets/js/utils/debugGapFill.ts` (the section itself is in `DebugModal.vue`) |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue`, `assets/js/components/Config/DebugSnow.vue` (the section in the debug dialog) |
 | split grid tariff | `templates/definition/tariff/fixed-netz.yaml`, `tariff/fixed_netz_test.go`, `assets/js/utils/lmGridTariff.ts`, `assets/js/components/Config/GridFeeZonesField.vue`, `GridFeeZoneForm.vue`, `GridFeeZoneSummary.vue` |
-| absences and trips | `core/lm/trip.go`, `core/site_trips.go`, `core/loadpoint_trip.go`, `core/site_optimizer_trips.go`, `assets/js/utils/lmTrips.ts`, `assets/js/utils/lmTripsChart.ts`, `assets/js/components/ChargingPlans/TripsSettings.vue`, `TripEntry.vue`, `assets/js/components/Tariff/TariffAbsences.vue`, `assets/js/components/Optimize/TripRaisedHint.vue` |
+| absences and trips | `core/lm/trip.go`, `core/site_trips.go`, `core/loadpoint_trip.go`, `core/site_optimizer_trips.go`, `assets/js/utils/lmTrips.ts`, `assets/js/utils/lmTripsChart.ts`, `assets/js/utils/lmTripsModal.ts`, `assets/js/components/ChargingPlans/TripsSettings.vue`, `TripEntry.vue`, `TripsSummary.vue`, `assets/js/components/Vehicles/LmTripsModal.vue`, `LmVehicleTripFields.vue`, `assets/js/components/Tariff/TariffAbsences.vue`, `assets/js/components/Optimize/TripRaisedHint.vue` |
 | charge planner | `core/site_planpower.go`, `core/loadpoint_planpower.go`, `server/http_loadpoint_planpower.go`, `assets/js/components/ChargingPlans/PlanPowerHint.vue` |
 | optimizer | `core/site_optimizer_lm.go`, `core/site_optimizer_gate.go`, `core/site_optimizer_reserve_pass.go`, `core/site_optimizer_soc_pass.go`, `core/site_lm_export_forecast.go`, `tariff/homeassistant_forecast.go`, `templates/definition/tariff/homeassistant-forecast.yaml` |
 | test version | `core/devtransfer/`, `server/http_custom_devtransfer.go`, `assets/js/utils/debugDevTransfer.ts`, `assets/js/components/Config/DebugDevTransfer.vue` |

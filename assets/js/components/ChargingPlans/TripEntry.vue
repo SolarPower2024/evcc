@@ -1,23 +1,49 @@
 <template>
 	<div class="trip-entry" data-testid="trip-entry">
 		<div class="row">
-			<div class="col-12 col-lg-3 mb-3">
+			<div class="col-12 col-lg-6 mb-3">
 				<label :for="formId('occasion')" class="form-label">{{
 					$t("trips.occasion")
 				}}</label>
-				<select
-					:id="formId('occasion')"
-					v-model="local.occasion"
-					class="form-select mx-0"
-					data-testid="trip-occasion"
-					@change="update()"
-				>
-					<option v-for="o in occasions" :key="o" :value="o">
-						{{ $t(`trips.occasions.${o}`) }}
-					</option>
-				</select>
+				<div class="d-flex align-items-center gap-3">
+					<select
+						:id="formId('occasion')"
+						v-model="local.occasion"
+						class="form-select mx-0"
+						data-testid="trip-occasion"
+						@change="update()"
+					>
+						<option v-for="o in occasions" :key="o" :value="o">
+							{{ $t(`trips.occasions.${o}`) }}
+						</option>
+					</select>
+					<div class="form-check form-switch mb-0 flex-shrink-0">
+						<input
+							:id="formId('active')"
+							v-model="local.active"
+							class="form-check-input"
+							type="checkbox"
+							role="switch"
+							:aria-label="$t('trips.active')"
+							data-testid="trip-active"
+							@change="update()"
+						/>
+					</div>
+					<button
+						type="button"
+						class="btn btn-sm btn-outline-secondary border-0 flex-shrink-0"
+						:aria-label="$t('trips.remove')"
+						data-testid="trip-remove"
+						@click="$emit('removed')"
+					>
+						<shopicon-regular-trash
+							size="s"
+							class="flex-shrink-0"
+						></shopicon-regular-trash>
+					</button>
+				</div>
 			</div>
-			<div class="col-12 col-lg-3 mb-3">
+			<div class="col-12 col-lg-6 mb-3">
 				<label :for="formId('weekdays')" class="form-label">{{ $t("trips.repeat") }}</label>
 				<MultiSelect
 					:id="formId('weekdays')"
@@ -148,36 +174,16 @@
 					</option>
 				</select>
 			</div>
-			<div class="col-6 col-lg-3 mb-3">
-				<label :for="formId('active')" class="form-label">{{ $t("trips.active") }}</label>
-				<div class="d-flex align-items-center gap-3">
-					<div class="form-check form-switch">
-						<input
-							:id="formId('active')"
-							v-model="local.active"
-							class="form-check-input"
-							type="checkbox"
-							role="switch"
-							data-testid="trip-active"
-							@change="update()"
-						/>
-					</div>
-					<button
-						type="button"
-						class="btn btn-sm btn-outline-secondary border-0"
-						:aria-label="$t('trips.remove')"
-						data-testid="trip-remove"
-						@click="$emit('removed')"
-					>
-						<shopicon-regular-trash
-							size="s"
-							class="flex-shrink-0"
-						></shopicon-regular-trash>
-					</button>
-				</div>
-			</div>
 		</div>
-		<div v-if="repeating" class="mb-2">
+		<div
+			class="small evcc-gray"
+			data-testid="trip-summary"
+			:class="{ 'text-warning': unknown }"
+		>
+			<div v-if="summary.head" class="fw-bold text-body">{{ summary.head }}</div>
+			<div>{{ summary.rest }}</div>
+		</div>
+		<div v-if="repeating" class="mt-2">
 			<button
 				type="button"
 				class="btn btn-link btn-sm p-0 border-0"
@@ -186,13 +192,6 @@
 			>
 				{{ trip.skipped ? $t("trips.skipUndo") : $t("trips.skipNext") }}
 			</button>
-		</div>
-		<div
-			class="small text-muted"
-			data-testid="trip-summary"
-			:class="{ 'text-warning': unknown }"
-		>
-			{{ summary }}
 		</div>
 	</div>
 </template>
@@ -291,18 +290,22 @@ export default defineComponent({
 			// a distance without a consumption and without percent entered
 			return !this.trip.needKnown && (this.trip.km || 0) > 0;
 		},
-		summary(): string {
+		// the goal at the departure first, then what the trip takes and when it is next
+		summary(): { head: string; rest: string } {
 			const t = this.trip;
 			const parts: string[] = [];
 			const km = (t.km || 0) * (t.roundTrip ? 2 : 1);
+			let head = "";
 
 			if (km > 0 && t.needKnown) {
 				const dist = `${this.fmtNumber(distanceValue(km), 0)} ${this.unit}`;
-				parts.push(this.$t("trips.summaryKm", { km: dist, need: t.need, goal: t.goal }));
+				head = this.$t("trips.departMinLong", { goal: t.goal });
+				parts.push(this.$t("trips.summaryKm", { km: dist, need: t.need }));
 			} else if (km > 0) {
 				parts.push(this.$t("trips.unknownConsumption"));
 			} else if (t.need > 0) {
-				parts.push(this.$t("trips.summaryPercent", { need: t.need, goal: t.goal }));
+				head = this.$t("trips.departMinLong", { goal: t.goal });
+				parts.push(this.$t("trips.summaryPercent", { need: t.need }));
 			} else {
 				parts.push(this.$t("trips.noGoal"));
 			}
@@ -317,7 +320,7 @@ export default defineComponent({
 					this.$t("trips.nextTime", { time: this.fmtWeekdayTime(new Date(t.next.start)) })
 				);
 			}
-			return parts.join(" · ");
+			return { head, rest: parts.join(" · ") };
 		},
 	},
 	watch: {
@@ -368,6 +371,9 @@ export default defineComponent({
 
 <style scoped>
 .trip-entry {
-	margin-bottom: 1.5rem;
+	margin-bottom: 1rem;
+	padding: 0.75rem 0.75rem 0.5rem;
+	border: 1px solid var(--evcc-gray-25);
+	border-radius: 0.75rem;
 }
 </style>

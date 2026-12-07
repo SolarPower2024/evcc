@@ -118,6 +118,12 @@
 								</CustomSelect>
 							</div>
 						</template>
+						<!-- custom: absences and trips, see core/lm/README.md (absences and trips) -->
+						<LmVehicleTripFields
+							v-if="vehicle.name"
+							:vehicle-name="vehicle.name"
+							:vehicle-title="vehicle.title"
+						/>
 					</div>
 				</div>
 			</div>
@@ -137,6 +143,7 @@ import Badge from "../Helper/Badge.vue";
 import GenericModal from "../Helper/GenericModal.vue";
 import CustomSelect from "../Helper/CustomSelect.vue";
 import VehicleIcon from "../VehicleIcon";
+import LmVehicleTripFields from "./LmVehicleTripFields.vue"; // custom
 import api from "@/api";
 import formatter from "@/mixins/formatter";
 import { docsPrefix } from "@/i18n";
@@ -155,7 +162,7 @@ const { OFF, SMART, NOW } = CHARGE_MODE;
 
 export default defineComponent({
 	name: "VehicleSettingsModal",
-	components: { Badge, CustomSelect, GenericModal, VehicleIcon },
+	components: { Badge, CustomSelect, GenericModal, VehicleIcon, LmVehicleTripFields }, // custom: LmVehicleTripFields
 	mixins: [formatter],
 	props: {
 		vehicles: { type: Array as PropType<Vehicle[]>, default: () => [] },

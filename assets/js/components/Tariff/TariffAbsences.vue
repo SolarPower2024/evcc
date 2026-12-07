@@ -54,20 +54,23 @@ export default defineComponent({
 .chart .slot.absent:not(.active):not(.warning) .slot-label {
 	color: var(--bs-danger);
 }
+/* the label inside the chart's padding (the chart scrolls sideways and cuts what is above it),
+   from the start of the bracket so a short one at the edge is not cut either */
 .absence-bracket {
 	position: absolute;
-	top: 2px;
+	top: 10px;
 	height: 10px;
 	border: 1px solid var(--evcc-gray);
 	border-bottom: none;
 	pointer-events: none;
 	display: flex;
-	justify-content: center;
+	justify-content: flex-start;
 }
 .absence-label {
 	position: relative;
 	top: -0.6em;
-	padding: 0 0.4rem;
+	margin-left: 0.25rem;
+	padding: 0 0.3rem;
 	height: 1.2em;
 	line-height: 1.2em;
 	font-size: 0.75rem;

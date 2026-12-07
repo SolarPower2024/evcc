@@ -30,7 +30,13 @@ import type { EvoptData } from "./TimeSeriesDataTable.vue";
 import LegendList from "../Sessions/LegendList.vue";
 import type { Legend } from "../Sessions/types";
 import { slotTimes, transientHoverDot } from "./chart";
-import { tripAtGoal, tripMarkArea, tripRows } from "@/utils/lmTripsChart"; // custom
+import {
+	socWithTrips,
+	socWithoutTripsSeries,
+	tripAtGoal,
+	tripMarkArea,
+	tripRows,
+} from "@/utils/lmTripsChart"; // custom
 import { distanceUnit, distanceValue } from "@/units"; // custom
 import type { LmTripsDetail } from "@/types/evcc-lm"; // custom
 
@@ -154,7 +160,7 @@ export default defineComponent({
 					{
 						type: "line",
 						z: 3,
-						data: this.socSeries,
+						data: socWithTrips(this.socSeries, this.entry.trips), // custom: what the trips use
 						...transientHoverDot(this.entry.color),
 						lineStyle: { color: this.entry.color, ...lineDefaults },
 						areaStyle: { color: dimColor(this.entry.color) },
@@ -219,6 +225,8 @@ export default defineComponent({
 							silent: true,
 						},
 					},
+					// custom: the optimizer's own line without the trips, dashed
+					...socWithoutTripsSeries(this.socSeries, this.entry.trips, colors.muted || ""),
 				],
 			};
 		},

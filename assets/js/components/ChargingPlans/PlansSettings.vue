@@ -41,10 +41,11 @@
 					@update="updatePlanStrategy"
 				/>
 				<!-- custom: absences and trips of the vehicle, see core/lm/README.md (absences and trips) -->
-				<TripsSettings
+				<TripsSummary
 					v-if="vehicle?.name"
 					:vehicle-name="vehicle.name"
-					:form-id-prefix="`lp${id}-trips`"
+					:vehicle-title="vehicle.title"
+					back="chargingPlanModal"
 					@windows="absences = $event"
 				/>
 			</div>
@@ -77,7 +78,7 @@ import PlanStaticSettings from "./PlanStaticSettings.vue";
 import ChargingPlanStrategy from "./PlanStrategy.vue";
 import RepeatingSettings from "./PlansRepeatingSettings.vue";
 import Warnings from "./Warnings.vue";
-import TripsSettings from "./TripsSettings.vue"; // custom
+import TripsSummary from "./TripsSummary.vue"; // custom
 import { planNumberLabel } from "@/utils/lmTrips"; // custom
 import formatter from "@/mixins/formatter";
 import collector from "@/mixins/collector";
@@ -109,7 +110,7 @@ export default defineComponent({
 		ChargingPlanStrategy,
 		ChargingPlansRepeatingSettings: RepeatingSettings,
 		ChargingPlanWarnings: Warnings,
-		TripsSettings, // custom: absences and trips
+		TripsSummary, // custom: absences and trips
 	},
 	mixins: [formatter, collector],
 	props: {

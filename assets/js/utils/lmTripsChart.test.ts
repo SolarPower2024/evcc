@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
-import { tripAtGoal, tripMarkArea, tripRows } from "./lmTripsChart";
+import {
+  socWithTrips,
+  socWithoutTripsSeries,
+  tripAtGoal,
+  tripMarkArea,
+  tripRows,
+} from "./lmTripsChart";
 
 const trips = {
   entries: [
@@ -67,5 +73,34 @@ describe("trips in the soc chart", () => {
       (km) => `${km} km`
     );
     expect(percentOnly.map((r) => r.name)).toEqual(["Trip", "Reserve"]);
+  });
+});
+
+describe("soc with the trips", () => {
+  const h = (iso: string) => new Date(iso).getTime();
+  const series: [number, number][] = [
+    [h("2026-12-07T00:00:00Z"), 70],
+    [h("2026-12-07T06:30:00Z"), 70],
+    [h("2026-12-07T11:30:00Z"), 70],
+    [h("2026-12-07T16:30:00Z"), 70],
+    [h("2026-12-08T00:00:00Z"), 70],
+  ];
+
+  test("no entries: the line as it is", () => {
+    expect(socWithTrips(series, undefined)).toBe(series);
+    expect(socWithoutTripsSeries(series, undefined, "#ccc")).toEqual([]);
+  });
+
+  test("the percent is taken off over the absence and stays after the return", () => {
+    const soc = socWithTrips(series, trips).map(([, v]) => v);
+    expect(soc).toEqual([70, 70, 61.5, 53, 53]);
+    expect(socWithoutTripsSeries(series, trips, "#ccc")).toHaveLength(1);
+  });
+
+  test("an entry that began before the line counts nowhere, never below 0", () => {
+    const early = { entries: [{ ...trips.entries[0]!, depart: "2026-12-06T23:00:00Z" }] };
+    expect(socWithTrips(series, early).map(([, v]) => v)).toEqual([70, 70, 70, 70, 70]);
+    const much = { entries: [{ ...trips.entries[0]!, percent: 90 }] };
+    expect(socWithTrips(series, much).at(-1)?.[1]).toBe(0);
   });
 });
