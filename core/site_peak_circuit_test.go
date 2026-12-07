@@ -255,6 +255,51 @@ func TestPeakCircuitCollector(t *testing.T) {
 	}
 }
 
+// TestGridPeakSlotBudgetFromCircuitMeter: the running slot's budget counts the
+// import of the main circuit's meter, like the month's peak, not the grid meter's,
+// which misses the part an energy community supplies.
+func TestGridPeakSlotBudgetFromCircuitMeter(t *testing.T) {
+	t.Cleanup(func() {
+		_ = settings.Delete(keys.GridPeakBaseline)
+	})
+
+	metricsDB(t)
+
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 10, 24, 12, 0, 0, 0, time.Local))
+	grid, err := metrics.NewCollector(metrics.Grid, "grid", "grid", metrics.WithClock(clk))
+	require.NoError(t, err)
+	circ, err := metrics.NewCollector(metrics.GridPeak, metrics.GridPeakName, metrics.GridPeakName, metrics.WithClock(clk))
+	require.NoError(t, err)
+
+	site := &Site{
+		log:        util.NewLogger("test"),
+		Meters:     MetersConfig{GridMeterRef: "grid"},
+		collectors: map[string]*metrics.Collector{"grid": grid},
+	}
+	site.custom.peakCircuit.collector = circ
+	require.NoError(t, site.SetGridPeakBaseline(8000))
+
+	// observe the next slot from its start
+	for _, c := range []*metrics.Collector{grid, circ} {
+		require.NoError(t, c.AddEnergy(nil, nil, 0))
+	}
+	clk.Add(15 * time.Minute)
+	for _, c := range []*metrics.Collector{grid, circ} {
+		require.NoError(t, c.AddEnergy(nil, nil, 0))
+	}
+
+	site.updateGridPeak()
+	require.Equal(t, 8000.0, site.getGridPeakLimit(), "unused slot")
+
+	// 12 kW for 5 min at the circuit meter, the grid meter sees nothing: 6 kW left
+	clk.Add(5 * time.Minute)
+	require.NoError(t, circ.AddEnergy(nil, nil, 12000))
+	require.NoError(t, grid.AddEnergy(nil, nil, 0))
+	site.updateGridPeak()
+	assert.InDelta(t, 6000, site.getGridPeakLimit(), 1e-6)
+}
+
 // Without a circuit meter evcc's peak reads the grid meter's collector as before.
 func TestGridPeakCollectorFallsBackToGridMeter(t *testing.T) {
 	config.Reset()

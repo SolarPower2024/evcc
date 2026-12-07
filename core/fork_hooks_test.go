@@ -418,6 +418,7 @@ var forkHookCounts = []struct {
 	min            int
 }{
 	{"core/loadpoint.go", "Loadpoint.fastChargingPhases", "effectiveMinCurrentFor", 2},
+	{"core/site_gridpeak.go", "Site.updateGridPeak", "gridPeakCollector", 2},
 	{"core/loadpoint.go", "Loadpoint.fastChargingPhases", "circuitAllowsPhases", 2},
 	{"core/loadpoint.go", "Loadpoint.boostPower", "effectiveMinCurrentFor", 2},
 }
