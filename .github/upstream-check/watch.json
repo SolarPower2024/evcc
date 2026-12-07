@@ -75,7 +75,7 @@
     {
       "name": "Batterie-Entladesperre / Batteriemodus",
       "files": ["core/site_peakshaving.go", "core/site_lm_profiles.go"],
-      "prs": [33813],
+      "prs": [33813, 36740],
       "keywords": ["requiredBatteryMode", "dischargeControlActive"],
       "paths": ["core/site_battery.go"]
     },
@@ -140,6 +140,7 @@
         "core/site_optimizer_reserve_pass.go",
         "core/site_optimizer_soc_pass.go"
       ],
+      "prs": [36899],
       "keywords": ["automatic", "ledger", "requiredBatteryMode", "batterySuggestionMode", "suggestionMaxAge"],
       "paths": ["core/site_optimizer.go", "core/site_optimizer_request.go", "core/site_optimizer_result.go", "core/site_optimizer_suggestions.go", "core/planner/"]
     },
