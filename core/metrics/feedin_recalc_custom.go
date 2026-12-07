@@ -9,14 +9,37 @@ package metrics
 // All summands are measured independent of the export sensor. Only the feed-in of
 // the grid meter's existing slots changes, the EEG counter, a separate meter, stays.
 // Revenue, the EEG split and the energy flow follow as they are worked out from the
-// feed-in when asked for. See feedin_clear_custom.go for the range check.
+// feed-in when asked for.
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/evcc-io/evcc/db"
 	"gorm.io/gorm"
 )
+
+// ErrFeedInRange is returned for a range that cannot be taken
+var ErrFeedInRange = errors.New("invalid range")
+
+// feedInRange checks the range of the feed-in functions
+func feedInRange(from, to time.Time) error {
+	if from.IsZero() || to.IsZero() {
+		return fmt.Errorf("%w: missing from/to", ErrFeedInRange)
+	}
+	if !to.After(from) {
+		return fmt.Errorf("%w: 'to' must be after 'from'", ErrFeedInRange)
+	}
+
+	// the slots of today are still being stored: what they bring after the change
+	// would bring the old feed-in back, so the latest day is yesterday
+	now := time.Now()
+	if to.After(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())) {
+		return fmt.Errorf("%w: today is not over yet", ErrFeedInRange)
+	}
+	return nil
+}
 
 // feedInEpsilon: smaller balances and remainders are 0
 const feedInEpsilon = 1e-9

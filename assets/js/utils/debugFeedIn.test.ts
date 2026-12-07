@@ -21,15 +21,12 @@ describe("debugFeedIn", () => {
   });
 
   test("the day range sections", () => {
-    expect(isFeedInSection("feedIn")).toBe(true);
     expect(isFeedInSection("feedInRecalc")).toBe(true);
     expect(isFeedInSection("gapFill")).toBe(true);
     expect(isFeedInSection("events")).toBe(false);
   });
 
   test("preview reads, the second step changes", () => {
-    expect(feedInRequest("feedIn", false)).toEqual({ method: "get", url: "/db/metrics/feedin" });
-    expect(feedInRequest("feedIn", true)).toEqual({ method: "delete", url: "/db/metrics/feedin" });
     expect(feedInRequest("feedInRecalc", false)).toEqual({
       method: "get",
       url: "/db/metrics/feedinrecalc",

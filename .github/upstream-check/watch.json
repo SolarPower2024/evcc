@@ -192,11 +192,10 @@
       ]
     },
     {
-      "name": "Debug: Peak des Monats zurücksetzen, Einspeisung löschen und neu berechnen",
+      "name": "Debug: Peak des Monats zurücksetzen, Einspeisung neu berechnen",
       "files": [
         "core/site_peak_reset.go",
         "core/metrics/peak_reset_custom.go",
-        "core/metrics/feedin_clear_custom.go",
         "core/metrics/feedin_recalc_custom.go",
         "assets/js/components/Config/DebugModal.vue"
       ],

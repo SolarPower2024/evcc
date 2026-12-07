@@ -90,19 +90,7 @@
 						:iframe-hint="iframeHint"
 					/>
 					<p
-						v-if="s.name === 'feedIn' && preview"
-						class="fw-bold"
-						data-testid="debug-feedin-preview"
-					>
-						{{
-							$t("config.lmdebug.feedIn.preview", {
-								energy: fmtKWh(preview.energy),
-								price: fmtMoneyWithSymbol(preview.revenue, currency),
-							})
-						}}
-					</p>
-					<p
-						v-else-if="s.name === 'feedInRecalc' && recalcPreview"
+						v-if="s.name === 'feedInRecalc' && recalcPreview"
 						class="fw-bold"
 						data-testid="debug-feedinrecalc-preview"
 					>
@@ -208,7 +196,7 @@ import formatter from "@/mixins/formatter";
 import store from "@/store";
 import api from "@/api";
 import { isLoggedIn } from "../Auth/auth";
-import type { FeedInRecalcSummary, FeedInSummary, Gap, GapEnergy } from "@/types/evcc-lm";
+import type { FeedInRecalcSummary, Gap, GapEnergy } from "@/types/evcc-lm";
 import {
 	feedInAnswer,
 	feedInRequest,
@@ -229,7 +217,7 @@ type Section = "peakReset" | FeedInSection | "events" | "guard";
 // nor raises a message for a wrong password
 const validateStatus = (code: number) => [200, 204, 400, 401, 403].includes(code);
 
-// The latest day to delete: today is still being stored, see core/metrics/feedin_clear_custom.go
+// The latest day to recalculate: today is still being stored, see core/metrics/feedin_recalc_custom.go
 const yesterday = () => {
 	const d = new Date();
 	return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
@@ -273,7 +261,6 @@ export default defineComponent({
 			passwordError: "",
 			iframeHint: false,
 			password: "",
-			preview: null as FeedInSummary | null,
 			recalcPreview: null as FeedInRecalcSummary | null,
 			gapPreview: null as Gap[] | null,
 			guardCount: 0,
@@ -293,7 +280,7 @@ export default defineComponent({
 			return store.state?.gapFillAuto !== false;
 		},
 		hasPreview(): boolean {
-			return !!this.preview || !!this.recalcPreview || !!this.gapPreview;
+			return !!this.recalcPreview || !!this.gapPreview;
 		},
 		rangeValid(): boolean {
 			return !!this.from && !!this.to && this.from <= this.to && this.to <= this.latest;
@@ -310,7 +297,6 @@ export default defineComponent({
 					description: t("peakReset", { limit: this.limit }),
 					enabled: true,
 				},
-				{ name: "feedIn", description: t("feedIn"), enabled: this.rangeValid },
 				{
 					name: "feedInRecalc",
 					description: t("feedInRecalc"),
@@ -373,7 +359,6 @@ export default defineComponent({
 			this.passwordError = "";
 			this.iframeHint = false;
 			this.password = "";
-			this.preview = null;
 			this.recalcPreview = null;
 			this.gapPreview = null;
 		},
@@ -429,9 +414,9 @@ export default defineComponent({
 
 			this.finish(name);
 		},
-		// the preview first, the second submit sets the feed-in to 0 or recalculates it
+		// the preview first, the second submit recalculates the feed-in or fills the gaps
 		async feedIn(name: FeedInSection) {
-			// checked before sending, a deletion that went through must not end in a hint
+			// checked before sending, a change that went through must not end in a hint
 			if (loginMissing(isLoggedIn(), this.authDisabled)) {
 				this.iframeHint = true;
 				return;
@@ -459,10 +444,8 @@ export default defineComponent({
 				this.finish(name);
 			} else if (name === "gapFill") {
 				this.gapPreview = res.data?.gaps ?? [];
-			} else if (name === "feedInRecalc") {
-				this.recalcPreview = res.data;
 			} else {
-				this.preview = res.data;
+				this.recalcPreview = res.data;
 			}
 		},
 		finish(name: Section) {

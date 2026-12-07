@@ -1,4 +1,4 @@
-// The feed-in deletion of Konfiguration → System → Debug (DebugModal.vue) goes
+// The feed-in recalculation and gap fill of Konfiguration → System → Debug (DebugModal.vue) goes
 // through api/db and needs the login and the admin password.
 
 /** Without a login (e.g. the add-on's ingress frame, which holds no cookie) the request cannot succeed: say so before sending it. */
@@ -15,23 +15,20 @@ export function feedInAnswer(status: number): FeedInAnswer {
   return "ok";
 }
 
-export type FeedInSection = "feedIn" | "feedInRecalc" | "gapFill";
+export type FeedInSection = "feedInRecalc" | "gapFill";
 
 /** The sections that work on a day range with a preview and the admin password. */
 export function isFeedInSection(name: string): name is FeedInSection {
-  return name === "feedIn" || name === "feedInRecalc" || name === "gapFill";
+  return name === "feedInRecalc" || name === "gapFill";
 }
 
-/** The api call of a section: the preview reads, the second step deletes (feed-in) or posts (recalculation, gap fill). */
+/** The api call of a section: the preview reads, the second step posts. */
 export function feedInRequest(
   name: FeedInSection,
   confirmed: boolean
-): { method: "get" | "post" | "delete"; url: string } {
+): { method: "get" | "post"; url: string } {
   if (name === "gapFill") {
     return { method: confirmed ? "post" : "get", url: "/db/metrics/gapfill" };
   }
-  if (name === "feedInRecalc") {
-    return { method: confirmed ? "post" : "get", url: "/db/metrics/feedinrecalc" };
-  }
-  return { method: confirmed ? "delete" : "get", url: "/db/metrics/feedin" };
+  return { method: confirmed ? "post" : "get", url: "/db/metrics/feedinrecalc" };
 }
