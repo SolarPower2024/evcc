@@ -132,6 +132,39 @@ func TestLmOptimizerInputsPeakAndGridCharge(t *testing.T) {
 	assert.Equal(t, float32(4000), bat.SMin)
 }
 
+// TestLmPeakLimitCapsFixedDemand: the peak limit the fork sets as PMaxImp is what
+// evcc's capDemandAtImportLimit caps the fixed loadpoint demand at, after the household.
+func TestLmPeakLimitCapsFixedDemand(t *testing.T) {
+	config.Reset()
+	t.Cleanup(config.Reset)
+
+	site := &Site{log: util.NewLogger("test")}
+	setPeakShaving(site, 7000, 30)
+
+	dt := quarterHours(2)
+	req := optimizer.OptimizationInput{TimeSeries: optimizer.TimeSeries{
+		Dt: dt,
+		Gt: []float32{500, 500},
+		Ft: []float32{0, 0},
+	}}
+	req.Grid.PMaxImp = 22000
+
+	// 11 kW fixed demand: 2750 Wh a quarter hour
+	lp := optimizerBattery{
+		cfg:    optimizer.BatteryConfig{PDemand: []float32{2750, 2750}},
+		detail: batteryDetail{loadpoint: new(int)},
+	}
+	batteries := []optimizerBattery{lp}
+
+	site.applyLmOptimizerInputs(&req, batteries)
+	require.Equal(t, float32(7000), req.Grid.PMaxImp)
+
+	capDemandAtImportLimit(batteries, req.TimeSeries.Gt, req.TimeSeries.Ft, dt, req.Grid.PMaxImp)
+
+	// 7 kW = 1750 Wh a quarter hour, 500 Wh of it the household
+	assert.Equal(t, []float32{1250, 1250}, batteries[0].cfg.PDemand)
+}
+
 // A loadpoint plans with at most its circuits' power, priorities map to 0-2.
 func TestLmOptimizerInputsLoadpoint(t *testing.T) {
 	config.Reset()
