@@ -21,20 +21,10 @@ type lmAdvanced struct {
 	PeakFreeze *float64 `json:"peakFreeze,omitempty"` // minute of the window from which the peak budget no longer grows
 	// hours the optimizer may take to reach the stop soc of soc-based grid charging
 	GridChargeWindow *float64 `json:"gridChargeWindow,omitempty"`
-	// home consumption forecast: 0 evcc, 1 per weekday, 2 from the uploaded load
-	// profile, see site_load_manual.go
-	HomeForecast *float64 `json:"homeForecast,omitempty"`
 	// Home Assistant entity the optimizer's planned grid export is written to, empty = off,
 	// see site_lm_export_forecast.go
 	ExportForecastEntity string `json:"exportForecastEntity,omitempty"`
 }
-
-// home consumption forecasts, see HomeForecast
-const (
-	homeForecastEvcc = iota
-	homeForecastWeekday
-	homeForecastManual
-)
 
 // lmAdvancedState is what the ui shows: the values in effect
 type lmAdvancedState struct {
@@ -43,7 +33,6 @@ type lmAdvancedState struct {
 	Phases               int     `json:"phases"`
 	PeakFreeze           float64 `json:"peakFreeze"`
 	GridChargeWindow     float64 `json:"gridChargeWindow"`
-	HomeForecast         int     `json:"homeForecast"`
 	ExportForecastEntity string  `json:"exportForecastEntity"`
 	// PhasesMissing: the circuit has a current limit and the battery phases are not set, grid charging stays off
 	PhasesMissing bool `json:"phasesMissing"`
@@ -61,7 +50,6 @@ var lmAdvancedLimits = map[string]lmAdvancedLimit{
 	"phases":           {1, 3, true},
 	"peakFreeze":       {1, 14, true},
 	"gridChargeWindow": {1, 24, true},
-	"homeForecast":     {0, 2, true},
 }
 
 // restoreLmAdvanced restores the persisted advanced settings
@@ -81,7 +69,6 @@ func (site *Site) restoreLmAdvanced() {
 	site.lmm().SetFollowCycles(func() int { return defaultFollowCycles })
 
 	site.publishLmAdvanced()
-	site.publishLmHomeProfile()
 }
 
 // advanced returns a copy of the values set in the ui
@@ -101,19 +88,9 @@ func (site *Site) publishLmAdvanced() {
 		Phases:               site.lmBatteryPhases(),
 		PeakFreeze:           site.peakFreeze().Minutes(),
 		GridChargeWindow:     site.gridChargeWindow().Hours(),
-		HomeForecast:         site.homeForecast(),
 		ExportForecastEntity: site.exportForecastEntity(),
 		PhasesMissing:        site.batteryPhasesMissing(),
 	})
-}
-
-// homeForecast is the home consumption forecast in effect, see HomeForecast
-func (site *Site) homeForecast() int {
-	adv := site.advanced()
-	if v := adv.HomeForecast; v != nil {
-		return int(*v)
-	}
-	return homeForecastEvcc
 }
 
 // lmTimeout is how long an unserved demand keeps reserving headroom
@@ -160,8 +137,6 @@ func (site *Site) SetLmAdvanced(name string, value float64) error {
 		s.adv.PeakFreeze = &v
 	case "gridChargeWindow":
 		s.adv.GridChargeWindow = &v
-	case "homeForecast":
-		s.adv.HomeForecast = &v
 	}
 	adv := s.adv
 	s.advMu.Unlock()
@@ -174,9 +149,6 @@ func (site *Site) SetLmAdvanced(name string, value float64) error {
 
 	if name == "timeout" {
 		site.lmm().SetTimeout(site.lmTimeout())
-	}
-	if name == "homeForecast" {
-		site.Optimize() // the home demand forecast changed
 	}
 
 	site.publishLmAdvanced()

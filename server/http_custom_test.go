@@ -118,9 +118,6 @@ var customRouteSamples = map[string]string{
 	"lmadvanced":                    "/lmadvanced/hysteresis/3",
 	"lmexportforecast":              "/lmexportforecast/sensor.evcc_einspeiseprognose",
 	"lmexportforecastdelete":        "/lmexportforecast",
-	"lmhomeprofile":                 "/lmhomeprofile",
-	"lmhomeprofiledelete":           "/lmhomeprofile",
-	"lmhomeprofilecsv":              "/lmhomeprofile",
 	"lmprofile":                     "/lmprofile",
 	"lmprofiledelete":               "/lmprofile/abc1",
 	"lmprofileapply":                "/lmprofile/abc1/apply",
@@ -198,8 +195,6 @@ func TestCustomRoutesMatch(t *testing.T) {
 			body = strings.NewReader(`[{"occasion":"work","active":true,"weekdays":[1],"time":"07:30","endTime":"17:30","km":25,"roundTrip":true}]`)
 		case "tripsource":
 			body = strings.NewReader(`{"source":"fixed","consumption":28}`)
-		case "lmhomeprofile":
-			body = strings.NewReader("zeit;01\n00:00;500\n")
 		}
 
 		req := httptest.NewRequest(rt.Method, sample, body)

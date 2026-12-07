@@ -56,9 +56,6 @@ const (
 	// id of this instance as writer of the export forecast entity, see core/site_lm_export_forecast.go
 	LmExportForecastID = "lmExportForecastID"
 
-	// uploaded load profile for the home consumption forecast, see core/site_load_manual.go
-	LmHomeProfile = "lmHomeProfile"
-
 	// battery identification, see core/site_battery_ident.go
 	BatteryIdent    = "batteryIdent"    // published: measured capacity and efficiency
 	BatteryIdentUse = "batteryIdentUse" // the measured values are used

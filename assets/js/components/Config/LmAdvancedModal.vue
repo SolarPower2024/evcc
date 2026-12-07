@@ -45,72 +45,6 @@
 					</FormRow>
 
 					<template v-if="g === 'optimizer'">
-						<!-- custom: home consumption forecast for the optimizer, see core/site_load_weekday.go and core/site_load_manual.go -->
-						<FormRow
-							id="lmAdvanced-homeForecast"
-							:label="$t('config.lmadvanced.homeForecastLabel')"
-							:help="$t('config.lmadvanced.homeForecastHelp')"
-						>
-							<select
-								id="lmAdvanced-homeForecast"
-								v-model.number="values.homeForecast"
-								class="form-select"
-								data-testid="lmadvanced-homeForecast"
-							>
-								<option :value="0">
-									{{ $t("config.lmadvanced.homeForecastEvcc") }}
-								</option>
-								<option :value="1">
-									{{ $t("config.lmadvanced.homeForecastWeekday") }}
-								</option>
-								<option :value="2">
-									{{ $t("config.lmadvanced.homeForecastManual") }}
-								</option>
-							</select>
-						</FormRow>
-						<FormRow
-							v-if="values.homeForecast === 2"
-							id="lmAdvanced-homeProfile"
-							:label="$t('config.lmadvanced.homeProfileLabel')"
-							:help="$t('config.lmadvanced.homeProfileHelp')"
-						>
-							<p
-								v-if="homeProfile"
-								class="small mb-2"
-								data-testid="lmadvanced-homeProfile-info"
-							>
-								{{ homeProfileInfo }}
-								<a :href="homeProfileUrl" download="lastprofil.csv">{{
-									$t("config.lmadvanced.homeProfileDownload")
-								}}</a>
-								·
-								<button
-									type="button"
-									class="btn btn-link btn-sm p-0 align-baseline text-danger"
-									data-testid="lmadvanced-homeProfile-delete"
-									@click="deleteHomeProfile"
-								>
-									{{ $t("config.lmadvanced.homeProfileDelete") }}
-								</button>
-							</p>
-							<p
-								v-else
-								class="small text-warning mb-2"
-								data-testid="lmadvanced-homeProfile-none"
-							>
-								{{ $t("config.lmadvanced.homeProfileNone") }}
-							</p>
-							<input
-								id="lmAdvanced-homeProfile"
-								ref="homeProfileFile"
-								type="file"
-								accept=".csv,.txt,text/csv,text/plain"
-								class="form-control"
-								data-testid="lmadvanced-homeProfile"
-								:disabled="uploading"
-								@change="uploadHomeProfile"
-							/>
-						</FormRow>
 						<FormRow
 							id="lmAdvanced-percentile"
 							:label="$t('config.lmadvanced.percentileLabel')"
@@ -195,7 +129,6 @@
 import GenericModal from "../Helper/GenericModal.vue";
 import FormRow from "./FormRow.vue";
 import DropdownIcon from "../MaterialIcon/Dropdown.vue";
-import formatter from "@/mixins/formatter";
 import store from "@/store";
 import api from "@/api";
 
@@ -232,7 +165,6 @@ const GROUPS = ["lm", "peak", "gridCharge", "optimizer"];
 export default {
 	name: "LmAdvancedModal",
 	components: { DropdownIcon, FormRow, GenericModal },
-	mixins: [formatter],
 	emits: ["changed"],
 	data() {
 		return {
@@ -245,7 +177,6 @@ export default {
 			exportForecast: "",
 			initialExportForecast: "",
 			exportForecastError: "",
-			uploading: false,
 			openGroups: {},
 		};
 	},
@@ -259,25 +190,6 @@ export default {
 			return res.includes(this.initialPercentile)
 				? res
 				: [...res, this.initialPercentile].sort((a, b) => a - b);
-		},
-		// uploaded load profile, see core/site_load_manual.go
-		homeProfile() {
-			return store.state?.lmHomeProfile || null;
-		},
-		homeProfileInfo() {
-			const p = this.homeProfile;
-			const months =
-				p.months?.length === 12
-					? this.$t("config.lmadvanced.homeProfileAllMonths")
-					: (p.months || []).join(", ");
-			return this.$t("config.lmadvanced.homeProfileInfo", {
-				name: p.name,
-				date: this.fmtDayMonthYear(new Date(p.uploaded)),
-				months,
-			});
-		},
-		homeProfileUrl() {
-			return `${api.defaults.baseURL}lmhomeprofile`;
 		},
 		percentileChanged() {
 			return this.percentile !== this.initialPercentile;
@@ -299,7 +211,6 @@ export default {
 			const state = store.state?.lmAdvanced || {};
 			const values = {};
 			FIELDS.forEach((f) => (values[f.name] = state[f.name] ?? f.default));
-			values.homeForecast = state.homeForecast ?? 0;
 
 			this.saving = false;
 			this.error = "";
@@ -311,33 +222,6 @@ export default {
 			this.initialExportForecast = this.exportForecast;
 			this.exportForecastError = "";
 			this.openGroups = {};
-		},
-		async uploadHomeProfile(event) {
-			const file = event.target.files?.[0];
-			if (!file) return;
-
-			this.uploading = true;
-			this.error = "";
-			try {
-				await api.post("lmhomeprofile", await file.text(), {
-					params: { name: file.name },
-					headers: { "Content-Type": "text/csv" },
-				});
-			} catch (e) {
-				this.error = this.$t("config.lmadvanced.homeProfileInvalid", {
-					error: e?.response?.data?.error || e.message,
-				});
-			}
-			this.uploading = false;
-			event.target.value = "";
-		},
-		async deleteHomeProfile() {
-			this.error = "";
-			try {
-				await api.delete("lmhomeprofile");
-			} catch (e) {
-				this.error = e?.response?.data?.error || e.message;
-			}
 		},
 		invalidField() {
 			return FIELDS.find((f) => {

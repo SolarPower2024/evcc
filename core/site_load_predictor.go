@@ -19,11 +19,6 @@ import (
 func (site *Site) homeProfile(minLen int) ([]float64, error) {
 	col := site.collectors[metrics.Home]
 
-	// custom: uploaded load profile or per weekday, see core/site_load_weekday.go
-	if res, ok, err := site.homeProfileCustom(col, minLen); ok {
-		return res, err
-	}
-
 	base, err := col.EnergyProfile(now.BeginningOfDay().AddDate(0, 0, -28))
 	if err != nil {
 		return nil, err

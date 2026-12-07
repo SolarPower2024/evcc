@@ -855,24 +855,11 @@ POST   /api/lmprofile/{id}/apply
 
 ## 13. Home consumption forecast
 
-*Erweitert → Verbrauchsprognose* (`homeForecast`): evcc forecasts the home base
-load for the optimizer from the last 28 days per quarter hour.
+evcc forecasts the home base load for the optimizer from the last 28 days per
+quarter hour. The fork leaves it as it is.
 
-- *Nach Wochentag* takes each day from the same weekday of the last 8 weeks; a
-  weekday without complete data falls back to evcc's forecast
-  (`core/site_load_weekday.go`).
-- *Manuell* uses an uploaded csv load profile: average home power per quarter
-  hour (or hour) per month, working days and weekends apart (`01-werktag`,
-  `01-wochenende`) or together (`01`); missing day types take the other one,
-  missing months the nearest. It is mixed with the measured energy of the last
-  8 weeks (recent days count more, half-life 4 days): the profile scaled to the
-  recent level, the recent profile per day type, weighted 0.5 while the profile
-  fits and up to 0.9 the more it differs, and a deviation over 25 % in the last
-  3 hours carries over and fades out. Without a usable profile evcc's forecast
-  applies (`core/site_load_manual.go`, `POST/DELETE/GET /api/lmhomeprofile`).
-
-*Sicherheitszuschlag Verbrauch* sets evcc's `profilePercentile`: a higher
-percentile per quarter hour instead of the mean, for all of these profiles.
+*Erweitert → Sicherheitszuschlag Verbrauch* sets evcc's `profilePercentile`: a
+higher percentile per quarter hour instead of the mean.
 
 ## 14. Battery identification
 
@@ -1308,7 +1295,6 @@ values are not stored, so a changed default applies.
 | `phases` | battery phases for current accounting, set under *Batterie → Stromkreis* (same key) | not set, accounting uses 3; required with a current limit, see [2](#2-battery-in-load-management) | 1-3 |
 | `peakFreeze` | minute from which the peak budget no longer grows | 12 | 1-14 |
 | `gridChargeWindow` | hours to reach the stop soc in the plan; it only moves the stop soc forward without peak shaving and only if the fork's charge time is longer than the window, otherwise it has no effect (no harm done) | 3 | 1-24 |
-| `homeForecast` | home forecast: evcc, per weekday, manual. | 0 | 0-2 |
 | `exportForecastEntity` | text, not a number: entity for the export forecast, see [16](#export-forecast) | empty = off | `sensor.<name>` |
 
 Also there: evcc's `profilePercentile` ([13](#13-home-consumption-forecast)).
@@ -1316,8 +1302,8 @@ Also there: evcc's `profilePercentile` ([13](#13-home-consumption-forecast)).
 The dialog shows the settings in four closed groups, so it stays short on a
 phone: *Lastmanagement* (`timeout`), *Peak Shaving*
 (`peakFreeze`), *Batterie-Netzladen*
-(`holdOff`, `gridChargeWindow`) and *Optimizer* (`homeForecast`, load
-profile, `profilePercentile`, `exportForecastEntity`). A rejected value opens its group.
+(`holdOff`, `gridChargeWindow`) and *Optimizer* (`profilePercentile`,
+`exportForecastEntity`). A rejected value opens its group.
 
 ## 18. Log file
 
@@ -1884,7 +1870,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 | List | Routes |
 |---|---|
 | `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge`, `trips`, `tripsset`, `tripskip`, `tripskipclear`, `tripsource` (absences and trips of a vehicle, [section 25](#25-absences-and-trips)) |
-| `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmhomeprofile` (POST, DELETE, csv), `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)`, `gapfillauto` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, charge, energy, each with delete) |
+| `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)`, `gapfillauto` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, charge, energy, each with delete) |
 
 ## Upstream touch points
 
@@ -1896,7 +1882,6 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` right after evcc decided the mode, before its §14a check (optimizer automatic mode; returns the mode unchanged without it) |
 | `core/site_circuits.go` | `circuitLoads()` instead of `loadpointsAsCircuitDevices()` (adds the battery) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` around the energy of the forecast collector (`core/site_snow.go`, [section 19](#19-snow-on-pv)): 0 is stored while snow on pv is on; follows evcc's `SetEnergy(forecastSlotEnergy(...))`, contract tests `TestForkHooksInPlace`, `TestSnowForecastEnergyStored` |
-| `core/site_load_predictor.go` | `homeProfileCustom` call in `homeProfile` |
 | `core/site_gridpeak.go` | `updateGridPeak` reads the collector through `gridPeakCollector` and gets the days of the month's peak from `gridPeakEnergy` (`core/site_peak_reset.go`: evcc's `DailyPeakEnergy`, or the quarter hours since a reset of the month's peak, one query per slot from the cache of the site, never both); fast mode lifts the target only where `fastLiftsPeak` (`core/site_peak_fast.go`) allows it, not for a heating or integrated device |
 | `core/metrics/stats.go` | `dailyPeakEnergy` takes a start (`since`) next to the slot: the quarter hours before a reset of the month's peak do not count; zero = the whole month as evcc (`DailyPeakEnergySince` in `peak_reset_custom.go` with a cache of the caller, contract tests `TestDailyPeakEnergySince`, `TestDailyPeakEnergySinceCache`; follows evcc's `dailyPeakEnergy`, see `watch.json`) |
 | `core/metrics/daily.go` | `deleteEegDaily(tx, from, to)` in `deleteDaily`: the cached EEG summary per day goes along with evcc's rolled up days (`core/metrics/eeg_daily_custom.go`, [section 15](#15-energy-community-eeg); contract test `TestEegSummaryDaily`; follows evcc's rollup, see `watch.json`) |
@@ -1957,7 +1942,6 @@ Every change in an evcc file. Check these when merging a new evcc version.
 | peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/metrics/feedin_clear_custom.go`, `core/metrics/feedin_recalc_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
-| forecast | `core/site_load_weekday.go`, `core/site_load_manual.go`, `core/metrics/profile_custom.go` |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
 | EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_daily_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/flowLabels.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |

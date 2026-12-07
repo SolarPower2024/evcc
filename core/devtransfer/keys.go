@@ -78,7 +78,6 @@ var settingKeys = []string{
 	keys.LmShedGuard,
 	keys.LmShedProtected,
 	keys.LmAdvanced,
-	keys.LmHomeProfile,
 	keys.BatteryIdentUse,
 	keys.LmProfiles,
 	keys.LmProfileActive,

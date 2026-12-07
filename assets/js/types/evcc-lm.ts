@@ -14,17 +14,6 @@ export interface LmPriority {
 }
 
 // advanced load management settings, see core/site_lm_advanced.go
-export interface LmHomeProfile {
-  /** File name of the upload. */
-  name: string;
-  /** Time of the upload. */
-  uploaded: string;
-  /** Months the file gave, 1..12, the others take the nearest. */
-  months: number[];
-  /** Average kWh per day by month. */
-  daily: number[];
-}
-
 export interface LmAdvanced {
   /** Battery grid charge hold-off in minutes. */
   holdOff: number;
@@ -34,8 +23,6 @@ export interface LmAdvanced {
   phases: number;
   /** Minute of the quarter hour from which the peak budget no longer grows. */
   peakFreeze: number;
-  /** Home consumption forecast: 0 evcc, 1 per weekday, 2 from the uploaded load profile. */
-  homeForecast?: number;
   /** Hours the optimizer may take to reach the stop soc of soc-based grid charging. */
   gridChargeWindow: number;
   /** Home Assistant entity the optimizer's planned grid export is written to, empty = off. */
@@ -331,8 +318,6 @@ export interface LmState {
   lmShedProtected?: string[];
   /** Advanced load management settings in effect. */
   lmAdvanced?: LmAdvanced;
-  /** Uploaded load profile for the home consumption forecast, null = none. */
-  lmHomeProfile?: LmHomeProfile | null;
   /** Colors set for the fixed chart colors, none = the standard. */
   chartColors?: ChartColorEntry[];
   /** The energy community (EEG): counter and price of the import and the export, a pair counts with both. */

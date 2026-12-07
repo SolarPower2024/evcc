@@ -153,7 +153,6 @@ func dropInvalidLmAdvanced(log *util.Logger, adv *lmAdvanced) bool {
 		"holdOff": &adv.HoldOff,
 		"timeout": &adv.Timeout, "phases": &adv.Phases, "peakFreeze": &adv.PeakFreeze,
 		"gridChargeWindow": &adv.GridChargeWindow,
-		"homeForecast":     &adv.HomeForecast,
 	}
 
 	dropped := false
