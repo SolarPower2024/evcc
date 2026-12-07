@@ -743,7 +743,7 @@ func TestPrioritiesSeeTheGridPeakTarget(t *testing.T) {
 	const carPower = 4140 // 6 A on three phases
 
 	s := newIdleSetup(t, 0, 1000)
-	s.circuit.SetPeakLimiter(lmFixedLimit(6000))
+	s.circuit.SetPeakLimiter(lmFixedLimit(6000), nil)
 
 	s.high.status = api.StatusC
 	s.high.offeredCurrent = 6

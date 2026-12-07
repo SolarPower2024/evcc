@@ -101,6 +101,7 @@ type Site struct {
 	gridExportLimit  float64 // static grid export power limit in W, 0 = disabled
 	gridPeakBaseline float64 // grid import peak target floor in W, 0 = disabled
 	gridPeakTarget   float64 // grid import target from the month's peak in W, 0 = none
+	gridPeakLimit    float64 // target capped by the running slot's remaining budget in W, 0 = none
 
 	// forecast settings
 	solarAdjusted bool // adjust solar forecast to real production data
@@ -267,7 +268,7 @@ func (site *Site) Boot(log *util.Logger, loadpoints []*Loadpoint, tariffs *tarif
 	// circuit
 	if c := circuit.Root(); c != nil {
 		site.circuit = c
-		c.SetPeakLimiter(gridPeakLimiter{site})
+		c.SetPeakLimiter(gridPeakLimiter(site.GetGridPeakTarget), gridPeakLimiter(site.getGridPeakLimit))
 	}
 
 	// grid meter
@@ -1392,6 +1393,9 @@ func (site *Site) update(lp updater) {
 	site.updateCircuits()
 	site.applyHemsLimits()
 
+	// before the loadpoint update, so the first cycle is limited already
+	site.updateGridPeak()
+
 	state, err := site.updateMeters()
 	if err != nil {
 		site.log.ERROR.Println(err)
@@ -1405,8 +1409,6 @@ func (site *Site) update(lp updater) {
 
 		site.updateCustom(state) // custom: see core/site_lm.go
 	}
-
-	site.updateGridPeak()
 
 	// smart grid charging
 	rate := site.currentRate(consumption)

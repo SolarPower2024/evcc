@@ -2,11 +2,16 @@ package core
 
 import (
 	"slices"
+	"time"
 
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/tariff"
 )
+
+// shortcut: fixed time the loadpoints need to follow the slot budget, derive from interval and
+// loadpoint count if slots still end above target
+const gridPeakLag = time.Minute
 
 // updateGridPeak derives the month's grid import peak from the grid meter's
 // energy metrics and the resulting import target
@@ -15,7 +20,9 @@ func (site *Site) updateGridPeak() {
 	if c := site.gridPeakCollector(); c != nil { // custom: the main circuit's meter if it has one, see core/site_peak_circuit.go
 		var err error
 		if energy, err = site.gridPeakEnergy(c); err != nil { // custom: DailyPeakEnergy, or since a reset of the month's peak, see core/site_peak_reset.go
+			// keep the last target, an unknown peak must not lower it
 			site.log.ERROR.Printf("grid peak: %v", err)
+			return
 		}
 	}
 
@@ -34,24 +41,46 @@ func (site *Site) updateGridPeak() {
 		return lp != nil && lp.GetMode() == api.ModeNow && fastLiftsPeak(lp) // custom: not for a heater, see core/site_peak_fast.go
 	})
 
-	baseline := site.GetGridPeakBaseline()
-
 	site.Lock()
-	site.gridPeakTarget = 0
-	if baseline > 0 && !fast {
-		site.gridPeakTarget = max(baseline, peak)
+	var target float64
+	if baseline := site.gridPeakBaseline; baseline > 0 && !fast {
+		target = max(baseline, peak)
 	}
+	limit := target
+
+	// a slot that imported above target so far must stay below it for the rest to keep its average
+	if c, ok := site.collectors[site.Meters.GridMeterRef]; ok && target > 0 {
+		if energy, elapsed, ok := c.SlotEnergy(); ok {
+			// floor the time left, the loadpoints need it to follow
+			remaining := max(tariff.SlotDuration-elapsed, gridPeakLag)
+			budget := (target*tariff.SlotDuration.Hours() - energy*1e3) / remaining.Hours()
+			// 0 means unlimited, an exhausted budget must not lift the limit
+			limit = min(target, max(budget, 1))
+		}
+	}
+
+	site.gridPeakTarget = target
+	site.gridPeakLimit = limit
 	site.Unlock()
+
+	if limit < target {
+		site.log.DEBUG.Printf("grid peak: slot budget limits import to %.0fW, target %.0fW", limit, target)
+	}
 
 	site.publish(keys.GridPeak, peak)
 	site.publish(keys.GridPeakDays, days)
 }
 
-// gridPeakLimiter supplies the grid import target to the root circuit
-type gridPeakLimiter struct {
-	site *Site
+// getGridPeakLimit returns the grid import target capped by the running slot's budget in W (0 = none)
+func (site *Site) getGridPeakLimit() float64 {
+	site.RLock()
+	defer site.RUnlock()
+	return site.gridPeakLimit
 }
 
-func (l gridPeakLimiter) MaxConsumptionPower() *float64 {
-	return new(l.site.GetGridPeakTarget())
+// gridPeakLimiter supplies a grid import limit to the root circuit
+type gridPeakLimiter func() float64
+
+func (f gridPeakLimiter) MaxConsumptionPower() *float64 {
+	return new(f())
 }
