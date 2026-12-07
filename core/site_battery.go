@@ -62,6 +62,8 @@ func (site *Site) fromTo(requested, m api.BatteryMode) bool {
 }
 
 func (site *Site) updateBatteryMode(batteryGridChargeActive, batteryGridDischargeActive bool, rate api.Rate) {
+	site.expireBatteryModeExternal()
+
 	batteryMode := site.requiredBatteryMode(batteryGridChargeActive, batteryGridDischargeActive, rate)
 	batteryMode = site.lmGateBatteryMode(batteryMode, batteryGridChargeActive) // custom: see core/site_optimizer_gate.go
 
@@ -94,14 +96,12 @@ func (site *Site) updateBatteryMode(batteryGridChargeActive, batteryGridDischarg
 func (site *Site) requiredBatteryMode(batteryGridChargeActive, batteryGridDischargeActive bool, rate api.Rate) api.BatteryMode {
 	var res api.BatteryMode
 	batMode := site.GetBatteryMode()
-	extMode := site.GetBatteryModeExternal()
 
-	var extModeReset bool
-	if extMode == api.BatteryUnknown {
-		site.Lock()
-		extModeReset = !site.batteryModeExternalTimer.IsZero()
-		site.Unlock()
-	}
+	// mode and timer as one snapshot, a concurrent call sets both
+	site.RLock()
+	extMode := site.batteryModeExternal
+	extModeReset := extMode == api.BatteryUnknown && !site.batteryModeExternalTimer.IsZero()
+	site.RUnlock()
 
 	keepUnlessModified := func(s api.BatteryMode) api.BatteryMode {
 		return map[bool]api.BatteryMode{false: s, true: api.BatteryUnknown}[batMode == s]
