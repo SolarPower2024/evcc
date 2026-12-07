@@ -112,10 +112,43 @@
 				</FormRow>
 			</template>
 
-			<p class="small mb-0" data-testid="peakshaving-source">
+			<p class="small" data-testid="peakshaving-source">
 				{{ $t("config.peakshaving.sourceLabel") }}:
 				<strong>{{ sourceText }}</strong>
 			</p>
+
+			<!-- who measures the 15 minute window, see core/site_peak_window.go -->
+			<FormRow
+				id="peakShavingWindowSource"
+				:label="$t('config.peakshaving.windowLabel')"
+				:help="$t('config.peakshaving.windowHelp')"
+			>
+				<select
+					id="peakShavingWindowSource"
+					v-model="windowSource"
+					class="form-select"
+					data-testid="peakshaving-window-source"
+				>
+					<option value="evcc">evcc</option>
+					<option value="ha">Home Assistant</option>
+				</select>
+			</FormRow>
+
+			<FormRow
+				id="peakShavingWindowSwitch"
+				:label="$t('config.peakshaving.windowSwitchLabel')"
+				:help="$t('config.peakshaving.windowSwitchHelp')"
+				optional
+			>
+				<input
+					id="peakShavingWindowSwitch"
+					v-model="windowSwitch"
+					type="text"
+					class="form-control"
+					:placeholder="placeholder.windowSwitch"
+					data-testid="peakshaving-window-switch"
+				/>
+			</FormRow>
 
 			<div class="mt-4 d-flex justify-content-between gap-2 flex-column flex-sm-row">
 				<button
@@ -152,7 +185,8 @@ import api from "@/api";
 
 // Switch, limit and soc threshold of the peak shaving controller in Home Assistant
 // (Omnibattery for a Marstek, evcc Peak Fronius for a BYD) and the energy sensor
-// metering the 15 minute window; for the battery type Marstek also the switch of
+// metering the 15 minute window, who measures the window (evcc or the controller in
+// Home Assistant) with its optional switch; for the battery type Marstek also the switch of
 // the manual control and the select of the forced mode (grid charging). The switch, the peak limit and the reserve soc are
 // operating controls and live on the battery page.
 export default {
@@ -175,6 +209,10 @@ export default {
 			initialProtLimit: "",
 			protSoc: "",
 			initialProtSoc: "",
+			windowSource: "evcc",
+			initialWindowSource: "evcc",
+			windowSwitch: "",
+			initialWindowSwitch: "",
 		};
 	},
 	computed: {
@@ -196,22 +234,35 @@ export default {
 				this.protSoc.trim() !== this.initialProtSoc
 			);
 		},
+		windowChanged() {
+			return (
+				this.windowSource !== this.initialWindowSource ||
+				this.windowSwitch.trim() !== this.initialWindowSwitch
+			);
+		},
 		placeholder() {
 			if (this.batteryType === "marstek") {
 				return {
 					protSwitch: "switch.marstek_venus_system_spitzenlastkappung",
 					protLimit: "number.marstek_venus_system_spitzenlastkappung_limit",
 					protSoc: "number.marstek_venus_system_spitzenlastkappung_soc_schwelle",
+					windowSwitch: "switch.omnibattery_peak_window_15min_enabled",
 				};
 			}
 			return {
 				protSwitch: "switch.evcc_peak_fronius_peak_shaving",
 				protLimit: "number.evcc_peak_fronius_limit",
 				protSoc: "number.evcc_peak_fronius_soc_threshold",
+				windowSwitch: "switch.evcc_peak_fronius_window",
 			};
 		},
 		changed() {
-			return this.batteryTypeChanged || this.marstekChanged || this.protChanged;
+			return (
+				this.batteryTypeChanged ||
+				this.marstekChanged ||
+				this.protChanged ||
+				this.windowChanged
+			);
 		},
 		sourceText() {
 			const source = store?.state?.peakShavingSource || "power";
@@ -226,6 +277,8 @@ export default {
 			const protLimit = store?.state?.peakShavingProtLimit || "";
 			const protSoc = store?.state?.peakShavingProtSoc || "";
 			const batteryType = store?.state?.peakShavingBatteryType || "byd";
+			const windowSource = store?.state?.peakShavingWindowSource || "evcc";
+			const windowSwitch = store?.state?.peakShavingWindowSwitch || "";
 			this.saving = false;
 			this.error = "";
 			this.batteryType = batteryType;
@@ -240,6 +293,10 @@ export default {
 			this.initialProtLimit = protLimit;
 			this.protSoc = protSoc;
 			this.initialProtSoc = protSoc;
+			this.windowSource = windowSource;
+			this.initialWindowSource = windowSource;
+			this.windowSwitch = windowSwitch;
+			this.initialWindowSwitch = windowSwitch;
 		},
 		open() {
 			this.reset();
@@ -300,6 +357,17 @@ export default {
 						this.initialModeEntity = modeEntity;
 					}
 				}
+				const windowSwitch = this.windowSwitch.trim();
+				if (windowSwitch !== this.initialWindowSwitch) {
+					await this.postEntity("peakshavingwindowswitch", windowSwitch);
+					this.initialWindowSwitch = windowSwitch;
+				}
+
+				if (this.windowSource !== this.initialWindowSource) {
+					await api.post(`peakshavingwindow/${this.windowSource}`);
+					this.initialWindowSource = this.windowSource;
+				}
+
 				if (this.batteryTypeChanged) {
 					await api.post(`peakshavingbatterytype/${this.batteryType}`);
 					this.initialBatteryType = this.batteryType;

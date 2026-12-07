@@ -782,7 +782,27 @@ POST   /api/peakshavingprotlimit/{entity}
 DELETE /api/peakshavingprotlimit
 POST   /api/peakshavingprotsoc/{entity}
 DELETE /api/peakshavingprotsoc
+POST   /api/peakshavingwindow/{evcc|ha}
+POST   /api/peakshavingwindowswitch/{entity}
+DELETE /api/peakshavingwindowswitch
 ```
+
+**Who measures the 15 minute window** (*15-min-Messung*, both battery types,
+`peakShavingWindowSource`, default `evcc`). With `evcc` the limit written is the
+power still allowed in evcc's window, as above. With `ha` the controller measures
+the window itself (Omnibattery 2.0: switch *Peak-Limit als 15-Min-Mittel* on the
+real grid meter; evcc Peak Fronius: switch *15-min-Fenster selbst rechnen*) and evcc
+writes the peak limit as is, otherwise the window would count twice
+(`TestPeakWindowHAWritesPeakLimit`); the sign of life and the write rules stay
+(`TestPeakWindowHAKeepAlive`). Inside, evcc keeps its window for grid charging,
+the optimizer's gate, the month's peak, statistics and display. Optional
+`peakShavingWindowSwitch` (`switch.`/`input_boolean.`): evcc turns it on with `ha`
+and off with `evcc`, only when it shows something else, before the limit
+(`TestPeakWindowSwitch`); while it does not show the setting (failed write, unknown
+entity) evcc writes the peak limit, right with the window in Home Assistant and
+never looser without it (`TestPeakWindowSwitchFails`). Without the switch the user
+sets it in Home Assistant to match (hint in the dialog). Code in
+`core/site_peak_window.go`; no new hook.
 
 ### Peak status dialog
 
@@ -1876,7 +1896,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 | List | Routes |
 |---|---|
 | `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge`, `trips`, `tripsset`, `tripskip`, `tripskipclear`, `tripsource` (absences and trips of a vehicle, [section 25](#25-absences-and-trips)) |
-| `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)`, `gapfillauto` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, charge, energy, each with delete) |
+| `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)`, `gapfillauto`, `peakshavingwindow` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, windowswitch, charge, energy, each with delete) |
 
 ## Upstream touch points
 

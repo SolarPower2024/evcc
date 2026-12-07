@@ -1380,7 +1380,11 @@
         "power": "grid power"
       },
       "sourceLabel": "15 minute average metered with",
-      "title": "Peak shaving"
+      "title": "Peak shaving",
+      "windowHelp": "Who computes the 15 minute average for the control. With Home Assistant evcc only writes the limit.",
+      "windowLabel": "15 min metering",
+      "windowSwitchHelp": "evcc turns it on with Home Assistant, off with evcc. Without it, set the switch in HA to match.",
+      "windowSwitchLabel": "15 min window switch in HA"
     },
     "pv": {
       "titleAdd": "Add Solar Meter",

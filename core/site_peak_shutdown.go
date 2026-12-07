@@ -104,7 +104,7 @@ func (site *Site) releasePeak() {
 
 		if protOwned && limitEntity != "" && limit > 0 {
 			if conn, err := site.haConnection(); err == nil {
-				site.omniWriteLimit(conn, limitEntity, limit, omniLimitBasis(false, limit), false)
+				site.omniWriteLimit(conn, limitEntity, limit, omniLimitBasis(limitBasisNoWindow, limit), false)
 			}
 		}
 

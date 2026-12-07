@@ -75,7 +75,8 @@ func (site *Site) peakConfigured() bool {
 // applyOmniProtection brings the external peak control to what peak shaving
 // wants: while it runs, the soc threshold is the reserve (Marstek: at least 20 %),
 // the limit the grid power allowed in the running 15 minute window (without meter
-// values the peak limit) and the switch on.
+// values or with the window measured in Home Assistant the peak limit, see
+// site_peak_window.go) and the switch on.
 // Otherwise the switch is turned off, but only if evcc turned it on (protOwned);
 // limit and threshold stay. For the battery type BYD the limit is checked in every
 // cycle, also without peak shaving, and written when it falls, the entity shows 0,
@@ -98,10 +99,9 @@ func (site *Site) applyOmniProtection() {
 	// with meter values only, and past its end (a meter failing at the end of the
 	// window, up to metersLost) it would go on with the allowed power frozen in
 	// the old window, up to twice the limit
-	limit, basis := s.limit, omniLimitBasis(false, s.limit)
-	if !s.metersLost && s.window.Start.Equal(s.clock.Now().Truncate(peak.Window)) {
-		limit, basis = s.window.Allowed, omniLimitBasis(true, s.limit)
-	}
+	// who measures the window decides what is written, see site_peak_window.go
+	peakLimit, allowed := s.limit, s.window.Allowed
+	running := !s.metersLost && s.window.Start.Equal(s.clock.Now().Truncate(peak.Window))
 	s.mu.Unlock()
 
 	if !want {
@@ -110,7 +110,11 @@ func (site *Site) applyOmniProtection() {
 		}
 
 		if keepAlive {
+			// the sign of life is the limit of the setting as well, so the window
+			// switch is set to it here too: else a switch on by hand would count
+			// the window twice once peak shaving starts
 			if conn, err := site.haConnection(); site.logWrite(site.extName()+" connect", "connect", err) {
+				limit, basis := site.extLimit(conn, peakLimit, allowed, running)
 				site.omniWriteLimit(conn, limitEntity, limit, basis, true)
 			}
 		}
@@ -136,6 +140,7 @@ func (site *Site) applyOmniProtection() {
 		return
 	}
 
+	limit, basis := site.extLimit(conn, peakLimit, allowed, running)
 	if !site.omniWriteLimit(conn, limitEntity, limit, basis, true) {
 		return
 	}
@@ -222,18 +227,6 @@ func (site *Site) omniRiseNeeded(entity float64) bool {
 	defer s.mu.Unlock()
 
 	return s.metersLost || s.demand >= entity-omniRiseMargin
-}
-
-// omniLimitBasis explains the limit written to Omnibattery, which differs from
-// the peak limit set: within a window it is the grid power still allowed for the
-// rest of it, so it is above the peak limit while less than the budget was drawn
-// and below it after a surplus draw.
-func omniLimitBasis(windowed bool, peakLimit float64) string {
-	if windowed {
-		return fmt.Sprintf("allowed for the rest of the 15 min window, peak limit %.0fW", peakLimit)
-	}
-
-	return fmt.Sprintf("no window, peak limit %.0fW", peakLimit)
 }
 
 // omniWriteNumber writes a value through set, the setter skips what the entity

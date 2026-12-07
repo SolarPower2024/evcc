@@ -253,6 +253,7 @@ func (site *Site) publishOmniSettings() {
 	site.publish(keys.PeakShavingProtSwitch, protSwitch)
 	site.publish(keys.PeakShavingProtLimit, protLimit)
 	site.publish(keys.PeakShavingProtSoc, protSoc)
+	site.publishPeakWindow()
 }
 
 //

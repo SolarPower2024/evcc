@@ -37,12 +37,14 @@ const (
 // recording the calls as "service entity [value]". A failing service answers
 // with the status in fail, e.g. "switch/turn_on". A call to an entity that is
 // unavailable, unknown or missing is answered with success and does nothing, as
-// Home Assistant does.
+// Home Assistant does; so is a call to an entity in stuck (a template switch that
+// does not follow).
 type fakeHA struct {
 	mu     sync.Mutex
 	states map[string]*haEntity
 	calls  []string
 	fail   map[string]int
+	stuck  map[string]bool
 }
 
 type haEntity struct {
@@ -148,7 +150,7 @@ func (f *fakeHA) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	e, ok := f.states[id]
-	if !ok || e.state == "unavailable" || e.state == "unknown" {
+	if !ok || e.state == "unavailable" || e.state == "unknown" || f.stuck[id] {
 		return reply(http.StatusOK, "[]")
 	}
 
@@ -451,8 +453,10 @@ func TestOmniProtectionLimitWholeWatts(t *testing.T) {
 // TestOmniLimitBasis verifies the log explains a limit that differs from the
 // peak limit set
 func TestOmniLimitBasis(t *testing.T) {
-	assert.Equal(t, "allowed for the rest of the 15 min window, peak limit 3000W", omniLimitBasis(true, 3000))
-	assert.Equal(t, "no window, peak limit 3000W", omniLimitBasis(false, 3000))
+	assert.Equal(t, "allowed for the rest of the 15 min window, peak limit 3000W", omniLimitBasis(limitBasisWindow, 3000))
+	assert.Equal(t, "no window, peak limit 3000W", omniLimitBasis(limitBasisNoWindow, 3000))
+	assert.Equal(t, "15 min window in Home Assistant, peak limit 3000W", omniLimitBasis(limitBasisHA, 3000))
+	assert.Equal(t, "window switch not as set, peak limit 3000W", omniLimitBasis(limitBasisSwitch, 3000))
 }
 
 // TestOmniProtectionLimitNotReadable verifies that a limit entity that cannot be

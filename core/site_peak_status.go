@@ -170,7 +170,7 @@ func peakStorageWrites(batteryType string) []string {
 
 	return []string{
 		name + " connect", "peak shaving soc threshold", "peak shaving limit read", "peak shaving limit",
-		name + " peak shaving switch read", name + " peak shaving switch",
+		name + " peak shaving switch read", name + " peak shaving switch", peakWindowSwitchName,
 	}
 }
 

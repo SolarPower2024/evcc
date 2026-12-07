@@ -273,6 +273,10 @@ export interface LmState {
   peakShavingProtLimit?: string;
   /** Home Assistant number entity of its soc threshold, receives the reserve. */
   peakShavingProtSoc?: string;
+  /** Who measures the 15 minute window: evcc writes the allowed power, ha the peak limit. */
+  peakShavingWindowSource?: "evcc" | "ha";
+  /** Optional Home Assistant switch of the window, set by evcc to match. */
+  peakShavingWindowSwitch?: string;
   /** Forced mode evcc holds on a marstek battery, empty = not controlling. */
   peakShavingManual?: "" | "None" | "Charge" | "Discharge";
   /** Average grid power in W of the running 15 minute metering window. */

@@ -1380,7 +1380,11 @@
         "power": "Netzleistung"
       },
       "sourceLabel": "15-Minuten-Mittel gemessen mit",
-      "title": "Peak Shaving"
+      "title": "Peak Shaving",
+      "windowHelp": "Wer das 15-Minuten-Mittel für die Regelung rechnet. Bei Home Assistant schreibt evcc nur die Grenze.",
+      "windowLabel": "15-min-Messung",
+      "windowSwitchHelp": "evcc schaltet ihn bei Home Assistant ein, bei evcc aus. Ohne ihn den Schalter in HA passend stellen.",
+      "windowSwitchLabel": "Schalter 15-min-Fenster in HA"
     },
     "pv": {
       "titleAdd": "PV-Anlage hinzufügen",

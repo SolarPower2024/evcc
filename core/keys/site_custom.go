@@ -25,6 +25,8 @@ const (
 	PeakShavingProtSoc              = "peakShavingProtSoc"      // number entity of its soc threshold
 	PeakShavingProtOwned            = "peakShavingProtOwned"    // evcc turned its peak shaving on, not published
 	PeakShavingHoldSoc              = "peakShavingHoldSoc"      // its soc threshold before the optimizer's hold raised it, not published
+	PeakShavingWindowSource         = "peakShavingWindowSource" // who measures the 15 minute window: evcc or ha, see core/site_peak_window.go
+	PeakShavingWindowSwitch         = "peakShavingWindowSwitch" // optional Home Assistant switch of the window
 	PeakShavingActive               = "peakShavingActive"
 	PeakShavingChargePower          = "peakShavingChargePower"
 	PeakShavingChargePowerEffective = "peakShavingChargePowerEffective"
