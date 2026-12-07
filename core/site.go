@@ -1373,8 +1373,7 @@ func (site *Site) update(lp updater) {
 	site.updateCircuits()
 	site.applyHemsLimits()
 
-	state, err := site.updateMeters()
-	if err != nil {
+	if state, err := site.updateMeters(); err != nil {
 		site.log.ERROR.Println(err)
 	} else {
 		if sponsor.IsAuthorized() && optimizerEnabled() {
