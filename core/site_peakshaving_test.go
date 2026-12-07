@@ -356,10 +356,8 @@ func TestPeakReserveKeepsExternalMode(t *testing.T) {
 	sc.cycle(25, 3000, 0)
 	assert.Equal(t, api.BatteryNormal, sc.mode())
 
-	// an external mode wins
-	sc.site.Lock()
-	sc.site.batteryModeExternal = api.BatteryHoldDischarge
-	sc.site.Unlock()
+	// an external mode wins, set as the api does (with its timer)
+	require.NoError(t, sc.site.SetBatteryModeExternal(api.BatteryHoldDischarge))
 	sc.cycle(25, 3000, 0)
 	assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 }
@@ -599,10 +597,10 @@ func TestPeakShavingOffWithoutBattery(t *testing.T) {
 	assert.NotPanics(t, site.applyOmni)
 }
 
-// TestPeakReserveClearsExternalTimer: an external mode that lapsed leaves its timer
-// set. The reserve holding the battery in normal mode clears it, otherwise the
-// next external mode would start without its watchdog and hold the battery for good.
-func TestPeakReserveClearsExternalTimer(t *testing.T) {
+// TestPeakReserveExternalModeLapses: an external mode that lapses while the peak
+// reserve holds the battery is handed back in the control loop and the battery
+// returns to normal mode, also for the next external mode.
+func TestPeakReserveExternalModeLapses(t *testing.T) {
 	sc := newScenario(t)
 	site := sc.site
 	site.lms().socChargeEnabled = false
@@ -611,33 +609,23 @@ func TestPeakReserveClearsExternalTimer(t *testing.T) {
 	sc.cycle(25, 3000, 0)
 	require.Equal(t, api.BatteryNormal, sc.mode())
 
-	// an external mode that lapsed after 2 minutes and was handed back: the timer stays.
-	// Set directly, no watchdog goroutine runs that could interfere later
-	site.Lock()
-	site.batteryModeExternal = api.BatteryUnknown
-	site.batteryModeExternalTimer = time.Now().Add(-2 * time.Minute)
-	site.Unlock()
-	timer := func() time.Time {
-		site.RLock()
-		defer site.RUnlock()
-		return site.batteryModeExternalTimer
+	lapse := func() {
+		site.Lock()
+		site.batteryModeExternalTimer = time.Now().Add(-2 * time.Minute)
+		site.Unlock()
 	}
-	require.False(t, timer().IsZero(), "the lapsed mode leaves its timer")
 
-	// one cycle in the reserve with the battery in normal mode
-	sc.cycle(25, 3000, 0)
-	assert.True(t, timer().IsZero(), "timer cleared")
+	for range 2 {
+		require.NoError(t, site.SetBatteryModeExternal(api.BatteryHoldDischarge))
+		sc.cycle(25, 3000, 0)
+		require.Equal(t, api.BatteryHoldDischarge, sc.mode(), "the external mode is the caller's decision")
 
-	// the next external mode starts its watchdog, which hands it back once it lapsed.
-	// Without the cleared timer no watchdog starts and the mode would stay
-	require.NoError(t, site.SetBatteryModeExternal(api.BatteryHoldDischarge))
-	require.Equal(t, api.BatteryHoldDischarge, site.GetBatteryModeExternal())
-	site.Lock()
-	site.batteryModeExternalTimer = time.Now().Add(-2 * time.Minute)
-	site.Unlock()
-	require.Eventually(t, func() bool {
-		return site.GetBatteryModeExternal() == api.BatteryUnknown
-	}, 3*time.Second, 50*time.Millisecond, "the watchdog hands the mode back")
+		// lapsed: the next cycle hands it back and the battery returns to normal
+		lapse()
+		sc.cycle(25, 3000, 0)
+		assert.Equal(t, api.BatteryUnknown, site.GetBatteryModeExternal(), "external mode handed back")
+		assert.Equal(t, api.BatteryNormal, sc.mode(), "battery back in normal mode")
+	}
 }
 
 // TestPeakLimitChangeSameCycle: a changed limit counts for the window in the
