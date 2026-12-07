@@ -8,7 +8,9 @@ name: Fork tests
 
 on:
   push:
-    branches: [load-peak-features, "review/**", "feature/**", "preview/**"]
+    # not preview/**: such a branch holds only an evcc PR, without the fork's adjustments
+    # (they come on the feature branch on top), so its tests fail by design
+    branches: [load-peak-features, "review/**", "feature/**"]
   pull_request:
   workflow_dispatch:
   workflow_call:
