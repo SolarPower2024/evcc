@@ -645,7 +645,7 @@ At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
 - **Limit:** `allowed` of the window (`peak.State`, i.e. limit, budget, follow,
   cap and freeze as for BYD), in whole watts, fitted to `min`, `max` and `step` of
   the entity and rounded down, so it is the stricter
-  (`TestOmniProtectionLimitWholeWatts`). An entity that cannot be read is not
+  (`TestOmniProtectionLimitRounding`, case "without a step"). An entity that cannot be read is not
   written, its minimum is unknown; the step fails and the next cycle tries again
   (`TestOmniProtectionLimitNotReadable`). A lower limit is written right away, a
   higher one only once it is at least 500 W above the entity, which spares
@@ -655,7 +655,7 @@ At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
   limit changes nothing (`TestOmniLimitRiseNeedsDemand`, BYD alike). Without
   meter values and at shutdown a rise is written as before. Below the entity's minimum (500 W)
   the minimum is written, Omnibattery takes no lower limit
-  (`TestOmniProtectionLimitMinimum`). Omnibattery has no window of its own,
+  (`TestOmniProtectionLimitRounding`, case "below the minimum"). Omnibattery has no window of its own,
   this is how evcc passes the 15 minutes on. The allowed power counts for the
   running window only: a meter failing at the end of a window leaves the window
   of the last cycle behind, and its frozen value (up to twice the limit) would go

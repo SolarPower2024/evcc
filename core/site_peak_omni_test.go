@@ -374,15 +374,37 @@ func TestOmniProtectionLimitFollowsWindow(t *testing.T) {
 	assert.Equal(t, []string{"set_value " + haProtLimit + " " + strconv.FormatFloat(want, 'f', -1, 64)}, ha.take())
 }
 
-// TestOmniProtectionLimitMinimum verifies that an allowed power below the
-// entity's minimum writes the minimum: Omnibattery takes no lower limit
-func TestOmniProtectionLimitMinimum(t *testing.T) {
-	sc, ha := newOmni(t)
-	conn := sc.site.peak().conn
+// TestOmniProtectionLimitRounding verifies the limit written for an entity: an
+// allowed power below the entity's minimum writes the minimum (Omnibattery takes
+// no lower limit), an entity without a step gets whole watts, rounded down
+func TestOmniProtectionLimitRounding(t *testing.T) {
+	tc := []struct {
+		name   string
+		entity string
+		attrs  map[string]any // nil: the entity of the scenario
+		watts  float64
+		want   string
+	}{
+		{"below the minimum", haProtLimit, nil, 120, "500"},
+		{"without a step", "number.limit_nostep", map[string]any{"min": 500.0, "max": 20000.0, "step": 0.0}, 4733.8, "4733"},
+	}
 
-	require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 120, "", true))
-	assert.Equal(t, []string{"set_value " + haProtLimit + " 500"}, ha.take())
-	assert.Equal(t, "500", ha.get(haProtLimit))
+	for _, tc := range tc {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, ha := newOmni(t)
+			conn := sc.site.peak().conn
+
+			if tc.attrs != nil {
+				ha.mu.Lock()
+				ha.states[tc.entity] = &haEntity{"20000", tc.attrs}
+				ha.mu.Unlock()
+			}
+
+			require.True(t, sc.site.omniWriteLimit(conn, tc.entity, tc.watts, "", true))
+			assert.Equal(t, []string{"set_value " + tc.entity + " " + tc.want}, ha.take())
+			assert.Equal(t, tc.want, ha.get(tc.entity), "the entity follows")
+		})
+	}
 }
 
 // TestOmniLimitRiseNeedsDemand verifies that a rising limit is only written once
@@ -436,51 +458,60 @@ func TestOmniLimitRiseNeedsDemand(t *testing.T) {
 	}
 }
 
-// TestOmniProtectionLimitWholeWatts verifies that an entity without a step gets
-// whole watts, rounded down
-func TestOmniProtectionLimitWholeWatts(t *testing.T) {
-	sc, ha := newOmni(t)
-	conn := sc.site.peak().conn
-
-	ha.mu.Lock()
-	ha.states["number.limit_nostep"] = &haEntity{"20000", map[string]any{"min": 500.0, "max": 20000.0, "step": 0.0}}
-	ha.mu.Unlock()
-
-	require.True(t, sc.site.omniWriteLimit(conn, "number.limit_nostep", 4733.8, "", true))
-	assert.Equal(t, []string{"set_value number.limit_nostep 4733"}, ha.take())
-}
-
 // TestOmniLimitBasis verifies the log explains a limit that differs from the
 // peak limit set
 func TestOmniLimitBasis(t *testing.T) {
-	assert.Equal(t, "allowed for the rest of the 15 min window, peak limit 3000W", omniLimitBasis(limitBasisWindow, 3000))
-	assert.Equal(t, "no window, peak limit 3000W", omniLimitBasis(limitBasisNoWindow, 3000))
-	assert.Equal(t, "15 min window in Home Assistant, peak limit 3000W", omniLimitBasis(limitBasisHA, 3000))
-	assert.Equal(t, "window switch not as set, peak limit 3000W", omniLimitBasis(limitBasisSwitch, 3000))
+	for _, tc := range []struct {
+		basis limitBasis
+		want  string
+	}{
+		{limitBasisWindow, "allowed for the rest of the 15 min window, peak limit 3000W"},
+		{limitBasisNoWindow, "no window, peak limit 3000W"},
+		{limitBasisHA, "15 min window in Home Assistant, peak limit 3000W"},
+		{limitBasisSwitch, "window switch not as set, peak limit 3000W"},
+	} {
+		assert.Equal(t, tc.want, omniLimitBasis(tc.basis, 3000))
+	}
 }
 
 // TestOmniProtectionLimitNotReadable verifies that a limit entity that cannot be
-// read is not written, its minimum is unknown: the step fails, the switch waits
-// and the next cycle tries again
+// read (gone, unavailable, unknown) is not written, its minimum is unknown: the
+// step fails, the switch waits and the next cycle tries again
 func TestOmniProtectionLimitNotReadable(t *testing.T) {
-	sc, ha := newOmni(t)
+	tc := []struct {
+		name    string
+		lose    func(ha *fakeHA)
+		restore func(ha *fakeHA)
+	}{
+		{"gone", func(ha *fakeHA) {
+			ha.mu.Lock()
+			defer ha.mu.Unlock()
+			delete(ha.states, haProtLimit)
+		}, func(ha *fakeHA) {
+			ha.mu.Lock()
+			defer ha.mu.Unlock()
+			ha.states[haProtLimit] = &haEntity{"20000", map[string]any{"min": 500.0, "max": 20000.0, "step": 100.0}}
+		}},
+		{"unavailable", func(ha *fakeHA) { ha.set(haProtLimit, "unavailable") }, func(ha *fakeHA) { ha.set(haProtLimit, "20000") }},
+		{"unknown", func(ha *fakeHA) { ha.set(haProtLimit, "unknown") }, func(ha *fakeHA) { ha.set(haProtLimit, "20000") }},
+	}
 
-	ha.mu.Lock()
-	limit := ha.states[haProtLimit]
-	delete(ha.states, haProtLimit)
-	ha.mu.Unlock()
+	for _, tc := range tc {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, ha := newOmni(t)
+			tc.lose(ha)
 
-	sc.cycle(25, 8000, 0)
-	assert.Equal(t, []string{"set_value " + haProtSoc + " 30"}, ha.take(), "the threshold only, no limit and no switch")
-	assert.False(t, sc.site.peak().protOwned)
+			sc.cycle(25, 8000, 0)
+			assert.Equal(t, []string{"set_value " + haProtSoc + " 30"}, ha.take(), "the threshold only, no limit and no switch")
+			assert.False(t, sc.site.peak().protOwned)
 
-	ha.mu.Lock()
-	ha.states[haProtLimit] = limit
-	ha.mu.Unlock()
+			tc.restore(ha)
 
-	sc.cycle(25, 8000, 0)
-	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000", "turn_on " + haProtSwitch}, ha.take())
-	assert.True(t, sc.site.peak().protOwned)
+			sc.cycle(25, 8000, 0)
+			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000", "turn_on " + haProtSwitch}, ha.take())
+			assert.True(t, sc.site.peak().protOwned)
+		})
+	}
 }
 
 // TestOmniEffectiveReserve verifies that a reserve below Omnibattery's lowest
@@ -911,32 +942,32 @@ func manualOwned(site *Site) bool {
 // TestOmniTypeNeedsEntitiesWhileOn verifies that running peak shaving cannot be
 // moved to a battery type lacking what it needs: it would stay on writing nothing
 func TestOmniTypeNeedsEntitiesWhileOn(t *testing.T) {
-	t.Run("marstek without the peak shaving entities", func(t *testing.T) {
-		sc, ha := newOmni(t)
-		s := sc.site.peak()
-		s.batteryType = batteryTypeBYD
-		s.protLimit = ""
+	tc := []struct {
+		name  string
+		start string // the type before
+		lack  func(s *peakState)
+		to    string
+	}{
+		{"marstek without the peak shaving entities", batteryTypeBYD, func(s *peakState) { s.protLimit = "" }, batteryTypeMarstek},
+		{"byd without the peak shaving entities", batteryTypeMarstek, func(s *peakState) { s.protSwitch = "" }, batteryTypeBYD},
+	}
 
-		require.ErrorIs(t, sc.site.SetPeakShavingBatteryType(batteryTypeMarstek), errProtMissing)
-		assert.Equal(t, batteryTypeBYD, sc.site.GetPeakShavingBatteryType())
-		assert.Empty(t, ha.take())
+	for _, tc := range tc {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, ha := newOmni(t)
+			s := sc.site.peak()
+			s.batteryType = tc.start
+			tc.lack(s)
 
-		// with peak shaving off the type can be chosen first
-		require.NoError(t, sc.site.SetPeakShaving(false))
-		require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeMarstek))
-	})
+			require.ErrorIs(t, sc.site.SetPeakShavingBatteryType(tc.to), errProtMissing)
+			assert.Equal(t, tc.start, sc.site.GetPeakShavingBatteryType())
+			assert.Empty(t, ha.take())
 
-	t.Run("byd without the peak shaving entities", func(t *testing.T) {
-		sc, _ := newOmni(t)
-		s := sc.site.peak()
-		s.protSwitch = ""
-
-		require.ErrorIs(t, sc.site.SetPeakShavingBatteryType(batteryTypeBYD), errProtMissing)
-		assert.Equal(t, batteryTypeMarstek, sc.site.GetPeakShavingBatteryType())
-
-		require.NoError(t, sc.site.SetPeakShaving(false))
-		require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeBYD))
-	})
+			// with peak shaving off the type can be chosen first
+			require.NoError(t, sc.site.SetPeakShaving(false))
+			require.NoError(t, sc.site.SetPeakShavingBatteryType(tc.to))
+		})
+	}
 }
 
 // assertProtReleased checks that only Omnibattery's peak shaving was switched off
@@ -1027,21 +1058,22 @@ func TestOmniRelease(t *testing.T) {
 		assert.True(t, sc.site.GetPeakShaving())
 	})
 
-	t.Run("manual switch removed", func(t *testing.T) {
-		sc, ha := charging(t)
-		require.NoError(t, sc.site.SetPeakShavingManualEntity(""))
-		assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "turn_off " + haSwitch}, ha.take())
-		assert.False(t, sc.site.peakOwned())
-		assert.True(t, sc.site.GetPeakShaving(), "peak shaving does not need it")
-		assert.True(t, sc.site.peak().protOwned)
-	})
-
-	t.Run("mode removed", func(t *testing.T) {
-		sc, ha := charging(t)
-		require.NoError(t, sc.site.SetPeakShavingModeEntity(""))
-		assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "turn_off " + haSwitch}, ha.take())
-		assert.True(t, sc.site.GetPeakShaving())
-	})
+	for _, tc := range []struct {
+		name   string
+		remove func(site *Site) error
+	}{
+		{"manual switch removed", func(site *Site) error { return site.SetPeakShavingManualEntity("") }},
+		{"mode removed", func(site *Site) error { return site.SetPeakShavingModeEntity("") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, ha := charging(t)
+			require.NoError(t, tc.remove(sc.site))
+			assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "turn_off " + haSwitch}, ha.take())
+			assert.False(t, sc.site.peakOwned())
+			assert.True(t, sc.site.GetPeakShaving(), "peak shaving does not need it")
+			assert.True(t, sc.site.peak().protOwned)
+		})
+	}
 }
 
 // TestOmniMetersLost verifies that without meter values Omnibattery goes on with
@@ -1204,20 +1236,26 @@ func TestOmniEntityChecks(t *testing.T) {
 	require.NoError(t, sc.site.SetPeakShavingModeEntity(haSelect))
 	assert.Equal(t, haSelect, sc.site.GetPeakShavingModeEntity())
 
-	// the switches
-	require.ErrorContains(t, sc.site.SetPeakShavingManualEntity("sensor.manual"), "switch or input_boolean")
-	require.NoError(t, sc.site.SetPeakShavingManualEntity("input_boolean.manual"))
-	require.ErrorContains(t, sc.site.SetPeakShavingProtSwitch("sensor.prot"), "switch or input_boolean")
-	require.NoError(t, sc.site.SetPeakShavingProtSwitch("input_boolean.prot"))
-	assert.Equal(t, "input_boolean.prot", sc.site.GetPeakShavingProtSwitch())
-
-	// the numbers
-	require.ErrorContains(t, sc.site.SetPeakShavingProtLimit("sensor.limit"), "number or input_number")
-	require.ErrorContains(t, sc.site.SetPeakShavingProtSoc("switch.soc"), "number or input_number")
-	require.NoError(t, sc.site.SetPeakShavingProtLimit("input_number.limit"))
-	require.NoError(t, sc.site.SetPeakShavingProtSoc("input_number.soc"))
-	assert.Equal(t, "input_number.limit", sc.site.GetPeakShavingProtLimit())
-	assert.Equal(t, "input_number.soc", sc.site.GetPeakShavingProtSoc())
+	// the switches and the numbers: a wrong domain is refused, the right one taken
+	for _, tc := range []struct {
+		name  string
+		set   func(entity string) error
+		bad   string
+		want  string // in the error
+		good  string
+		check func() string // what is stored, nil: not asked
+	}{
+		{"manual control", sc.site.SetPeakShavingManualEntity, "sensor.manual", "switch or input_boolean", "input_boolean.manual", nil},
+		{"peak shaving switch", sc.site.SetPeakShavingProtSwitch, "sensor.prot", "switch or input_boolean", "input_boolean.prot", sc.site.GetPeakShavingProtSwitch},
+		{"peak shaving limit", sc.site.SetPeakShavingProtLimit, "sensor.limit", "number or input_number", "input_number.limit", sc.site.GetPeakShavingProtLimit},
+		{"peak shaving soc", sc.site.SetPeakShavingProtSoc, "switch.soc", "number or input_number", "input_number.soc", sc.site.GetPeakShavingProtSoc},
+	} {
+		require.ErrorContains(t, tc.set(tc.bad), tc.want, tc.name)
+		require.NoError(t, tc.set(tc.good), tc.name)
+		if tc.check != nil {
+			assert.Equal(t, tc.good, tc.check(), tc.name)
+		}
+	}
 	assert.True(t, sc.site.peakConfigured(), "the swapped setter is there")
 
 	// the battery type
@@ -1353,20 +1391,6 @@ func TestOmniNotAvailableKeepsHold(t *testing.T) {
 			assertProtReleased(t, sc, ha)
 		})
 
-		t.Run("limit "+state, func(t *testing.T) {
-			sc, ha := newOmni(t)
-			ha.set(haProtLimit, state)
-
-			sc.cycle(25, 8000, 0)
-			assert.Equal(t, []string{"set_value " + haProtSoc + " 30"}, ha.take(), "the threshold only, no limit and no switch")
-			assert.False(t, sc.site.peak().protOwned)
-
-			ha.set(haProtLimit, "20000")
-			sc.cycle(25, 8000, 0)
-			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000", "turn_on " + haProtSwitch}, ha.take())
-			assert.True(t, sc.site.peak().protOwned)
-		})
-
 		t.Run("number "+state, func(t *testing.T) {
 			sc, ha := newOmni(t)
 			ha.set(haDischargeNum, state)
@@ -1433,46 +1457,42 @@ func (f *fakeHA) forget(entities ...string) {
 // otherwise stay on in the mode Charge, charging from the grid, in every cycle, on
 // stopping and on every change of the entities.
 func TestOmniReleaseEntityGone(t *testing.T) {
-	t.Run("charge power, grid charging ends", func(t *testing.T) {
-		sc, ha := charging(t)
-		ha.forget(haChargeNum)
+	tc := []struct {
+		name  string
+		act   func(t *testing.T, sc *scenario)
+		exact bool // the calls are exactly the turn off, else it is among them
+		prot  bool // Omnibattery's peak shaving is released as well
+	}{
+		{"grid charging ends", func(t *testing.T, sc *scenario) { sc.cycle(90, 1000, 0) }, true, false},
+		{"stopping", func(t *testing.T, sc *scenario) { sc.site.releasePeakOnShutdown() }, true, false},
+		{"battery type changed", func(t *testing.T, sc *scenario) {
+			require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeBYD))
+		}, false, true},
+		{"manual control removed", func(t *testing.T, sc *scenario) {
+			require.NoError(t, sc.site.SetPeakShavingManualEntity(""))
+		}, true, false},
+	}
 
-		sc.cycle(90, 1000, 0)
-		assert.Equal(t, []string{"turn_off " + haSwitch}, ha.take(), "no write to the entity, the manual control off")
-		assert.Equal(t, "off", ha.get(haSwitch))
-		assert.False(t, sc.site.peakOwned())
-	})
+	for _, tc := range tc {
+		t.Run("charge power, "+tc.name, func(t *testing.T) {
+			sc, ha := charging(t)
+			ha.forget(haChargeNum)
 
-	t.Run("charge power, stopping", func(t *testing.T) {
-		sc, ha := charging(t)
-		ha.forget(haChargeNum)
+			tc.act(t, sc)
 
-		sc.site.releasePeakOnShutdown()
-		assert.Equal(t, []string{"turn_off " + haSwitch}, ha.take())
-		assert.Equal(t, "off", ha.get(haSwitch))
-		assert.False(t, sc.site.peakOwned())
-	})
-
-	t.Run("charge power, battery type changed", func(t *testing.T) {
-		sc, ha := charging(t)
-		ha.forget(haChargeNum)
-
-		require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeBYD))
-		assert.Contains(t, ha.take(), "turn_off "+haSwitch)
-		assert.Equal(t, "off", ha.get(haSwitch))
-		assert.False(t, sc.site.peakOwned())
-		assert.False(t, sc.site.peak().protOwned)
-	})
-
-	t.Run("charge power, manual control removed", func(t *testing.T) {
-		sc, ha := charging(t)
-		ha.forget(haChargeNum)
-
-		require.NoError(t, sc.site.SetPeakShavingManualEntity(""))
-		assert.Equal(t, []string{"turn_off " + haSwitch}, ha.take())
-		assert.False(t, sc.site.peakOwned())
-	})
-
+			calls := ha.take()
+			if tc.exact {
+				assert.Equal(t, []string{"turn_off " + haSwitch}, calls, "no write to the entity, the manual control off")
+			} else {
+				assert.Contains(t, calls, "turn_off "+haSwitch)
+			}
+			assert.Equal(t, "off", ha.get(haSwitch))
+			assert.False(t, sc.site.peakOwned())
+			if tc.prot {
+				assert.False(t, sc.site.peak().protOwned)
+			}
+		})
+	}
 }
 
 // TestOmniWindowEnded verifies that the allowed power is that of the running
