@@ -9,6 +9,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// feedInSummary is the feed-in of the slots in [from,to) in kWh and its revenue, as
+// the energy view shows it: standard and EEG tariff, slots with a known price
+func feedInSummary(from, to time.Time) (energy, revenue float64, err error) {
+	res, err := QueryFeedInSplit(from, to, "month")
+	if err != nil {
+		return 0, 0, err
+	}
+
+	for _, b := range res {
+		energy += b.Export
+		revenue += b.EegRevenue + b.StandardRevenue
+	}
+
+	return energy, revenue, nil
+}
+
 // TestRecalcFeedIn: the feed-in of the grid meter in the range is the balance of
 // the slot, everything else stays, the preview changes nothing
 func TestRecalcFeedIn(t *testing.T) {
@@ -97,7 +113,7 @@ func TestRecalcFeedIn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, rows)
 
-	energy, revenue, err := FeedInSummary(from, to)
+	energy, revenue, err := feedInSummary(from, to)
 	require.NoError(t, err)
 	assert.InDelta(t, 6, energy, 1e-9)
 	assert.InDelta(t, 0.12+5*0.08, revenue, 1e-9, "revenue is the new feed-in at the price")

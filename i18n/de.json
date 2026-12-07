@@ -777,12 +777,8 @@
         "title": "Ereignisliste leeren"
       },
       "feedIn": {
-        "action": "Auf 0 setzen",
         "check": "Prüfen",
-        "description": "Setzt die Einspeisung der Tage auf 0 kWh, der Erlös folgt. Nicht umkehrbar. Vorher eine Sicherung herunterladen.",
         "from": "Von",
-        "preview": "Einspeisung {energy}, Erlös {price}",
-        "title": "Einspeisung löschen",
         "to": "Bis"
       },
       "feedInRecalc": {

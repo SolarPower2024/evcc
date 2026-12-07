@@ -777,12 +777,8 @@
         "title": "Clear event list"
       },
       "feedIn": {
-        "action": "Set to 0",
         "check": "Check",
-        "description": "Sets the feed-in of these days to 0 kWh, the revenue follows. Cannot be undone. Download a backup first.",
         "from": "From",
-        "preview": "Feed-in {energy}, revenue {price}",
-        "title": "Delete feed-in",
         "to": "To"
       },
       "feedInRecalc": {

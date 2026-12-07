@@ -379,14 +379,6 @@ export interface LogFileState {
   error?: string;
 }
 
-/** The feed-in a deletion of a time range removes, see Konfiguration → System → Debug. */
-export interface FeedInSummary {
-  /** kWh */
-  energy: number;
-  /** In the configured currency. */
-  revenue: number;
-}
-
 /** The feed-in of a time range before and after a recalculation from the energy balance, see Konfiguration → System → Debug. */
 export interface FeedInRecalcSummary {
   /** kWh */

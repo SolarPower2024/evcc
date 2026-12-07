@@ -8,11 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestFeedInToolsDropRollup: clearing or recalculating the feed-in of completed days
-// drops their rolled up rows, so month and year views read the changed slots
+// TestFeedInToolsDropRollup: recalculating the feed-in of completed days drops their
+// rolled up rows, so month and year views read the changed slots
 func TestFeedInToolsDropRollup(t *testing.T) {
 	for name, change := range map[string]func(from, to time.Time) (int64, error){
-		"clear":  ClearFeedIn,
 		"recalc": RecalcFeedIn,
 	} {
 		t.Run(name, func(t *testing.T) {
