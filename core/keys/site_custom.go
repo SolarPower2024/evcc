@@ -29,7 +29,6 @@ const (
 	PeakShavingChargePower          = "peakShavingChargePower"
 	PeakShavingChargePowerEffective = "peakShavingChargePowerEffective"
 	PeakShavingChargePowerSource    = "peakShavingChargePowerSource"
-	PeakShavingCircuit              = "peakShavingCircuit"
 	PeakShavingPower                = "peakShavingPower"
 	PeakShavingWindowAvg            = "peakShavingWindowAvg"
 	PeakShavingAllowed              = "peakShavingAllowed"        // grid power allowed for the rest of the window

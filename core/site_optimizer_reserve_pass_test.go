@@ -607,7 +607,7 @@ func TestLmGridChargeBlocked(t *testing.T) {
 	root, err := circuit.New(util.NewLogger("test"), "main", 0, 22000, nil, 0)
 	require.NoError(t, err)
 	require.NoError(t, config.Circuits().Add(config.NewStaticDevice(config.Named{Name: "main"}, api.Circuit(root))))
-	require.NoError(t, site.SetPeakShavingCircuit("main"))
+	site.circuit = root
 	assert.False(t, site.lmGridChargeBlocked(), "unknown charge power")
 
 	site.peak().chargePower = 5000

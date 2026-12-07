@@ -6,26 +6,9 @@
 			{{ $t("config.peakshaving.circuitNoneConfigured") }}
 		</p>
 
-		<FormRow
-			id="peakShavingCircuit"
-			:label="$t('config.peakshaving.circuitLabel')"
-			:help="$t('config.peakshaving.circuitHelp')"
-		>
-			<select
-				id="peakShavingCircuit"
-				v-model="circuit"
-				class="form-select"
-				data-testid="peakshaving-circuit"
-			>
-				<option value="">{{ $t("config.peakshaving.circuitNone") }}</option>
-				<option v-for="c in circuits" :key="c.name" :value="c.name">
-					{{ c.label }}
-				</option>
-			</select>
-		</FormRow>
-
 		<!-- the battery phases, moved here from the advanced settings, see core/site_lm_phases.go -->
 		<FormRow
+			v-if="circuits.length"
 			id="lmAdvanced-phases"
 			:label="$t('config.lmadvanced.phasesLabel')"
 			:help="$t('config.lmadvanced.phasesHelp')"
@@ -73,10 +56,10 @@ import FormRow from "./FormRow.vue";
 import store from "@/store";
 import api from "@/api";
 
-// Assigns the home battery to a circuit. That link is what puts the battery into
-// load management, and what grid charging is checked against - the peak limit is
-// an economic target for discharging, not a constraint on charging. The battery
-// phases belong to it: a circuit with a current limit needs them.
+// The home battery counts in the top circuit, like in evcc, and grid charging is
+// checked against it - the peak limit is an economic target for discharging, not a
+// constraint on charging. Its phases belong here: a circuit with a current limit
+// needs them.
 export default {
 	name: "BatteryCircuitForm",
 	components: { FormRow },
@@ -85,39 +68,25 @@ export default {
 		return {
 			saving: false,
 			error: "",
-			circuit: "",
-			initialCircuit: "",
 			phases: 3,
 			initialPhases: 3,
 		};
 	},
 	computed: {
-		circuitChanged() {
-			return this.circuit !== this.initialCircuit;
-		},
-		phasesChanged() {
+		changed() {
 			return this.phases !== this.initialPhases;
 		},
-		changed() {
-			return this.circuitChanged || this.phasesChanged;
-		},
 		circuits() {
-			const all = store.state?.circuits || {};
-			return Object.entries(all).map(([name, c]) => ({ name, label: c?.title || name }));
+			return Object.keys(store.state?.circuits || {});
 		},
 	},
 	methods: {
 		reset() {
-			// a circuit that was deleted counts as none
-			const name = store?.state?.peakShavingCircuit || "";
-			const circuit = store?.state?.circuits?.[name] ? name : "";
 			const adv = store?.state?.lmAdvanced || {};
 			// not set but needed: empty until chosen
 			const phases = adv.phasesMissing ? null : (adv.phases ?? 3);
 			this.saving = false;
 			this.error = "";
-			this.circuit = circuit;
-			this.initialCircuit = circuit;
 			this.phases = phases;
 			this.initialPhases = phases;
 		},
@@ -126,25 +95,14 @@ export default {
 			this.error = "";
 
 			try {
-				if (this.circuitChanged) {
-					if (this.circuit) {
-						await api.post(`peakshavingcircuit/${encodeURIComponent(this.circuit)}`);
-					} else {
-						await api.delete("peakshavingcircuit");
-					}
-					this.initialCircuit = this.circuit;
-				}
-				if (this.phasesChanged && this.phases !== null) {
+				if (this.changed && this.phases !== null) {
 					await api.post(`lmadvanced/phases/${this.phases}`);
 					this.initialPhases = this.phases;
 				}
 
 				this.$emit("changed");
 			} catch (e) {
-				this.error =
-					e?.response?.data?.error ||
-					e.message ||
-					this.$t("config.peakshaving.circuitInvalid");
+				this.error = e?.response?.data?.error || e.message;
 			}
 
 			this.saving = false;

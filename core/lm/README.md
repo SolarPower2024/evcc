@@ -104,12 +104,13 @@ the priorities, switch devices and the shed guard.
 
 ## 2. Battery in load management
 
-The home battery's grid charging takes part in load management once it is on a
-circuit:
+The home battery's grid charging takes part in load management once a circuit
+is configured. It counts in the root circuit, the top one, like in evcc; there
+is nothing to choose (an old stored choice is not read), and without a circuit
+nothing changes:
 
 | Setting | Where | Default |
 | --- | --- | --- |
-| circuit the battery draws from | Lastmanagement-Details → Batterie → Stromkreis | none = not managed |
 | priority | Lastmanagement-Details → Prioritäten | 0 |
 | expected grid charge power | Lastmanagement-Details → Batterie → Netzladen | sum of the battery meters' max charge power |
 | entity for the charge power | Lastmanagement-Details → Batterie → Netzladen | none = on/off charging |
@@ -118,9 +119,9 @@ circuit:
 
 The home battery has one card, *Batterie* (config, *Lastmanagement-Details*),
 whose dialog has three closed groups, each saving on its own: *Stromkreis*
-(circuit and battery phases), *Netzladen* (*Netzladen nach*, charge power
+(battery phases), *Netzladen* (*Netzladen nach*, charge power
 entity and expected charge power) and *Vermessung* (see
-[14](#14-battery-identification)). The card shows the circuit and what grid
+[14](#14-battery-identification)). The card shows the top circuit and what grid
 charging goes by, red while the charge power or the phases are missing. The
 forms are `BatteryCircuitForm`, `BatteryGridChargeForm` and `BatteryIdentForm`.
 
@@ -134,12 +135,8 @@ charge power entity, evcc writes the grid charge power instead: the expected
 power, trimmed to what fits into the rest budget of the running 15 minute
 window (at most below the peak limit) and into the circuit, at least 500 W;
 without a known power the setpoint stays 0 and a warning is logged once.
-A circuit that is deleted after it was chosen takes the battery out of load
-management with a warning (at the start and with the next cycle,
-`core/site_lm_orphan.go`); until then grid charging stays off, so it does not run
-without a circuit check.
 
-The phases must be set when the battery's circuit or one above it has a current
+The phases must be set when the root circuit has a current
 limit (A): without them the accounting would assume three phases and let a
 single-phase battery charge with more current than checked. Until they are set,
 grid charging stays off, a warning is logged once, `lmAdvanced.phasesMissing`
@@ -311,9 +308,7 @@ the circuit. Fuse current limits, a HEMS limit (§14a), the grid import peak
 To limit loads to the peak, set evcc's *Netzbezugsspitze*
 (*Konfiguration → Externe Limits*).
 
-The circuit chosen for the battery stays (§2). One that is deleted afterwards is
-not followed: the name is removed with a warning at the start and with the next
-cycle (`core/site_lm_orphan.go`, `TestBatteryCircuitDeleted`).
+The battery counts in the root circuit (§2).
 
 **Starting loads.** What load management grants a load, it often draws only
 seconds later (a car up to a minute after the start). Until then the circuit
@@ -1979,7 +1974,7 @@ Every change in an evcc file. Check these when merging a new evcc version.
 
 | Area | Files |
 | --- | --- |
-| load management | `core/lm/` (`lm.go`, `guard.go`, `status.go`, `follow.go`, `start.go`), `core/loadpoint_lm.go`, `core/site_lm.go`, `core/site_lm_priority.go`, `core/site_lm_guard.go`, `core/site_lm_follow.go`, `core/site_lm_status.go`, `core/site_lm_orphan.go`, `core/site_lm_phases.go`, `core/site_lm_grid_charge.go`, `core/site_lm_advanced.go`, `core/site_restore.go`, `core/circuit/circuit_custom.go` |
+| load management | `core/lm/` (`lm.go`, `guard.go`, `status.go`, `follow.go`, `start.go`), `core/loadpoint_lm.go`, `core/site_lm.go`, `core/site_lm_priority.go`, `core/site_lm_guard.go`, `core/site_lm_follow.go`, `core/site_lm_status.go`, `core/site_lm_phases.go`, `core/site_lm_grid_charge.go`, `core/site_lm_advanced.go`, `core/site_restore.go`, `core/circuit/circuit_custom.go` |
 | switch devices, stages | `charger/switchsocket_lm.go`, `charger/switchstages.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
 | grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go` (soc-based in `core/site_lm.go`) |
@@ -2021,7 +2016,7 @@ evcc version: check the second table, a change there brings no merge conflict.
 | 10 grid charging | 2, 11, 14 | every request passes `gridChargeGate`: circuit headroom (2), paused during a peak (11); one-time uses the identified charge power (14) |
 | 11 peak shaving | 7, 8, 16 | peak from the root circuit's meter (`site_peak_circuit.go`); events in the dialog; Marstek and BYD hold for the optimizer (`site_peak_omni_hold.go`) |
 | 12 profiles | 10 | set the soc thresholds of 10 and evcc's priority and buffer soc |
-| 16 optimizer inputs | 1, 2, 7, 10, 11, 13, 14, 17, 19 | priorities, battery circuit (`lmGridChargeBlocked`), circuit power of the loadpoints, goals of 10, import limit and reserve of 11, the forecast of 13 (through evcc's `homeProfile`), battery identification, grid charge window, solar series 0 with snow |
+| 16 optimizer inputs | 1, 2, 7, 10, 11, 13, 14, 17, 19 | priorities, battery in the root circuit (`lmGridChargeBlocked`), circuit power of the loadpoints, goals of 10, import limit and reserve of 11, the forecast of 13 (through evcc's `homeProfile`), battery identification, grid charge window, solar series 0 with snow |
 | 16 automatic mode | 2, 10, 11 | `lmGateBatteryMode`: the optimizer's charge passes `gridChargeGate`, a peak (`peakNeedsBattery`) turns hold into normal, without a result the fork's grid charging of 10 applies |
 | 17 advanced settings | – | read by 2 (phases, hold-off), 11 (`PeakFreeze`), 13, 16 (window, export forecast entity) |
 

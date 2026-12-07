@@ -42,7 +42,6 @@ type lmState struct {
 	once       sync.Once   // defaults
 	m          *lm.Manager // the load management of this site
 	warnOnce   sync.Once   // incomplete battery config warning
-	orphanWarn sync.Once   // battery circuit gone, see batteryCircuitOrphan
 	phasesWarn sync.Once   // battery phases missing, see batteryPhasesMissing
 	mu         sync.Mutex
 
@@ -67,14 +66,12 @@ type lmState struct {
 	advMu sync.Mutex
 	adv   lmAdvanced
 
-	gridDenied        bool           // the circuit refused battery grid charging when it was last asked, see batteryCircuitAllows
-	gridShed          bool           // battery grid charging is held back by the circuit, see lmGridChargeShed
-	gridOnce          gridChargeOnce // one-time grid charging, see site_lm_once.go
-	eeg               feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
-	importEeg         feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
-	batteryCircuit    api.Circuit    // resolved from the assignment
-	batteryCircuitRef string         // what batteryCircuit was resolved from
-	batteryLoad       *batteryLoad
+	gridDenied  bool           // the circuit refused battery grid charging when it was last asked, see batteryCircuitAllows
+	gridShed    bool           // battery grid charging is held back by the circuit, see lmGridChargeShed
+	gridOnce    gridChargeOnce // one-time grid charging, see site_lm_once.go
+	eeg         feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
+	importEeg   feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
+	batteryLoad *batteryLoad
 
 	// the optimizer's soc floor was raised above the battery's own minimum,
 	// see site_optimizer_lm.go
@@ -122,10 +119,6 @@ func (site *Site) restoreCustom() {
 	site.restoreLmEvents()
 	site.restorePeakSettings()
 	site.restorePeakReset()
-	site.dropOrphanCircuits()
-	// restoreLmSettings published the advanced settings before the battery circuit was
-	// back, so phasesMissing read false: publish them once more
-	site.publishLmAdvanced()
 	site.restoreFeedInEeg()
 	site.restoreImportEeg()
 	site.restoreEegPrices()
@@ -142,7 +135,6 @@ func (site *Site) restoreCustom() {
 // the energy community (EEG), the battery identification, snow on pv and the
 // statistics gap after a restart
 func (site *Site) updateCustom(state siteState) {
-	site.dropOrphanCircuits()
 	site.updatePeakCircuit() // before peak shaving, which takes the reading
 	site.updatePeakShaving(state)
 	site.updatePlanPower() // after peak shaving, which holds the limit
@@ -283,33 +275,14 @@ func (site *Site) lmBattery() *batteryLoad {
 	return s.batteryLoad
 }
 
-// lmBatteryCircuit returns the circuit the home battery draws from, nil when the
-// battery is not part of load management
+// lmBatteryCircuit returns the circuit the home battery draws from: the root
+// circuit, like in evcc. Nil without a circuit, the battery is not part of load
+// management then.
 func (site *Site) lmBatteryCircuit() api.Circuit {
-	ref := site.GetPeakShavingCircuit()
-	if ref == "" {
+	if site.circuit == nil {
 		return nil
 	}
-
-	s := site.lms()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	// circuits are configured before the site, so resolve on first use - and
-	// again whenever the assignment changes
-	if s.batteryCircuitRef != ref {
-		s.batteryCircuitRef = ref
-		s.batteryCircuit = nil
-
-		if dev, err := config.Circuits().ByName(ref); err == nil {
-			s.batteryCircuit = dev.Instance()
-		} else {
-			site.log.ERROR.Printf("load management: battery circuit %s: %v", ref, err)
-		}
-	}
-
-	return s.batteryCircuit
+	return site.circuit
 }
 
 // lmHoldOff is how long battery grid charging stays off after it had to give way
@@ -409,7 +382,7 @@ func (site *Site) circuitLoads() []api.CircuitLoad {
 func (site *Site) batteryCircuitAllows() bool {
 	c := site.lmBatteryCircuit()
 	if c == nil {
-		return !site.batteryCircuitOrphan()
+		return true
 	}
 
 	if site.batteryPhasesMissing() {
@@ -596,7 +569,7 @@ const minGridChargePower = 500.0
 // below the peak limit and within the circuit. Zero when less than the minimum
 // is left.
 func (site *Site) batteryChargeSetpoint() float64 {
-	if site.batteryCircuitOrphan() || site.batteryPhasesMissing() {
+	if site.batteryPhasesMissing() {
 		return 0
 	}
 

@@ -272,8 +272,6 @@ export interface LmState {
   peakShavingActive?: boolean;
   /** Battery power in W currently requested by peak shaving, or the free-discharge signal. */
   peakShavingPower?: number;
-  /** Circuit the battery draws from, links it into load management. */
-  peakShavingCircuit?: string;
   /** Battery type: marstek drives Omnibattery and switches it to manual control while grid charging, byd drives the integration evcc Peak Fronius. Its scripts of the battery modes set the request of the integration. */
   peakShavingBatteryType?: "byd" | "marstek";
   /** Home Assistant switch of the manual control (marstek). */

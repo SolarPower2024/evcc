@@ -47,10 +47,6 @@ func gridChargeSite(ctrl *gomock.Controller, c api.Circuit) *Site {
 		circuit:       c,
 	}
 
-	// the battery is on that circuit
-	site.peak().circuit = "main"
-	lms := site.lms()
-	lms.batteryCircuitRef, lms.batteryCircuit = "main", c
 	site.lmm().SetPriorityLookup(site.lmPriorityLookup)
 
 	return site
@@ -93,11 +89,11 @@ func TestLmGridChargePowerHook(t *testing.T) {
 // only when it stands at or below the loadpoints; without a circuit nothing changes.
 func TestLmBatteryOutranksHook(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		battery    int
-		loadpoint  int
+		name        string
+		battery     int
+		loadpoint   int
 		noLoadpoint bool
-		outranks   bool
+		outranks    bool
 	}{
 		{"above a loadpoint", 5, 2, false, true},
 		{"equal", 2, 2, false, false},
@@ -146,7 +142,7 @@ func TestLmBatteryOutranksHook(t *testing.T) {
 
 		c := gridChargeCircuit(ctrl, 0, nil)
 		site := gridChargeSite(ctrl, c)
-		site.peak().circuit = ""
+		site.circuit = nil
 		site.lms().prios = map[string]int{lmBatteryName: 5}
 		site.loadpoints = []*Loadpoint{{priority: 0, circuit: c}}
 
@@ -179,8 +175,7 @@ func TestLmGridChargeShed(t *testing.T) {
 	assert.True(t, site.lmGridChargeShed(false))
 
 	// no circuit, no say
-	site.lms().batteryCircuit = nil
-	site.peak().circuit = ""
+	site.circuit = nil
 	assert.False(t, site.lmGridChargeShed(true))
 }
 
@@ -221,4 +216,19 @@ func TestLmGridChargeShedEvent(t *testing.T) {
 	site.setGridDenied(true)
 	site.noteGridChargeShed(false)
 	assert.Equal(t, 2, events(), "a new refusal is a new event")
+}
+
+// TestLmBatteryCircuitIsRoot: the battery counts in the root circuit, without one it
+// is not part of load management
+func TestLmBatteryCircuitIsRoot(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	c := gridChargeCircuit(ctrl, 0, nil)
+	site := gridChargeSite(ctrl, c)
+
+	assert.Same(t, c, site.lmBatteryCircuit())
+	assert.Equal(t, []string{lmBatteryName}, lo.Map(site.lmPriorities(), func(p lmPriority, _ int) string { return p.Name }))
+
+	site.circuit = nil
+	assert.Nil(t, site.lmBatteryCircuit())
+	assert.Empty(t, site.lmPriorities())
 }

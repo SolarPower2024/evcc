@@ -1366,11 +1366,7 @@
     "peakshaving": {
       "batteryTypeHelp": "Marstek: Omnibattery. BYD: evcc Peak Fronius.",
       "batteryTypeLabel": "Battery type",
-      "circuitDescription": "Only with a circuit does the home battery take part in load management.",
-      "circuitHelp": "Grid charging and shedding of the battery follow the limits of the circuit.",
-      "circuitInvalid": "Could not set the circuit.",
-      "circuitLabel": "Battery circuit",
-      "circuitNone": "None — battery outside load management",
+      "circuitDescription": "The home battery counts in the top circuit.",
       "circuitNoneConfigured": "No circuits are configured.",
       "controlTitle": "Peak control in Home Assistant",
       "description": "Home Assistant regulates the battery, evcc sets the values.",

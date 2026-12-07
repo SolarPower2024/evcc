@@ -407,12 +407,12 @@ func (site *Site) peakShavingConfigured() (bool, float64, float64) {
 
 // lmGridChargeBlocked reports without side effects whether grid charging is
 // currently refused: held back by the circuit (load management refused it or
-// evcc holds the battery), without the phases a current limit needs or on a
-// circuit that is gone. A peak pausing it is not: that holds only while the
-// demand exceeds the limit, which the import limit already plans.
+// evcc holds the battery) or without the phases a current limit needs. A peak
+// pausing it is not: that holds only while the demand exceeds the limit, which
+// the import limit already plans.
 func (site *Site) lmGridChargeBlocked() bool {
-	// refused every cycle until the user sets the phases or the name is removed
-	if site.circuitOrphan() || site.phasesMissing() {
+	// refused every cycle until the user sets the phases
+	if site.phasesMissing() {
 		return true
 	}
 

@@ -71,7 +71,6 @@ var settingKeys = []string{
 	keys.PeakShavingProtSwitch,
 	keys.PeakShavingProtLimit,
 	keys.PeakShavingProtSoc,
-	keys.PeakShavingCircuit,
 	keys.PeakShavingChargeEntity,
 	keys.PeakTariff,
 	keys.LmPriorities,

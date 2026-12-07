@@ -123,10 +123,8 @@ func (sc *scenario) withCircuitLimits(maxCurrent, maxPower float64, wallbox *sce
 	wallbox.circuit = c
 	sc.loads = []api.CircuitLoad{wallbox}
 
-	sc.site.peak().circuit = "test"
+	sc.site.circuit = c
 	lms := sc.site.lms()
-	lms.batteryCircuitRef = "test"
-	lms.batteryCircuit = c
 	if maxCurrent > 0 && lms.adv.Phases == nil {
 		// the phases are needed with a current limit, see batteryPhasesMissing (three unless a test set them)
 		phases := 3.0
@@ -586,8 +584,6 @@ func TestScenarioSettingsValidation(t *testing.T) {
 	assert.Error(t, site.SetLmPriority(lmBatteryName, 11))
 	assert.Error(t, site.SetLmPriority(lmBatteryName, -1))
 	assert.Error(t, site.SetLmPriority("no-such-loadpoint", 1))
-
-	assert.Error(t, site.SetPeakShavingCircuit("no-such-circuit"))
 
 	// switching on without the peak shaving entities is refused
 	site.peak().protSwitch = ""

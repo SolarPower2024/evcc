@@ -1366,11 +1366,7 @@
     "peakshaving": {
       "batteryTypeHelp": "Marstek: Omnibattery. BYD: evcc Peak Fronius.",
       "batteryTypeLabel": "Batterietyp",
-      "circuitDescription": "Erst mit Stromkreis nimmt die Hausbatterie am Lastmanagement teil.",
-      "circuitHelp": "Netzladen und Abwurf der Batterie richten sich nach den Grenzen des Stromkreises.",
-      "circuitInvalid": "Stromkreis konnte nicht gesetzt werden.",
-      "circuitLabel": "Stromkreis der Batterie",
-      "circuitNone": "Keiner — Batterie nicht im Lastmanagement",
+      "circuitDescription": "Die Hausbatterie zählt im obersten Stromkreis.",
       "circuitNoneConfigured": "Es sind keine Stromkreise konfiguriert.",
       "controlTitle": "Peak-Regelung in Home Assistant",
       "description": "Home Assistant regelt die Batterie, evcc gibt die Werte vor.",

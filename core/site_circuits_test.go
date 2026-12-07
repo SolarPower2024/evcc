@@ -207,23 +207,17 @@ func (c *loadRecorder) Update(loads []api.CircuitLoad) error {
 	return nil
 }
 
-// TestUpdateCircuitsIncludesBattery: the home battery stands in the circuit's
-// loads when it is assigned to a circuit of load management, without it only the
-// loadpoints do.
+// TestUpdateCircuitsIncludesBattery: the home battery stands in the loads of the
+// root circuit, without a circuit it takes no part.
 func TestUpdateCircuitsIncludesBattery(t *testing.T) {
 	site, main, _ := lmSwitchCircuits(t, 3500)
 	rec := &loadRecorder{Circuit: main}
 	site.circuit = rec
 
 	site.updateCircuits()
-	assert.Empty(t, rec.loads, "no loadpoints, no battery circuit")
-
-	require.NoError(t, site.SetPeakShavingCircuit("garage"))
-	site.updateCircuits()
 	require.Len(t, rec.loads, 1)
 	assert.Same(t, site.lmBattery(), rec.loads[0], "the battery takes part")
 
-	require.NoError(t, site.SetPeakShavingCircuit(""))
-	site.updateCircuits()
-	assert.Empty(t, rec.loads)
+	site.circuit = nil
+	assert.Empty(t, site.circuitLoads())
 }

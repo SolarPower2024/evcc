@@ -94,10 +94,11 @@ export default defineComponent({
 	name: "PeakShavingConfig",
 	components: { DeviceCard },
 	computed: {
-		// the battery card shows its circuit and what grid charging goes by
+		// the battery card shows its circuit (the top one) and what grid charging goes by
 		summary(): { key: string; label: string; value: string }[] {
-			const name = store.state.peakShavingCircuit || "";
-			const circuit = store.state.circuits?.[name];
+			const [name, circuit] = Object.entries(store.state.circuits || {}).find(
+				([, c]) => !c?.parent
+			) || ["", undefined];
 			const mode = gridChargeMode(store.state.batteryGridChargeMode);
 			return [
 				{
