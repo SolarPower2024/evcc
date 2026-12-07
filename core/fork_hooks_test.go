@@ -373,12 +373,13 @@ func mentions(n ast.Node, name string) bool {
 // TestForkOptimizerRequestOrder fails when applyLmOptimizerInputs moved inside
 // optimizerRequest: it reads the series evcc built (Ft per slot, the circuit's
 // PMaxImp) and changes them, and it hands the batteries over before evcc moves
-// them into the request. No test runs optimizerRequest (it needs tariffs, home
+// them into the request. It also precedes evcc's capDemandAtImportLimit, so the
+// fixed loadpoint demand is capped at the peak limit it sets as PMaxImp. No test runs optimizerRequest (it needs tariffs, home
 // profile, loadpoints and meters), so the order is checked in the syntax tree.
 func TestForkOptimizerRequestOrder(t *testing.T) {
 	body := funcBody(t, "core/site_optimizer_request.go", "Site.optimizerRequest")
 
-	build, limit, hook, move := -1, -1, -1, -1
+	build, limit, hook, demandCap, move := -1, -1, -1, -1, -1
 	for i, st := range body.List {
 		switch s := st.(type) {
 		case *ast.AssignStmt:
@@ -388,6 +389,9 @@ func TestForkOptimizerRequestOrder(t *testing.T) {
 		case *ast.IfStmt:
 			if mentions(s.Cond, "circuit") && mentions(s.Body, "PMaxImp") {
 				limit = i
+			}
+			if mentions(s.Body, "capDemandAtImportLimit") {
+				demandCap = i
 			}
 		case *ast.ExprStmt:
 			if callsMethod(s, "applyLmOptimizerInputs") {
@@ -403,10 +407,12 @@ func TestForkOptimizerRequestOrder(t *testing.T) {
 	require.GreaterOrEqual(t, build, 0, "the request literal with Ft is no statement of the function level")
 	require.GreaterOrEqual(t, limit, 0, "the circuit's PMaxImp is no statement of the function level")
 	require.GreaterOrEqual(t, hook, 0, "applyLmOptimizerInputs is no statement of the function level")
+	require.GreaterOrEqual(t, demandCap, 0, "capDemandAtImportLimit is no statement of the function level")
 	require.GreaterOrEqual(t, move, 0, "the loop moving the batteries into the request is no statement of the function level")
 
 	assert.Greater(t, hook, build, "applyLmOptimizerInputs has to follow the request literal")
 	assert.Greater(t, hook, limit, "applyLmOptimizerInputs has to follow the circuit's PMaxImp")
+	assert.Less(t, hook, demandCap, "applyLmOptimizerInputs has to precede evcc's demand cap at PMaxImp")
 	assert.Less(t, hook, move, "applyLmOptimizerInputs has to precede the loop moving the batteries")
 }
 
