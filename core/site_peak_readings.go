@@ -1,23 +1,10 @@
 package core
 
-// Custom extension: peak shaving and meter values evcc does not report as a failure.
-//
-// evcc reports a meter that fails with an error: the cycle then never reaches peak
-// shaving, and peakCheckMeters hands the battery back after peak.MaxGap. Three kinds
-// of outage come without an error and would keep the setpoint running on old values:
-//
-//   - the grid meter has no power (Home Assistant sensor unavailable or unknown, a
-//     device answering "not available"): evcc keeps the last grid power, see
-//     setPeakGridEnergy;
-//   - the grid power is a real number that stands still, e.g. a template sensor or
-//     an mqtt topic that does not expire: the battery moves, the grid power does not;
-//   - the battery power cannot be read: evcc leaves it at 0 and the setpoint, which adds
-//     the battery power back, jumps between the value with and without it, see
-//     setPeakMeterRead.
-//
-// All three count as a meter outage: the cycle keeps the limit, and once peak.MaxGap
-// has passed without good values peakCheckMeters ends the reserve and grid
-// charging pauses, as for a meter failing with an error.
+// Custom extension: peak shaving and meter values evcc does not report as a failure: a grid
+// meter without power (setPeakGridEnergy), a grid power that stands still while the battery
+// moves, an unreadable battery power (setPeakMeterRead). All count as a meter outage: the
+// cycle keeps the setpoint and after peak.MaxGap peakCheckMeters ends the reserve.
+// Why: wiki fork/peak-shaving.md, Messausfälle ohne Fehler.
 
 import (
 	"fmt"
@@ -27,10 +14,8 @@ import (
 	"github.com/evcc-io/evcc/core/peak"
 )
 
-// peakFrozenBatteryDelta is how far in W the battery power has to move while the
-// grid power stands still for peak.MaxGap, to count the standstill as an outage:
-// a battery that follows the demand shifts the grid power, so a grid power that
-// stays exactly the same cannot be a reading
+// peakFrozenBatteryDelta is how far in W the battery power has to move while the grid
+// power stands still for peak.MaxGap, to count the standstill as an outage
 const peakFrozenBatteryDelta = 500.0
 
 // Why the meter values of a cycle are not used
@@ -53,9 +38,8 @@ type peakReadings struct {
 	lost string // why the values were not used in the last cycle, empty = they were
 }
 
-// outage returns why this cycle's meter values must not be used, empty if they
-// can, and a detail for the log. A grid power that stands still moves updated back
-// to its start, as the outage began with it. Called with mu held.
+// outage returns why this cycle's meter values must not be used, empty if they can, and a
+// detail for the log. Called with mu held.
 func (s *peakState) outage(now time.Time, gridPower, batteryPower float64) (cause, detail string) {
 	r := &s.read
 
@@ -88,11 +72,9 @@ func (s *peakState) outage(now time.Time, gridPower, batteryPower float64) (caus
 	return "", ""
 }
 
-// peakReadingsOk checks the meter values of the cycle before peak shaving works
-// with them. Good values renew the time of the last values, see metersStale;
-// without them the cycle keeps the setpoint of the last good one and leaves the
-// rest to peakCheckMeters. back reports that the values are back after an outage,
-// also one shorter than peak.MaxGap, which metersLost does not see.
+// peakReadingsOk checks the meter values of the cycle before peak shaving works with them.
+// Without good values the cycle keeps the last setpoint and leaves the rest to
+// peakCheckMeters. back reports that the values are back after an outage.
 func (site *Site) peakReadingsOk(state siteState) (ok, back bool) {
 	s := site.peak()
 
@@ -126,11 +108,8 @@ func (site *Site) peakReadingsOk(state siteState) (ok, back bool) {
 	return false, false
 }
 
-// setPeakMeterRead takes the result of reading the power of a meter. evcc leaves
-// the power of a meter it cannot read at 0 without a mark, and for a Home
-// Assistant sensor that is unavailable not even a log line. Only the battery
-// matters here: the setpoint adds its power back, so a battery that is
-// discharging but reads 0 makes the setpoint jump from cycle to cycle.
+// setPeakMeterRead takes the result of reading the power of a meter. Only the battery
+// matters here: evcc leaves an unreadable power at 0 without a mark.
 func (site *Site) setPeakMeterRead(key string, i int, err error) {
 	if key != "battery" {
 		return

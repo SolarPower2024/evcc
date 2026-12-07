@@ -1,10 +1,7 @@
 package core
 
-// Custom extension: fast mode lifts evcc's grid import peak target only for a
-// vehicle. evcc accepts a higher peak while any loadpoint charges in fast mode
-// (updateGridPeak). A heater or other integrated device in fast mode is meant to
-// run fully but give way at the peak, stage by stage after the lower-priority
-// loads, so it keeps the target for the whole house.
+// Custom extension: fast mode lifts evcc's grid import peak target only for a vehicle,
+// not for a heater or other integrated device (updateGridPeak).
 
 import "github.com/evcc-io/evcc/api"
 

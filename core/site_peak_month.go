@@ -1,19 +1,11 @@
 package core
 
-// Custom extension: one month's peak. With a grid-peak collector (the main circuit's
-// meter, else the grid meter's) the statistics of the running month also hold
-// evcc's peak: the highest completed quarter hour of its metrics, of the whole month
-// (`MetricsPeak`, set again every cycle, so it goes down when the metrics are
-// corrected). The own measurement (`Peak`, raised by every completed window) stays as
-// it is. What the card, the status, the tariff and the battery's limit show is the
-// higher of the two with its time (`effective`): a source that starts mid-month, or a
-// failed query, does not take the peak away.
-//
-// The battery's limit after a reset of the month's peak takes the higher of the
-// metrics' peak since the reset and the own one (`resetPeak`). The running quarter
-// hour is left out of the metrics' (it would move the limit with the draw it is meant
-// to limit), so are recovered slots. Demand and the interventions are the own
-// measurement, evcc does not know them.
+// Custom extension: one month's peak. With a grid-peak collector the statistics of the
+// running month also hold evcc's peak (the highest completed quarter hour of its metrics,
+// `MetricsPeak`); the own measurement is `Peak`. What the card, status, tariff and the
+// battery's limit show is the higher of the two (`effective`). After a reset the battery's
+// limit uses the highest quarter hour since (`resetPeak`). The running quarter hour is
+// left out of the metrics' peak (why: wiki fork/peak-shaving.md, Eine Grenze).
 
 import (
 	"time"
@@ -81,8 +73,8 @@ func (site *Site) metricsMonthPeak() (monthPeaks, metricsState) {
 	return res, metricsOK
 }
 
-// monthPeakFailed logs a failed read of the month's peak: as error once, then at
-// debug until a read works again, it is tried every cycle. Called with monthMu held.
+// monthPeakFailed logs a failed read of the month's peak: error once, then debug until a
+// read works again. Called with monthMu held.
 func (site *Site) monthPeakFailed(format string, err error) {
 	s := site.peak()
 	if s.monthErr {
@@ -98,9 +90,8 @@ func toPower(energy float64) float64 {
 	return energy * 1e3 / tariff.SlotDuration.Hours()
 }
 
-// setMetricsPeak takes the metrics' peak into the running month's statistics, zero
-// when the metrics have none, true if it changed them. Must be called with the lock
-// held.
+// setMetricsPeak takes the metrics' peak into the running month's statistics, zero when
+// there is none, true if it changed them. Called with the lock held.
 func (s *peakState) setMetricsPeak(peak float64, at time.Time) bool {
 	month := s.clock.Now().Local().Format("2006-01")
 	if peak == 0 && (len(s.months) == 0 || s.months[0].Month != month) {

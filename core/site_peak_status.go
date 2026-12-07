@@ -1,16 +1,10 @@
 package core
 
-// Custom extension: the peak status shown in the dialog of the battery page. It
-// says what peak shaving does with the battery right now and why, for the battery
-// types Marstek (Omnibattery) and BYD (the integration evcc Peak Fronius).
-//
-// Display only, nothing here feeds back into the control. The state is derived
-// from what the cycle already knows (the reserve and its hysteresis, the setpoint,
-// the window, the meter outage, the failed writes to Home Assistant, the battery
-// mode); the ui gets a finished state and only translates it. Published as
-// peakStatus at the end of the fork's part of the cycle, only when it changed.
-// Changes of the state are logged as events of package lm, see
-// peakStatusTransitions.
+// Custom extension: the peak status shown in the dialog of the battery page, what peak
+// shaving does with the battery right now and why (Marstek and BYD). Display only, nothing
+// here feeds back into the control. Published as peakStatus at the end of the fork's part
+// of the cycle, only when it changed; changes are logged as events, see peakStatusTransitions.
+// Why: wiki fork/peak-shaving.md, Status-Dialog und Statistik.
 
 import (
 	"errors"
@@ -113,8 +107,8 @@ type peakStatusMemo struct {
 	last      peakStatus // the last published
 	published bool
 
-	// publishing is serialised, and each publication derives the status anew under
-	// the lock: the api path and the cycle must not put an older status over a newer
+	// publishing is serialised and derives the status anew under the lock, so the api path and
+	// the cycle never put an older status over a newer
 	pub sync.Mutex
 
 	// changes of the mode, the meter and the storage are logged when they stayed for
@@ -158,10 +152,8 @@ func (d *peakDebounce) step(cur string, now time.Time) (change bool, from string
 	return false, "", time.Time{}
 }
 
-// peakStorageWrites are the outputs written in every cycle while peak shaving
-// runs (see applyOmniProtection) and the connection to Home Assistant: if one of
-// them failed the last time, the storage is not reachable. Others, as the grid
-// charge power, are only written now and then and keep their failure for long.
+// peakStorageWrites are the outputs written in every cycle while peak shaving runs and the
+// connection to Home Assistant: if one failed the last time, the storage is not reachable.
 func peakStorageWrites(batteryType string) []string {
 	name := batteryTypeBYD
 	if batteryType == batteryTypeMarstek {
@@ -174,10 +166,8 @@ func peakStorageWrites(batteryType string) []string {
 	}
 }
 
-// bydStatusEntity returns the status sensor of the integration, derived from its
-// peak shaving switch: switch.<x>_peak_shaving has sensor.<x>_status. Empty if
-// the switch is named otherwise: the extra hints of the battery type BYD are then
-// left out.
+// bydStatusEntity returns the status sensor of the integration, derived from its peak
+// shaving switch (switch.<x>_peak_shaving has sensor.<x>_status), empty if named otherwise.
 func bydStatusEntity(sw string) string {
 	x, ok := strings.CutPrefix(sw, "switch.")
 	if !ok {
@@ -192,9 +182,8 @@ func bydStatusEntity(sw string) string {
 	return "sensor." + x + "_status"
 }
 
-// readBydStatus reads the status sensor of the integration once per cycle, with
-// the protection against a hung Home Assistant of the shared connection. A sensor
-// that is missing or has no value counts as unknown.
+// readBydStatus reads the status sensor of the integration once per cycle, guarded against a
+// hung Home Assistant. A missing sensor or one without value counts as unknown.
 func (site *Site) readBydStatus() string {
 	if site.omniType() {
 		return ""
@@ -357,10 +346,9 @@ func (site *Site) peakStatusWith(mode api.BatteryMode) peakStatus {
 	return st
 }
 
-// publishPeakStatus reads the status sensor of the integration and publishes the
-// status when it changed, logging its changes as events. Called at the end of
-// the fork's part of the cycle, after the outputs were written (their failures
-// are part of the status).
+// publishPeakStatus reads the status sensor of the integration and publishes the status when
+// it changed, logging its changes as events. Called at the end of the fork's part of the
+// cycle, after the outputs were written.
 func (site *Site) publishPeakStatus() {
 	by := site.readBydStatus()
 

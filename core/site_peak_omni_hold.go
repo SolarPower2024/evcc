@@ -1,16 +1,10 @@
 package core
 
-// Custom extension: the optimizer's hold on a Marstek or BYD battery.
-//
-// evcc writes no discharge power, the external controller regulates it. While
-// the optimizer in automatic mode holds the battery (see site_optimizer_gate.go)
-// and peak shaving is on, the soc threshold of the external peak shaving goes to
-// its maximum: below the threshold it only discharges for a peak above the limit
-// (Omnibattery also still charges from pv surplus). The value before is kept,
-// persisted, and written back when peak shaving is released (switched off, type
-// or entity changed, shutdown, or at the next start after a crash). While peak
-// shaving stays on, the end of the hold writes the reserve as every cycle does.
-// Without peak shaving nothing here applies, the hold is evcc's battery mode.
+// Custom extension: the optimizer's hold on a Marstek or BYD battery. While the optimizer
+// in automatic mode holds the battery (see site_optimizer_gate.go) and peak shaving is on,
+// the soc threshold of the external peak shaving goes to its maximum, so it only discharges
+// for a peak above the limit. The value before is kept, persisted, and written back when
+// peak shaving is released. Without peak shaving the hold is evcc's battery mode.
 
 import (
 	"strconv"
@@ -22,10 +16,9 @@ import (
 // omniHoldThreshold is the soc threshold written while the optimizer holds
 const omniHoldThreshold = 100.0
 
-// omniThreshold returns the soc threshold to write: the reserve, or the maximum
-// while the optimizer holds. Before raising it the first time it reads and keeps
-// the value in the entity. ok is false if that read failed, the next cycle tries
-// again. Called with s.out held.
+// omniThreshold returns the soc threshold to write: the reserve, or the maximum while the
+// optimizer holds. ok is false if reading the entity failed, the next cycle tries again.
+// Called with s.out held.
 func (site *Site) omniThreshold(reserve float64) (threshold float64, hold, ok bool) {
 	if !site.optimizerHolds() {
 		return reserve, false, true

@@ -1,20 +1,11 @@
 package core
 
-// Custom extension: who measures the 15 minute window of the external peak control.
-//
-// By default (evcc) evcc measures the window and writes the grid power allowed for
-// the rest of it as the limit, see applyOmniProtection. The controller in Home
-// Assistant can measure the window itself instead (ha): Omnibattery 2.0 with its
-// switch "Peak-Limit als 15-Min-Mittel" on the real grid meter, evcc Peak Fronius
-// with its switch "15-min-Fenster selbst rechnen". Then evcc writes the peak limit
-// as is; writing the allowed power as well would count the window twice. Inside,
-// evcc keeps its window for everything else (grid charging, the optimizer's gate,
-// the month's peak, statistics and display).
-//
-// Optionally evcc sets the window switch in Home Assistant to match: on with ha,
-// off with evcc. Whenever that switch is set and does not show what the setting
-// wants, evcc writes the peak limit: it is right with the window in Home Assistant
-// and stricter than needed, never looser, without it.
+// Custom extension: who measures the 15 minute window of the external peak control, evcc
+// (default) or the controller in Home Assistant (ha). With ha evcc writes the peak limit as
+// is, writing the allowed power as well would count the window twice. evcc keeps its own
+// window for everything else. Optionally evcc sets the window switch in Home Assistant to
+// match; while it does not show the setting, evcc writes the peak limit.
+// Why: wiki fork/peak-shaving.md, 15-min-Messung.
 
 import (
 	"fmt"
@@ -40,11 +31,8 @@ func (s *peakState) peakWindowHAOn() bool {
 	return s.windowSource == peakWindowHA
 }
 
-// extLimit returns the limit to write to the controller and why, see
-// omniLimitBasis: the peak limit with the window in Home Assistant, else the power
-// allowed for the rest of the running window (running) or the peak limit without
-// one. The window switch, if set, is brought to the setting first; while it does
-// not show it the peak limit is written.
+// extLimit returns the limit to write to the controller and why, see omniLimitBasis. The
+// window switch, if set, is brought to the setting first.
 func (site *Site) extLimit(conn *homeassistant.Connection, peakLimit, allowed float64, running bool) (float64, string) {
 	s := site.peak()
 
@@ -66,10 +54,9 @@ func (site *Site) extLimit(conn *homeassistant.Connection, peakLimit, allowed fl
 	}
 }
 
-// syncWindowSwitch turns the window switch in Home Assistant on (on) or off, only
-// when it shows something else, and reports whether it shows that afterwards: read
-// again after the call, a switch that answers the call but stays (a template, an
-// automation turning it back) must not count as set
+// syncWindowSwitch turns the window switch on (on) or off, only when it shows something
+// else, and reports whether it shows that afterwards (read again, a template or automation
+// may turn it back)
 func (site *Site) syncWindowSwitch(conn *homeassistant.Connection, sw string, on bool) bool {
 	want := "off"
 	if on {
@@ -109,10 +96,8 @@ const (
 	limitBasisSwitch                     // the window switch does not show the setting
 )
 
-// omniLimitBasis explains in the log the limit written to the controller, which
-// differs from the peak limit set: within evcc's window it is the grid power still
-// allowed for the rest of it, so it is above the peak limit while less than the
-// budget was drawn and below it after a surplus draw.
+// omniLimitBasis explains in the log the limit written to the controller, which differs
+// from the peak limit set: within evcc's window it is the grid power still allowed.
 func omniLimitBasis(basis limitBasis, peakLimit float64) string {
 	switch basis {
 	case limitBasisWindow:

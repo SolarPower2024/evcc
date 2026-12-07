@@ -1,24 +1,12 @@
 package core
 
-// Custom extension: battery peak shaving for a demand charge (Leistungspreis).
-//
-// The battery's lower soc range is held back as a reserve. Above the reserve the
-// battery runs ordinary self-consumption and the controller is told it may
-// discharge freely. Below it, the battery is only allowed to cover what exceeds
-// the peak limit, so the reserve is spent on demand peaks rather than base load.
-//
-// The limit applies to the average of the clock-aligned 15 minute window, which is
-// what the demand charge is billed on, not to the momentary grid power: energy
-// not drawn earlier in the window may be drawn later, so a short spike is only
-// covered when the window as a whole would end above the limit. The energy drawn
-// comes from the grid meter's import counter, else from a Home Assistant energy
-// sensor, else from the grid power of each cycle.
-//
-// evcc does not regulate the discharge itself: a controller in Home Assistant
-// does (Omnibattery for a Marstek, the integration evcc Peak Fronius for a BYD),
-// evcc is its input, see site_peak_ext.go. The window, the allowed power and the
-// setpoint (shown and counted, not written) are computed in core/peak; this file
-// feeds it and handles the settings, Home Assistant and the battery mode.
+// Custom extension: battery peak shaving for a demand charge (Leistungspreis). The battery's
+// lower soc range is held back as a reserve; below it the battery only covers what exceeds
+// the peak limit, as the average of the clock-aligned 15 minute window. evcc does not
+// regulate the discharge itself, a controller in Home Assistant does, see site_peak_ext.go.
+// The window, allowed power and setpoint are computed in core/peak; this file feeds it and
+// handles the settings, Home Assistant and the battery mode.
+// Why: wiki fork/peak-shaving.md.
 
 import (
 	"errors"
@@ -77,11 +65,8 @@ type peakState struct {
 	shaving  bool // hysteresis state: below the reserve
 	covering bool // covering a peak right now, for the event log
 
-	// owned is set once evcc took the battery into its control through the manual
-	// control (Marstek) or a request other than normal (BYD) and cleared again once
-	// it handed back. Only then there is something to hand back: an entity evcc
-	// never controlled is left alone. Persisted, so a restart in the middle of a
-	// control still hands back.
+	// owned is set once evcc took the battery into its control (manual control for Marstek, a
+	// request other than normal for BYD) and cleared once handed back. Persisted.
 	owned    bool
 	writeErr map[string]string // the last error logged per output, see writeOutput
 
@@ -90,10 +75,9 @@ type peakState struct {
 	stopped      bool
 	shutdownOnce sync.Once
 
-	// external peak control, see site_peak_ext.go: evcc drives the peak shaving of
-	// Omnibattery (Marstek, site_peak_omni.go) or of the integration evcc Peak
-	// Fronius (BYD, site_peak_byd.go) and holds the battery with the manual control
-	// or a request while grid charging
+	// external peak control, see site_peak_ext.go: evcc drives the peak shaving of Omnibattery
+	// (Marstek) or of the integration evcc Peak Fronius (BYD) and holds the battery with the
+	// manual control or a request while grid charging
 	batteryType  string // "" and byd, or marstek
 	manualEntity string // switch of the manual control
 	modeEntity   string // select of the forced mode
@@ -327,15 +311,10 @@ func (site *Site) haConnection() (*homeassistant.Connection, error) {
 	return conn, nil
 }
 
-// numberSetter returns a setter writing to a Home Assistant number entity. Each
-// value is fitted to the entity's min, max and step first, see peak.Range.Fit;
-// up rounds to the next step above. These are read on every write, as an
-// integration may only learn them from the device after it started. A value the
-// entity already holds is not written again, see peak.Range.Unchanged: a device
-// may store every write. As the comparison is against the entity, a value changed
-// by hand is still corrected. An entity that cannot be read is not written: its
-// range is unknown, and a write to an entity Home Assistant has not loaded (yet)
-// is answered with success and does nothing.
+// numberSetter returns a setter writing to a Home Assistant number entity. Each value is
+// fitted to the entity's min, max and step (peak.Range.Fit, up rounds up) and only written
+// if the entity shows something else, so a value changed by hand is corrected. An entity
+// that cannot be read is not written.
 func (site *Site) numberSetter(entity string, up bool) (func(float64) error, error) {
 	conn, err := site.haConnection()
 	if err != nil {
@@ -505,9 +484,7 @@ func (site *Site) updatePeakShaving(state siteState) {
 	s.mu.Unlock()
 
 	if !enabled || !configured || !site.batteryConfigured() {
-		// don't leave a stale reserve state behind: peakShavingActive gates grid
-		// charging and the battery mode, and must not keep doing so once peak
-		// shaving stopped running
+		// don't leave a stale reserve state behind once peak shaving stopped running
 		s.mu.Lock()
 		s.shaving = false
 		s.covering = false
@@ -562,10 +539,8 @@ func (site *Site) updatePeakShaving(state siteState) {
 		site.lmm().AddEvent(lm.Event{At: s.clock.Now(), Type: lm.EventPeak, A: gridPower + state.battery.Power, B: limit})
 	}
 
-	// published explicitly rather than left for the ui to infer from the value:
-	// a setpoint can legitimately equal the free value, e.g. a 15kW demand
-	// against a 5kW limit asks for exactly 10000W. It is written nowhere: the
-	// external peak control regulates itself, see applyOmniProtection.
+	// published explicitly rather than inferred by the ui: a setpoint can equal the free value.
+	// It is written nowhere, see applyOmniProtection.
 	s.mu.Lock()
 	s.setpoint = value
 	s.mu.Unlock()
@@ -590,11 +565,8 @@ func (site *Site) setPeakOwned(owned bool) {
 	}
 }
 
-// persistHeld stores the mark of what evcc holds at once. SetBool only keeps it
-// in memory until the next flush (every minute and when evcc stops); a crash in
-// between would lose the mark, and nothing would hand the battery back after the
-// start. Called with s.out held and only on a change, blocks up to the busy
-// timeout of the database at worst. A failing save is logged once per cause.
+// persistHeld stores the mark of what evcc holds at once, as SetBool only keeps it in memory
+// until the next flush and a crash would lose it. Called with s.out held, only on a change.
 func (site *Site) persistHeld() {
 	site.logWrite("peak shaving mark", "save", settings.Persist())
 }
@@ -627,9 +599,8 @@ func (site *Site) writeChargeValue(value float64) {
 
 	site.publish(keys.PeakShavingChargeSetpoint, value)
 
-	// the battery type Marstek is written by applyOmni, after the manual control
-	// and the mode; without them Omnibattery would refuse the power, so it is not
-	// sent at all and the log says why, once until both are set up again
+	// the battery type Marstek is written by applyOmni; without manual control and mode the
+	// power is not sent at all, the log says why once
 	if site.omniType() {
 		enabled := site.omniEnabled()
 
@@ -647,10 +618,8 @@ func (site *Site) writeChargeValue(value float64) {
 	site.writeOutput("grid charge power", set, value)
 }
 
-// writeOutput writes a value through set and reports whether it landed. It is
-// called every cycle; the setter compares with the entity and skips an unchanged
-// value, so an entity changed by hand, by an automation or by a Home Assistant
-// restart is still corrected in the next cycle.
+// writeOutput writes a value through set and reports whether it landed. Called every cycle,
+// the setter skips an unchanged value, so a change by hand is corrected.
 func (site *Site) writeOutput(name string, set func(float64) error, value float64) bool {
 	if set == nil {
 		return false
@@ -666,10 +635,8 @@ func (site *Site) writeOutput(name string, set func(float64) error, value float6
 	return true
 }
 
-// logWrite reports the result of a write to an output and returns whether it
-// landed. The same error is logged once as an error and then at debug level until
-// a write succeeds again, so a rejected write does not fill the log with one line
-// per cycle. A call refused by the guard, see haGuard, is not logged.
+// logWrite reports the result of a write to an output and returns whether it landed. The
+// same error is logged once as an error, then at debug until a write succeeds again.
 func (site *Site) logWrite(name, what string, err error) bool {
 	// stopping, e.g. with the host: Home Assistant may refuse the call, expected;
 	// also a call the guard refused, the hand back would otherwise fail unnoticed
@@ -717,9 +684,8 @@ func (site *Site) logWrite(name, what string, err error) bool {
 // maxErrorBody is the length of an error response shown in the log
 const maxErrorBody = 200
 
-// writeErrorText returns the text of a failed write. It appends the response of
-// the server, shortened to one line. Home Assistant answers an exception of an
-// integration with a general 500 only, the reason is in its own log.
+// writeErrorText returns the text of a failed write with the server's response shortened to
+// one line.
 func writeErrorText(err error) string {
 	text := err.Error()
 
@@ -743,9 +709,8 @@ func writeErrorText(err error) string {
 	return text
 }
 
-// peakEnergy returns the grid import counter in kWh and where it came from: the
-// meter of the main circuit, else the grid meter. Without either, the source is
-// the grid power.
+// peakEnergy returns the grid import counter in kWh and where it came from: the main
+// circuit's meter, else the grid meter, else the source is the grid power.
 func (site *Site) peakEnergy() (float64, string) {
 	s := site.peak()
 
@@ -765,10 +730,8 @@ func (site *Site) peakEnergy() (float64, string) {
 	return 0, peak.SourcePower
 }
 
-// setPeakGridEnergy takes the grid meter's import counter of this cycle, nil if
-// the meter has none, and whether the grid power was read: evcc keeps the last
-// value when it is not available, which peak shaving must not take for a reading,
-// see peakReadingsOk
+// setPeakGridEnergy takes the grid meter's import counter of this cycle, nil if the meter has
+// none, and whether the grid power was read, see peakReadingsOk
 func (site *Site) setPeakGridEnergy(kWh *float64, powerRead bool) {
 	s := site.peak()
 
@@ -779,9 +742,8 @@ func (site *Site) setPeakGridEnergy(kWh *float64, powerRead bool) {
 	s.read.gridUnread = !powerRead
 }
 
-// updatePeakWindow meters the running 15 minute window with the energy source of
-// this cycle and keeps the grid power it allows. A completed window goes into the
-// monthly statistics.
+// updatePeakWindow meters the running 15 minute window with the energy source of this cycle
+// and keeps the grid power it allows. A completed window goes into the monthly statistics.
 func (site *Site) updatePeakWindow(gridPower, batteryPower float64) {
 	s := site.peak()
 	energy, source := site.peakEnergy()
@@ -810,16 +772,10 @@ func (site *Site) updatePeakWindow(gridPower, batteryPower float64) {
 	site.publish(keys.PeakShavingWindowEnd, w.End())
 }
 
-// peakPausesGridCharge reports whether grid charging has to give way to peak
-// shaving. While the demand without the battery is above the peak limit, the
-// battery is needed to cover it, and charging it from the grid at the same time
-// would only add to the peak.
-//
-// The charge power itself is deliberately not counted against the peak limit:
-// the charger alone may well draw more than the limit, and whether it fits is
-// the circuit's call, see batteryCircuitAllows. After a peak, charging stays
-// off for the hold-off, so a demand hovering around the limit does not flip
-// the battery between charging and discharging every cycle.
+// peakPausesGridCharge reports whether grid charging has to give way to peak shaving: while
+// the demand without the battery is above the peak limit, charging would only add to the
+// peak. The charge power itself is not counted against the limit, that is the circuit's call
+// (batteryCircuitAllows). After a peak charging stays off for the hold-off.
 func (site *Site) peakPausesGridCharge() bool {
 	s := site.peak()
 
@@ -849,19 +805,14 @@ func (site *Site) peakPausesGridCharge() bool {
 	return now.Before(s.chargePause)
 }
 
-// metersStale reports whether peak shaving ran without meter values for longer
-// than peak.MaxGap, counted from the last good cycle or the start. updatePeakShaving
-// only runs once the meters were read, so the setpoint of the last good cycle
-// would otherwise stay in the entity for as long as the meters fail. Called with
-// mu held.
+// metersStale reports whether peak shaving ran without meter values for longer than
+// peak.MaxGap, counted from the last good cycle or the start. Called with mu held.
 func (s *peakState) metersStale(now time.Time) bool {
 	return !s.updated.IsZero() && now.Sub(s.updated) > peak.MaxGap
 }
 
-// peakCheckMeters ends the reserve once the meters failed for longer than
-// peak.MaxGap, so the battery is not held back for peaks it cannot see. Grid
-// charging pauses meanwhile, see peakPausesGridCharge. Runs every cycle, also when
-// the meters failed.
+// peakCheckMeters ends the reserve once the meters failed for longer than peak.MaxGap.
+// Grid charging pauses meanwhile. Runs every cycle, also when the meters failed.
 func (site *Site) peakCheckMeters() {
 	s := site.peak()
 
@@ -886,11 +837,9 @@ func (site *Site) peakCheckMeters() {
 
 }
 
-// chargeLimit is the grid power grid charging has to stay under: the peak limit,
-// or what the running 15 minute window still allows if that is less, as an
-// earlier peak in the window has used up its budget and charging on top would
-// push the window over the limit. Without a metered current window (before its
-// first sample, meters failing) the peak limit alone. Called with mu held.
+// chargeLimit is the grid power grid charging has to stay under: the peak limit, or what the
+// running 15 minute window still allows if that is less. Without a metered window the peak
+// limit alone. Called with mu held.
 func (s *peakState) chargeLimit(now time.Time) float64 {
 	if s.window.Start.Equal(now.Truncate(peak.Window)) && !s.metersStale(now) {
 		// the allowed power is the limit up to rounding while the window is on budget
@@ -918,12 +867,9 @@ func (site *Site) peakChargeHeadroom() (headroom float64, ok bool) {
 	return max(0, s.chargeLimit(s.clock.Now())-s.demand), true
 }
 
-// updateBatteryModePeakAware keeps the battery in normal mode while the reserve
-// is being held for peaks. This is the one place the fork overrides upstream's
-// battery mode, and only below the reserve: grid charging has already been
-// cleared against both the circuit and a running peak (see
-// batteryGridChargeRequested), a mode set from outside through the api stays the
-// caller's decision, and so does upstream's hold (see upstreamHoldsBattery).
+// updateBatteryModePeakAware keeps the battery in normal mode while the reserve is held for
+// peaks. This is the one place the fork overrides upstream's battery mode, and only below
+// the reserve; grid charging, a mode set through the api and upstream's hold stay as they are.
 func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rate api.Rate) {
 	// the last hook of the cycle: the calls to Home Assistant are done
 	defer site.haCycleEnd()
@@ -962,14 +908,10 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 	site.SetBatteryMode(api.BatteryNormal)
 }
 
-// upstreamHoldsBattery reports whether upstream holds the battery, e.g. for a
-// fast, plan, min soc or smart cost charging vehicle. Below the reserve the hold
-// stays: both external controllers still cover a peak while held (Omnibattery
-// through its capacity protection, evcc Peak Fronius through the hold request),
-// so the reserve is not drained into the vehicle. Upstream's own decision is
-// asked, so a hold case it adds later applies as well. Not with the optimizer in
-// automatic mode (decision of the user): its hold goes through lmGateBatteryMode,
-// and a stale result keeps the battery normal for the reserve as before.
+// upstreamHoldsBattery reports whether upstream holds the battery (fast, plan, min soc or
+// smart cost charging). Below the reserve the hold stays, both external controllers still
+// cover a peak while held. Not with the optimizer in automatic mode: its hold goes through
+// lmGateBatteryMode. Why: wiki fork/peak-shaving.md, Halten unter der Reserve.
 func (site *Site) upstreamHoldsBattery(gridDischarge bool, rate api.Rate) bool {
 	if site.Automatic() {
 		return false
@@ -1265,11 +1207,8 @@ func (site *Site) SetPeakShavingReserve(soc float64) error {
 	return nil
 }
 
-// clearExternalBatteryTimer ends the leave of the external battery control when
-// the reserve holds the battery in normal mode, as SetBatteryMode does: the timer
-// of a lapsed external mode stays set until upstream applies normal mode, which the
-// reserve does not do while the battery is already in it. A left over timer keeps
-// the next external mode from starting its watchdog. SetBatteryMode itself is not
+// clearExternalBatteryTimer ends the leave of the external battery control when the reserve
+// holds the battery in normal mode, as SetBatteryMode does; SetBatteryMode itself is not
 // called, it logs on every cycle.
 func (site *Site) clearExternalBatteryTimer() {
 	site.Lock()

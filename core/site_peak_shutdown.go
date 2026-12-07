@@ -1,20 +1,9 @@
 package core
 
-// Custom extension: hand the battery back when evcc stops.
-//
-// evcc only hands back its own battery mode on stopping. What the fork holds
-// through Home Assistant would stay until the next cycle after the next start:
-// the grid charge power and the manual control of a Marstek (it would charge from
-// the grid up to full, with no peak gate and no price check), the limit of
-// Omnibattery's peak shaving at the last value of the window (up to twice the
-// limit), the charge power, the peak shaving and the limit of a BYD. The
-// shutdown function hands it back before evcc exits, see releasePeak.
-//
-// It is best effort: the whole hand back may take peakShutdownBudget, then evcc
-// stops anyway, and with a Home Assistant that is stopping itself (the supervisor
-// refuses calls with 400 or 503 "not ready" once the host shuts down) nothing
-// lands. A crash or a kill is not covered either. In both cases what is stored
-// (peakShavingOwned) makes the first cycle after the next start hand back.
+// Custom extension: hand the battery back when evcc stops, see releasePeak. Best effort
+// within peakShutdownBudget; after a crash or kill the stored peakShavingOwned makes the
+// first cycle after the next start hand back.
+// Why: wiki fork/peak-shaving.md, Zurückgeben, was evcc hielt.
 
 import (
 	"time"
@@ -22,16 +11,14 @@ import (
 	"github.com/evcc-io/evcc/cmd/shutdown"
 )
 
-// peakShutdownBudget is how long the shutdown function may take. The supervisor
-// stops the add-on after 30 s (timeout in its manifest), evcc waits for the
-// shutdown functions for max(interval, 5 s) and stops the database after them.
+// peakShutdownBudget is how long the shutdown function may take: the supervisor stops the
+// add-on after 30 s, evcc waits max(interval, 5 s) for the shutdown functions.
 var peakShutdownBudget = 8 * time.Second
 
 // registerShutdown is evcc's registration of a shutdown function, replaced in tests
 var registerShutdown = shutdown.Register
 
-// registerPeakShutdown registers the hand back with evcc's shutdown functions,
-// once
+// registerPeakShutdown registers the hand back with evcc's shutdown functions, once
 func (site *Site) registerPeakShutdown() {
 	s := site.peak()
 
@@ -78,11 +65,9 @@ func (site *Site) releasePeakOnShutdown() {
 	}
 }
 
-// releasePeak hands back, safety first: the grid charge power and the manual
-// control of a Marstek, the limit of Omnibattery's peak shaving (it stays on, with
-// the peak limit instead of the allowed power of the window); for a BYD the charge
-// power, the switch of the peak shaving (off) and the limit 0 (evcc is gone), so
-// the integration lets the battery go. What does not land stays marked as held.
+// releasePeak hands back what the fork holds (grid charge power, manual control, limit and
+// switch of the peak shaving), see wiki fork/peak-marstek-omnibattery.md. What does not
+// land stays marked as held.
 func (site *Site) releasePeak() {
 	s := site.peak()
 
@@ -118,7 +103,6 @@ func (site *Site) releasePeak() {
 	site.releaseProt()
 
 	// the limit 0 tells the integration evcc is gone: it lets the battery go at once
-	// rather than after the sign of life ran out
 	if limitEntity != "" {
 		if conn, err := site.haConnection(); err == nil {
 			site.logWrite("byd peak shaving limit", "write 0W", conn.CallNumberService(limitEntity, 0))

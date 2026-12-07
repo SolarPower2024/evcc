@@ -1,11 +1,8 @@
 package core
 
-// Custom extension: one peak limit, evcc's grid import peak limit (Konfiguration →
-// Externe Begrenzung → Netzbezugsspitze). A capacity tariff bills the month's
-// highest quarter hour, so once the month has a higher peak, shaving below it
-// saves nothing and only drains the battery: the battery's limit is the higher of
-// the two and a new month starts at the limit again. Without a limit the battery
-// keeps no reserve, see configured.
+// Custom extension: one peak limit, evcc's grid import peak limit (Externe Begrenzung →
+// Netzbezugsspitze). The battery's limit is the higher of it and the month's peak;
+// without a limit the battery keeps no reserve, see configured.
 
 import (
 	"math"
@@ -15,9 +12,7 @@ import (
 	"github.com/evcc-io/evcc/db/settings"
 )
 
-// peakLimitRound is what the month's peak is rounded down to, in W: fine enough
-// that the battery does not cover quarter hours below the month's peak (which
-// saves nothing), the step of the battery entities
+// peakLimitRound is what the month's peak is rounded down to, in W
 const peakLimitRound = 10.0
 
 // peakLimitFor is the battery's limit for evcc's limit and the month's peak
@@ -29,10 +24,8 @@ func peakLimitFor(baseline, monthPeak float64) float64 {
 	return max(baseline, minPeakLimit, math.Floor(min(monthPeak, maxPeakLimit)/peakLimitRound)*peakLimitRound)
 }
 
-// updatePeakLimit takes evcc's limit and the month's peak, once per cycle and on
-// every change. The month's peak is the higher of the own measurement's and, with a
-// collector, evcc's metrics', see site_peak_month.go: both only know completed quarter
-// hours, so the running one's budget does not move with its own draw.
+// updatePeakLimit takes evcc's limit and the month's peak, once per cycle and on every
+// change, see site_peak_month.go.
 func (site *Site) updatePeakLimit() {
 	baseline := site.GetGridPeakBaseline()
 

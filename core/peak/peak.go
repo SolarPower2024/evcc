@@ -1,10 +1,6 @@
-// Package peak holds the core of battery peak shaving for a demand charge
-// (Leistungspreis): the metering of the clock-aligned 15 minute window the
-// demand charge is billed on, the grid power the rest of the window allows,
-// the battery setpoint keeping the grid below it and the reserve hysteresis.
-//
-// It knows nothing about the site, Home Assistant or settings. The site feeds
-// it one sample per cycle and writes the setpoint, see core/site_peakshaving.go.
+// Package peak is the core of battery peak shaving for a demand charge: the 15 minute
+// window, the grid power it allows, the battery setpoint and the reserve hysteresis.
+// It knows nothing about the site, see core/site_peakshaving.go.
 package peak
 
 import (
@@ -23,9 +19,7 @@ const (
 	// MaxGap is how old a sample may be to carry over into a new window
 	MaxGap = 2 * time.Minute
 
-	// DefaultFreeze is the minute of the window from which the allowed power no
-	// longer grows: close to the end, a clock off by a few seconds could move a
-	// large draw into the next window
+	// DefaultFreeze is the minute of the window from which the allowed power no longer grows
 	DefaultFreeze = 12 * time.Minute
 
 	// DefaultCap is the allowed power at most as a multiple of the limit
@@ -54,32 +48,20 @@ const (
 	SourcePower   = "power"   // grid power of each cycle
 )
 
-// Setpoint returns the battery power needed to keep the grid draw at or below
-// the allowed power, see Allowed.
-//
-// It deliberately does not use the grid power on its own. The grid meter
-// already reflects whatever the battery is doing, so feeding that back would
-// make the controller chase its own output: it would shave, see a compliant
-// grid value, stop shaving, see the peak return, and oscillate every cycle.
-// Adding the battery power back recovers the demand as it would be without the
-// battery, which is a fixed quantity the setpoint can be derived from. evcc
-// counts discharging as positive and charging as negative, so both directions
-// are handled by the same sum. Whole watts are plenty, and some number entities
-// reject fractions.
+// Setpoint returns the battery power needed to keep the grid draw at or below the allowed
+// power. Grid and battery power are added so the result does not depend on the battery's
+// own output (why: wiki fork/peak-shaving.md, Das 15-Minuten-Fenster).
 func Setpoint(gridPower, batteryPower, allowed float64) float64 {
 	return math.Max(0, math.Round(gridPower+batteryPower-allowed))
 }
 
-// Allowed returns the grid power that may be drawn for the rest of the window
-// with the window average still ending at the limit. Energy left unused earlier
-// allows more, energy drawn above the limit allows less, down to nothing once
-// the window's budget is spent.
+// Allowed returns the grid power that may be drawn for the rest of the window with the
+// window average still ending at the limit.
 func Allowed(limit, usedWs float64, elapsed time.Duration) float64 {
 	budget := limit*Window.Seconds() - usedWs
 	remaining := Window - elapsed
 
-	// the part of the cycle reaching into the next window gets that window's
-	// budget, rather than squeezing this window's rest into a few seconds
+	// the part of the cycle reaching into the next window gets that window's budget
 	if remaining < Cycle {
 		budget += limit * (Cycle - remaining).Seconds()
 		remaining = Cycle
@@ -88,9 +70,8 @@ func Allowed(limit, usedWs float64, elapsed time.Duration) float64 {
 	return max(0, budget/remaining.Seconds())
 }
 
-// Reserved reports whether the battery is held back for peaks: at or below the
-// reserve soc it is, from reserve + hysteresis on it is not, in between it
-// keeps its previous state
+// Reserved reports whether the battery is held back for peaks: at or below the reserve
+// soc, not from reserve + hysteresis on, in between the previous state
 func Reserved(prev bool, soc, reserve, hysteresis float64) bool {
 	switch {
 	case soc <= reserve:
@@ -107,12 +88,8 @@ type Range struct {
 	Min, Max, Step float64
 }
 
-// Fit moves a value onto the entity's range. Home Assistant rejects values
-// outside min and max, and some devices misbehave on values off the step (a
-// Fronius battery charges from the grid with 500W unless the power is a multiple
-// of 10W). Up rounds to the next step above, for a discharge setpoint that has
-// to cover a peak; otherwise to the step below, for a charge power that has to
-// stay within the limit.
+// Fit moves a value onto the entity's range; up rounds to the next step above (discharge
+// setpoint), else below (charge power).
 func (r Range) Fit(value float64, up bool) float64 {
 	if r.Step > 0 {
 		// the tolerance keeps float noise from moving a value already on a step
@@ -132,10 +109,8 @@ func (r Range) Fit(value float64, up bool) float64 {
 	return value
 }
 
-// Unchanged reports whether writing target can be skipped because the entity
-// already holds current: a device may store each write. Half a step counts as
-// unchanged, as a device converting to its own unit may report a written value
-// a little off.
+// Unchanged reports whether writing target can be skipped because the entity already
+// holds current (half a step counts as unchanged).
 func (r Range) Unchanged(current, target float64) bool {
 	return current == target || math.Abs(target-current) < r.Step/2
 }

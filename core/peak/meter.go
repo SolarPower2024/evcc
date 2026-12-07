@@ -47,13 +47,8 @@ func (s State) End() time.Time {
 	return s.Start.Add(Window)
 }
 
-// Meter tracks the grid energy of the running window. The energy drawn comes
-// from an import counter when the sample has one, else from the grid power.
-// What it did not see, after a start or a gap, counts at the limit: assuming
-// less could spend a budget that was already used. A counter reading lower than
-// the last is taken for a glitch (a sensor reporting 0 for a moment) until the
-// next reading confirms it, one further ahead than any grid connection draws is
-// no measurement. The grid power counts meanwhile. Not safe for concurrent use.
+// Meter tracks the grid energy of the running window, from an import counter if the sample
+// has one, else from the grid power. Not safe for concurrent use.
 type Meter struct {
 	windowStart time.Time
 	meteredFrom time.Time
@@ -71,9 +66,8 @@ type Meter struct {
 	stale        bool
 	gapped       bool // a gap inside the window was counted at the limit
 
-	// a reading below the last one is a reset, a replaced counter or a glitch (a
-	// sensor reporting 0 for a moment). It only becomes the new base once the next
-	// reading confirms it; back at the old level it never was one.
+	// a reading below the last one only becomes the new base once the next reading confirms it
+	// (why: wiki fork/peak-shaving.md, Energiequelle)
 	pending       bool
 	pendingEnergy float64 // the lower reading in kWh
 	pendingWs     float64 // drawn according to the grid power while it waited
@@ -86,11 +80,9 @@ func (m *Meter) rebase(source string, energy float64) {
 	m.pending, m.pendingWs = false, 0
 }
 
-// drawn returns the energy drawn since the last sample in Ws. A counter is used
-// when it was read now and last time from the same source, the grid power fills
-// in otherwise: for a gap longer than MaxGap the power after it says nothing
-// about the gap, it counts at the limit. A reading the counter cannot have
-// reached, or one lower than the last, does not count until it is confirmed.
+// drawn returns the energy drawn since the last sample in Ws, from the counter if it was
+// read from the same source twice, else from the grid power (a gap over MaxGap counts at
+// the limit). A reading the counter cannot have reached or a lower one waits for confirmation.
 func (m *Meter) drawn(now time.Time, imported, energy float64, source string, limit float64) float64 {
 	interval := now.Sub(m.lastSample)
 	powerWs := imported * interval.Seconds()
@@ -183,10 +175,8 @@ func (m *Meter) drawn(now time.Time, imported, energy float64, source string, li
 	return m.unmovedWs
 }
 
-// Update takes the sample of a cycle and returns the window's state. A window
-// that ends with it and was metered from its start is returned as Completed,
-// with the battery power added back for the demand without it (as far as it
-// went to the house, not to the grid).
+// Update takes the sample of a cycle and returns the window's state. A window ending with
+// it and metered from its start is returned as Completed.
 func (m *Meter) Update(s Sample, set Settings) State {
 	now := s.Now
 	source := s.Source

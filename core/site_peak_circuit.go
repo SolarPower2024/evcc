@@ -1,20 +1,11 @@
 package core
 
-// Custom extension: the monthly peak from the meter of the main circuit.
-//
-// The grid meter's import counter is not always what the grid operator bills:
-// where part of the import is not metered by it (an energy community), the
-// main circuit's own meter, which sees the real power at the connection, can
-// be the better source. If the main circuit has a meter of its own with an
-// energy counter, the fork reads it every cycle:
-//   - the peak window (peakEnergy) takes it before the grid meter's counter,
-//   - the collector "grid-peak" records it per 15 minute slot in a group of its
-//     own, in no balance, flow or chart, for evcc's monthly peak, which reads
-//     it through gridPeakCollector.
-//
-// The circuit's configuration is read as it is (its meter reference, resolved
-// through the meters), nothing in the circuit code is touched. Without such a
-// meter nothing here runs and the peak comes from the grid meter as before.
+// Custom extension: the monthly peak from the meter of the main circuit. If the main circuit
+// has a meter of its own with an energy counter, it is read every cycle: the peak window
+// (peakEnergy) takes it before the grid meter's counter, and the collector "grid-peak"
+// records it per 15 minute slot in a group of its own (for evcc's monthly peak, read
+// through gridPeakCollector). Without such a meter nothing here runs.
+// Why: wiki fork/peak-shaving.md, Energiequelle.
 
 import (
 	"errors"
@@ -146,10 +137,8 @@ func (site *Site) updatePeakCircuit() {
 	}
 }
 
-// applyPeakCircuit starts the recording of the circuit meter ref. A meter other
-// than the one recorded before, in this run or the one before, starts a fresh
-// recording without the previous counter's reading, so the difference between
-// the two is not taken as import.
+// applyPeakCircuit starts the recording of the circuit meter ref. A meter other than the one
+// recorded before starts afresh, so the difference of the counters is not taken as import.
 func (site *Site) applyPeakCircuit(ref, prev string) (*metrics.Collector, error) {
 	s := site.peakCircuit()
 
@@ -207,9 +196,9 @@ func (site *Site) peakCircuitEnergy() (float64, bool) {
 	return *v, true
 }
 
-// peakGridPower is the grid power the peak window and the setpoint calculate with:
-// while the window is metered with the circuit meter's counter, that meter's power
-// of the cycle, else the grid power given
+// peakGridPower is the grid power the peak window and the setpoint calculate with: the
+// circuit meter's power of the cycle while the window is metered with its counter, else the
+// grid power given
 func (site *Site) peakGridPower(gridPower float64) float64 {
 	s := site.peakCircuit()
 

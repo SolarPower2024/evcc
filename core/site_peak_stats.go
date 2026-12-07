@@ -54,9 +54,8 @@ func (site *Site) restorePeakMonths() {
 	site.publish(keys.PeakMonths, months)
 }
 
-// mergePeakMonths joins entries of the same month (highest peak and demand with
-// their time, the interventions added up, the highest baseline), newest first, and
-// reports whether it changed anything
+// mergePeakMonths joins entries of the same month, newest first, and reports whether it
+// changed anything
 func mergePeakMonths(in []peakMonth) ([]peakMonth, bool) {
 	out := make([]peakMonth, 0, len(in))
 
@@ -89,11 +88,9 @@ func mergePeakMonths(in []peakMonth) ([]peakMonth, bool) {
 	return out, !slices.Equal(in, out)
 }
 
-// peakMonthOf returns the entry of the month t lies in, adding it in its place
-// (newest first) if missing, and whether it did. The running month starts with the
-// limit set by hand, an earlier one that is entered late has no baseline. A month
-// older than the statistics reach is not kept: the entry returned is then a scratch
-// one. Must be called with the lock held.
+// peakMonthOf returns the entry of the month t lies in, adding it (newest first) if missing,
+// and whether it did. A month older than the statistics reach gives a scratch entry. Must be
+// called with the lock held.
 func (s *peakState) peakMonthOf(t time.Time) (*peakMonth, bool) {
 	month := t.Local().Format("2006-01")
 

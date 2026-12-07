@@ -1,14 +1,9 @@
 package core
 
-// Custom extension: the capacity tariff (Leistungstarif) and what peak shaving
-// saves under it. The month's highest quarter hour is billed per kW, a higher
-// price above a threshold, at least a minimum and a share of the agreed power.
-// Set up under Lastmanagement-Details → Leistungstarif, the costs with and
-// without the battery are shown under Mehr → Peak Shaving.
-//
-// Austria from 2027 (draft, amounts final in December 2026): about 33.82 EUR per
-// kW and year up to 10 kW, twice that above, at least 20% of the agreed power
-// and at least 2 kW.
+// Custom extension: the capacity tariff (Leistungstarif) and what peak shaving saves under
+// it: the month's highest quarter hour is billed per kW, a higher price above a threshold,
+// at least a minimum and a share of the agreed power. Set up under Lastmanagement-Details →
+// Leistungstarif, shown under Mehr → Peak Shaving.
 
 import (
 	"fmt"

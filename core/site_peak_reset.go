@@ -1,14 +1,8 @@
 package core
 
-// Custom extension: resets the month's peak, Konfiguration → System → Debug. For
-// a reading that was wrong (a meter spike) the limit would stay raised the whole
-// month: the battery's limit is the higher of evcc's limit and the month's peak.
-//
-// The time of the reset is stored. The quarter hours before it no longer count for
-// the limits: evcc's grid peak limit (its days come from the metrics, queried from
-// the reset on) and the battery's (the highest quarter hour since, `resetPeak`,
-// stored with it). The statistics and the peak tariff card keep the real peak, the
-// measurements stay as they are. In the next month the reset has no effect any more.
+// Custom extension: resets the month's peak (Konfiguration → System → Debug). The quarter
+// hours before the reset no longer count for the limits; statistics and tariff card keep
+// the real peak. Details: wiki fork/debug.md.
 
 import (
 	"time"
@@ -45,9 +39,8 @@ func (site *Site) restorePeakReset() {
 	s.mu.Unlock()
 }
 
-// ResetMonthPeak lets the month start again: the quarter hours up to now no
-// longer count for the peak. Called from a handler: it only sets the time, the
-// next cycle does the rest.
+// ResetMonthPeak lets the month start again: the quarter hours up to now no longer count
+// for the peak. It only sets the time, the next cycle does the rest.
 func (site *Site) ResetMonthPeak() error {
 	s := site.peak()
 
@@ -67,9 +60,8 @@ func (site *Site) ResetMonthPeak() error {
 	return nil
 }
 
-// gridPeakEnergy is the collector's DailyPeakEnergy, from the quarter hours since the
-// reset if there was one this month (the days before it empty): one query per slot,
-// never both. Called from the site loop only (the cache is not locked).
+// gridPeakEnergy is the collector's DailyPeakEnergy, from the quarter hours since the reset
+// if there was one this month. Called from the site loop only (the cache is not locked).
 func (site *Site) gridPeakEnergy(c *metrics.Collector) ([]*float64, error) {
 	at := site.peakResetAt()
 	if at.IsZero() || at.Local().Format("2006-01") != site.peak().clock.Now().Local().Format("2006-01") {

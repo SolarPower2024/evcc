@@ -1,25 +1,13 @@
 package core
 
-// Custom extension: peak shaving and grid charging with a Marstek battery behind
-// the Home Assistant integration Omnibattery.
-//
-// Omnibattery regulates the battery itself (zero feed-in) and takes a setpoint
-// only while the battery is under manual control. For this battery type evcc does
-// two independent things, both at the end of each cycle (applyOmni):
-//
-//   - grid charging: it switches the manual control on, forces the mode Charge and
-//     only then writes the charge power. Afterwards it writes the charge power 0
-//     and releases the manual control, see applyOmniCharge.
-//   - peak shaving: Omnibattery has a peak shaving of its own (capacity
-//     protection) that, below a soc threshold, discharges only to keep the grid
-//     under a limit and keeps charging from the pv surplus. evcc is the input of
-//     it: it writes the reserve as the threshold and the allowed grid power of the
-//     15 minute window as the limit, and turns it on while peak shaving runs, see
-//     applyOmniProtection. Below the reserve evcc never takes the battery into
-//     manual control.
-//
-// The battery type BYD works the same way through the integration evcc Peak
-// Fronius, see site_peak_byd.go; what both share is in site_peak_ext.go.
+// Custom extension: peak shaving and grid charging with a Marstek battery behind the Home
+// Assistant integration Omnibattery. At the end of each cycle (applyOmni) evcc does two
+// independent things: grid charging via manual control, forced mode and charge power
+// (applyOmniCharge), and peak shaving as the input of Omnibattery's own capacity protection,
+// i.e. reserve as threshold, allowed power as limit, switch on (applyOmniProtection). Below
+// the reserve evcc never takes the battery into manual control.
+// BYD works the same way via site_peak_byd.go, the shared part is in site_peak_ext.go.
+// Why: wiki fork/peak-marstek-omnibattery.md.
 
 import (
 	"fmt"
@@ -78,11 +66,8 @@ func (site *Site) omniOwned() bool {
 	return site.omniType() && site.peakOwned()
 }
 
-// effectiveReserve is the reserve peak shaving works with. For the battery type
-// Marstek it is at least Omnibattery's lowest soc threshold, so evcc's state of
-// the reserve, the optimizer, Omnibattery and the ui agree also with a lower
-// reserve set by a profile or the api; the value set stays stored for BYD.
-// Called with s.mu held.
+// effectiveReserve is the reserve peak shaving works with: for Marstek at least Omnibattery's
+// lowest soc threshold, for BYD the value as set. Called with s.mu held.
 func (s *peakState) effectiveReserve() float64 {
 	if s.batteryType == batteryTypeMarstek {
 		return max(minOmniProtSoc, s.reserve)
@@ -125,11 +110,9 @@ func (site *Site) applyOmni() {
 	site.applyOmniProtection()
 }
 
-// applyOmniCharge brings the battery to grid charging: switch, then mode, then
-// power, each only if Home Assistant shows something else. A step failing stops
-// the rest for this cycle, the next cycle starts again. Not charging, it releases
-// what evcc held (owned); a switch turned on by hand stays while evcc does not
-// control. Called with s.out held.
+// applyOmniCharge brings the battery to grid charging: switch, then mode, then power, each
+// only if Home Assistant shows something else; a failing step stops the rest of the cycle.
+// Not charging, it releases what evcc held. Called with s.out held.
 func (site *Site) applyOmniCharge() {
 	if !site.omniEnabled() {
 		return
@@ -186,13 +169,9 @@ func (site *Site) applyOmniCharge() {
 	site.omniShow(string(omniCharge))
 }
 
-// releaseOmni zeroes the charge power and then switches the manual control off,
-// if evcc switched it on, and reports whether it is released. The charge power
-// would otherwise stay on its last value; the zero is only written where the
-// entity shows another value, see numberSetter. A zero that fails keeps the
-// switch on, the next cycle tries again; an entity Home Assistant does not know
-// counts as written, see releaseOutput. The mode stays: Omnibattery overwrites
-// it in automatic operation anyway. Called with s.out held.
+// releaseOmni zeroes the charge power and then switches the manual control off, if evcc
+// switched it on, and reports whether it is released. A zero that fails keeps the switch on,
+// the next cycle tries again. Called with s.out held.
 func (site *Site) releaseOmni() bool {
 	if !site.omniOwned() {
 		site.omniShow("")
@@ -274,10 +253,8 @@ func (site *Site) GetPeakShavingBatteryType() string {
 	return s.batteryType
 }
 
-// SetPeakShavingBatteryType sets the battery type: marstek drives Omnibattery and
-// switches it to manual control while grid charging, byd drives the integration
-// evcc Peak Fronius and asks it for grid charging with a request. What evcc held
-// with the previous type is handed back first.
+// SetPeakShavingBatteryType sets the battery type (marstek or byd). What evcc held with the
+// previous type is handed back first.
 func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	if typ != batteryTypeBYD && typ != batteryTypeMarstek {
 		return fmt.Errorf("unknown battery type: %s", typ)

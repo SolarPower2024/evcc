@@ -1,19 +1,12 @@
 package core
 
-// Custom extension: the external peak control, shared by the battery types.
-//
-// For the battery types Marstek (Omnibattery) and BYD (the Home Assistant
-// integration evcc Peak Fronius) evcc does not regulate the discharge itself. A
-// controller in Home Assistant does, quickly; evcc is its input. evcc writes
-//
-//   - the soc threshold: the reserve, the maximum while the optimizer holds,
-//     see site_peak_omni_hold.go,
-//   - the limit: the grid power allowed in the running 15 minute window,
-//   - the switch: on while peak shaving runs.
-//
-// and keeps the marks of what it turned on (protOwned) to release it again. This
-// file holds that part and the settings of the three entities; what is particular
-// to a battery type is in site_peak_omni.go (Marstek).
+// Custom extension: the external peak control, shared by the battery types Marstek
+// (Omnibattery) and BYD (the integration evcc Peak Fronius). A controller in Home Assistant
+// regulates the discharge, evcc is its input: the soc threshold (the reserve, the maximum
+// while the optimizer holds, see site_peak_omni_hold.go), the limit (the grid power allowed
+// in the running 15 minute window) and the switch (on while peak shaving runs). evcc keeps
+// marks of what it turned on (protOwned) to release it again. Marstek specifics are in
+// site_peak_omni.go.
 
 import (
 	"errors"
@@ -72,15 +65,11 @@ func (site *Site) peakConfigured() bool {
 	return s.entitiesSet()
 }
 
-// applyOmniProtection brings the external peak control to what peak shaving
-// wants: while it runs, the soc threshold is the reserve (Marstek: at least 20 %),
-// the limit the grid power allowed in the running 15 minute window (without meter
-// values or with the window measured in Home Assistant the peak limit, see
-// site_peak_window.go) and the switch on.
-// Otherwise the switch is turned off, but only if evcc turned it on (protOwned);
-// limit and threshold stay. For the battery type BYD the limit is checked in every
-// cycle, also without peak shaving, and written when it falls, the entity shows 0,
-// a rise is needed or at least once per quarter hour as the sign of life of evcc,
+// applyOmniProtection brings the external peak control to what peak shaving wants: while it
+// runs the soc threshold is the reserve (Marstek: at least 20 %), the limit the allowed power
+// of the running window (the peak limit without meter values or with the window measured in
+// Home Assistant, see site_peak_window.go) and the switch on. Otherwise the switch is turned
+// off, but only if evcc turned it on (protOwned). For BYD the limit is checked in every cycle,
 // see bydLimitRule. Called with s.out held.
 func (site *Site) applyOmniProtection() {
 	s := site.peak()
@@ -95,11 +84,9 @@ func (site *Site) applyOmniProtection() {
 	owned, raised, sw, limitEntity, socSet := s.protOwned, s.holdSoc > 0, s.protSwitch, s.protLimit, s.protSocSet
 	threshold := s.effectiveReserve()
 
-	// the window of the allowed power is the running one: it is renewed by a cycle
-	// with meter values only, and past its end (a meter failing at the end of the
-	// window, up to metersLost) it would go on with the allowed power frozen in
-	// the old window, up to twice the limit
-	// who measures the window decides what is written, see site_peak_window.go
+	// the window of the allowed power is the running one (why: wiki fork/peak-shaving.md,
+	// Regelung, ohne Zählerwerte); who measures the window decides what is written, see
+	// site_peak_window.go
 	peakLimit, allowed := s.limit, s.window.Allowed
 	running := !s.metersLost && s.window.Start.Equal(s.clock.Now().Truncate(peak.Window))
 	s.mu.Unlock()
@@ -110,9 +97,7 @@ func (site *Site) applyOmniProtection() {
 		}
 
 		if keepAlive {
-			// the sign of life is the limit of the setting as well, so the window
-			// switch is set to it here too: else a switch on by hand would count
-			// the window twice once peak shaving starts
+			// the sign of life is the limit of the setting as well, so the window switch is set here too
 			if conn, err := site.haConnection(); site.logWrite(site.extName()+" connect", "connect", err) {
 				limit, basis := site.extLimit(conn, peakLimit, allowed, running)
 				site.omniWriteLimit(conn, limitEntity, limit, basis, true)
@@ -165,26 +150,19 @@ func (site *Site) applyOmniProtection() {
 	site.setProtOwned(true)
 }
 
-// minOmniLimitRise is how much the allowed power has to rise above the limit in
-// the entity before it is written again. A falling limit is written right away,
-// the peak has to stay covered; a rising one can wait, which saves Omnibattery a
-// configuration write in nearly every cycle of a window.
+// minOmniLimitRise is how much the allowed power has to rise above the limit in the entity
+// before it is written again; a falling limit is written right away.
 const minOmniLimitRise = 500.0
 
-// omniRiseMargin is how close the demand (grid and battery) has to come to the
-// limit in the entity before a rise is written: below that the limit does not
-// act, a higher one would change nothing and only cost a write.
+// omniRiseMargin is how close the demand (grid and battery) has to come to the limit in the
+// entity before a rise is written
 const omniRiseMargin = 2000.0
 
-// omniWriteLimit writes the limit, in whole watts, fitted to the entity and
-// rounded down, when it is below the limit in the entity or at least
-// minOmniLimitRise above it; with gated a rise only once the demand comes near the
-// limit in the entity, see omniRiseNeeded. Below the entity's minimum the minimum is written:
-// Omnibattery takes no lower limit. An entity that cannot be read is not written,
-// its minimum and step are unknown; the step fails and the next cycle tries again.
-// The battery type BYD never gets less than minBydLimit and gets the limit again
-// when the entity shows 0 or once per quarter hour, see bydLimitRule.
-// basis says in the log why the limit is what it is, see omniLimitBasis.
+// omniWriteLimit writes the limit, in whole watts, fitted to the entity and rounded down,
+// when it is below the limit in the entity or at least minOmniLimitRise above it; a rise only
+// once the demand comes near the limit (omniRiseNeeded) if gated. Below the entity's minimum
+// the minimum is written. An entity that cannot be read is not written. BYD never gets less
+// than minBydLimit, see bydLimitRule. basis says in the log why the limit is what it is.
 func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit float64, basis string, gated bool) bool {
 	r, current, err := numberState(conn, entity)
 	if !site.logWrite("peak shaving limit read", "read "+entity, err) {
@@ -283,13 +261,10 @@ func (site *Site) releaseProt() bool {
 	return true
 }
 
-// omniSwitchOff switches the entity off unless it is already, and reports
-// whether it is. An entity not readable (not available, timeout, error) is not
-// written to: Home Assistant answers a call to such an entity with success and does
-// nothing, so the release would count as done while the switch stays on. What evcc
-// holds stays held and the next cycle tries again. Only an entity Home Assistant
-// does not know (404) counts as off: nothing is left to switch off, and the release
-// would otherwise never land and block every change of the entities.
+// omniSwitchOff switches the entity off unless it is already, and reports whether it is.
+// An entity not readable is not written to (Home Assistant would answer success and do
+// nothing), what evcc holds stays held; only an entity Home Assistant does not know (404)
+// counts as off. Why: wiki fork/peak-shaving.md, HA-Wächter.
 func (site *Site) omniSwitchOff(name, entity string) bool {
 	conn, err := site.haConnection()
 	if !site.logWrite(site.extName()+" connect", "connect", err) {
@@ -313,12 +288,9 @@ func (site *Site) omniSwitchOff(name, entity string) bool {
 	return site.logWrite(name, "switch off", conn.CallSwitchService(entity, false))
 }
 
-// releaseOutput writes the value that hands an output back, like writeOutput, and
-// reports whether it is handed back. Home Assistant not knowing the entity (404
-// when reading it, deleted or renamed) counts as handed back: nothing is left to
-// hand back, and the release would otherwise never land and keep the manual
-// control of a Marstek on, or block every change of the entities. Any other
-// failure leaves it held, the next cycle tries again.
+// releaseOutput writes the value that hands an output back, like writeOutput, and reports
+// whether it is handed back. An entity Home Assistant does not know (404) counts as handed
+// back, any other failure leaves it held and the next cycle tries again.
 func (site *Site) releaseOutput(name string, set func(float64) error, value float64) bool {
 	if set == nil {
 		return false
@@ -343,9 +315,8 @@ func notFound(err error) bool {
 	return errors.As(err, &se) && se.StatusCode() == http.StatusNotFound
 }
 
-// omniRead reads the state and the options of a switch or select entity. As
-// GetState does, it reports an entity that is unknown or not available as
-// api.ErrNotAvailable: a call to it is answered with success and does nothing.
+// omniRead reads the state and the options of a switch or select entity. An unknown or not
+// available entity is reported as api.ErrNotAvailable, as GetState does.
 func omniRead(conn *homeassistant.Connection, entity string) (string, []string, error) {
 	var res struct {
 		State      string `json:"state"`
