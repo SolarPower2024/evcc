@@ -160,7 +160,6 @@ var customRouteSamples = map[string]string{
 	"lmeventsclear":                 "/lmevents",
 	"lmguardcount":                  "/lmguardcount",
 	"lmguardrelease":                "/lmguardrelease",
-	"devtransfer":                   "/devtransfer",
 	"trips":                         "/vehicles/vehicle_1/trips",
 	"tripsset":                      "/vehicles/vehicle_1/trips",
 	"tripskip":                      "/vehicles/vehicle_1/trips/1/skip",

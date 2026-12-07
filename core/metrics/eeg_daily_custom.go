@@ -8,8 +8,7 @@ package metrics
 // hash of evcc's row and the version of this summary). Changes that drop evcc's
 // rolled up days drop these as well (hook in deleteDaily); a path that rebuilds
 // evcc's row by other means changes its hash. The EEG prices (tariffs_eeg) change
-// only through writeDays or, in the database merge of the test version, together
-// with dropping the rollup (core/devtransfer/merge.go drops this table too).
+// only through writeDays.
 // Missing days are summed in one pass when a period is first read and stored
 // under evcc's lock, so no change of the slots runs meanwhile.
 

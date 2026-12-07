@@ -31,7 +31,6 @@ Part 1 describes the features, part 2 how the fork is kept maintainable.
 19. [Snow on PV](#19-snow-on-pv)
 20. [Split grid tariff](#20-split-grid-tariff)
 21. [Debug](#21-debug)
-22. [Test version: data of evcc custom](#22-test-version-data-of-evcc-custom)
 23. [Charge planner power](#23-charge-planner-power)
 24. [Statistics gaps](#24-statistics-gaps)
 25. [Absences and trips](#25-absences-and-trips)
@@ -1004,8 +1003,7 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
     about 365 rows instead of every slot. A row counts only with the key of evcc's
     row it was made with (hash of that row and `eegDailyVersion`, raise it when
     `EegSummary` or `add` change); a change that drops evcc's rolled up days drops
-    them too (hook in `deleteDaily`, the database merge of the test version in
-    `dropRollup`); the rest of the period is read from the slots as before
+    them too (hook in `deleteDaily`); the rest of the period is read from the slots as before
     (`TestEegSummaryDaily`)
 - only counters are used; pv control, load management and peak shaving are
   untouched
@@ -1496,8 +1494,7 @@ POST /api/snowauto/{true|false}
 ```
 
 State `snowAutoOff` (setting, set when off), `snowCoverAuto`, `snowAutoAvailable`. Saved:
-`snowAutoOff`, `snowCoverAuto`, `snowSeen`, `snowFall`, `snowFree` (the last four are state, not
-settings, for the exchange with the test version). The buttons of the debug dialog use
+`snowAutoOff`, `snowCoverAuto`, `snowSeen`, `snowFall`, `snowFree` (the last four are state). The buttons of the debug dialog use
 `POST /api/snowcover/{true|false}` (*Kein Schnee* also says the roof is free). See `core/site_snow_auto.go`.
 
 ---
@@ -1591,48 +1588,6 @@ from Home Assistant is configured (`core/loadpoint_pollwarn.go`, once at the sta
 
 
 UI steps: `testtools/steps_debug.mjs` (scenario `debug`).
-
-## 22. Test version: data of evcc custom
-
-The add-on *evcc custom development* (own database, runs instead of evcc custom: both take port 7070 in
-the host network) takes over the data of evcc custom and hands back what it recorded since, so the real
-statistics have no gap. Everything is in `core/devtransfer/`, with no hook in an evcc file and no new code
-in evcc custom. It is off without the environment variable `EVCC_DEVTRANSFER` of the test version's add-on
-(a glob of the real database, e.g. `/addon_configs/*_evcc_custom/evcc.db`, it has to hit exactly one file
-that is not the own one, else the log says why; `role.go`). The test version reads and writes that file
-directly. It shows in *Konfiguration → System → Debug* (`DebugDevTransfer.vue`, `utils/debugDevTransfer.ts`,
-texts `config.lmdebug.devTransfer.*`): password, preview, confirm like the other sections. evcc custom shows only
-the line of the last give back.
-
-- **Take over** (`POST /api/db/devtransfer/takeover`, `takeover.go`): the local backup, then the real file is
-  copied through sqlite's backup function (so what only a crash left in the write-ahead log is in it), the
-  copy gets what the test version recorded from `since` on (the same `merge` as the give back, the other
-  way round), `db.Restore`, and `<db>.since` (Unix nanoseconds) is written before the restore and put back if it fails; a failing step after the restore (`ErrRestored`) still restarts. `since` is the newest time of the real file: the end
-  of the last quarter hour in `meters` or `created` of the last session (not the time of the click). Later the
-  test version has taken over, the more of its own recording is kept. Nothing happens at the start. The
-  restart is `POST http://supervisor/addons/self/restart` with `SUPERVISOR_TOKEN` if set (add-on with
-  `hassio_api: true`), else, or if refused, the process ends like after restoring a backup (the watchdog or the user
-  starts it); `RestartWay` tells which, the preview says it. Tests `TestTakeover`, `TestTakeoverCopiesLog`,
-  `TestSinceIsNewest`, `TestRestartSupervisor`.
-- **Give back** (`GET`/`POST /api/db/devtransfer/giveback?items=`, `giveback.go`, `merge.go`): the selection is
-  sessions, energy statistics, peak values (on) and devices, settings (off). The preview (`Summary`) is the same merge, rolled
-  back, so it shows what the give back then does; the real file gets first the backup `evcc.db.bak-dev` beside it, then one transaction with its
-  own connection (`ATTACH` of the own database read only, so it is not locked, 5 s busy timeout, a locked real file is 409 and nothing changes):
-  sessions after `since` that have no counterpart (same loadpoint and `created`, without `id`); entities and the
-  slots (`meters`, mapped over group and name; counted as quarter hours), `tariffs` and `tariffs_eeg` from the quarter hour `since` lies in where the slot is
-  missing, an existing one is never overwritten (in `tariffs_eeg` an empty price or import column of an existing row is filled); the rolled up days from the local midnight before `since` on are dropped
-  (`dropRollup`, a database without the tables is left as it is; `TestGiveBackDropsRollup`, `TestRollupTableNames`) (the last readings of an existing entity follow only if the
-  test version recorded later than the real file, evcc custom carries on from them); peak: per month from the month of `since` the entry with the higher `peak`; devices:
-  `configs` replaced; settings: `settings` replaced except `stateKeys` (`keys.go`: statistics and state of
-  the fork keys, `TestForkKeysClassified` makes every key of `core/keys/site_custom.go` a setting or a state; the per vehicle keys of absences and trips (`lm.trips.`, `lm.tripsource.`, `lm.consumption.`, `lm.range.` plus the name) are settings and replaced with the rest);
-  the key `devTransferApplied` (`{at, items}`) is written in the same transaction. An error rolls back. Only
-  devices or only settings: the preview warns, references between them may be missing. Tests `TestGiveBack*`,
-  `TestSummary`.
-- **Routes** (`server/http_custom_devtransfer.go`): the actions below `api/db` (admin password), 409 without
-  variable, file or take over; `GET /api/devtransfer` (state, last give back; login like the other configuration routes, in `customSiteRoutes`)
-  answers on evcc custom too, with the last give back only. Tests `TestDevTransferRoutesOff`, `TestDevTransferRoutes`.
-
-UI steps: `testtools/steps_devtransfer.mjs` (two evcc one after the other in WSL, "live" without and "dev" with the variable).
 
 ## 23. Charge planner power
 
@@ -1739,7 +1694,7 @@ a hole and then one big bar. The fork spreads that energy over the missing slots
   `[start - 7 days, start + 30 min)`. A failing fill is tried again in the next slot (logged at
   info), three times at most, then logged once as warning (with the hint to the Debug section); it never disturbs the cycle. evcc's collector is not touched. The setting
   `gapFillAuto` (default on) switches it (`POST /api/gapfillauto/{true|false}`, login, state
-  `gapFillAuto`, in `settingKeys` of the test version exchange).
+  `gapFillAuto`).
 - **By hand for the past** (*Konfiguration → System → Debug → Lücken berechnen*,
   `GET`/`POST /api/db/metrics/gapfill?from&to`, admin password like the feed-in routes): a range
   of at most 366 days (today included, unlike the feed-in functions). `GET` lists each gap with
@@ -1978,7 +1933,6 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | absences and trips | `core/lm/trip.go`, `core/site_trips.go`, `core/loadpoint_trip.go`, `core/site_optimizer_trips.go`, `assets/js/utils/lmTrips.ts`, `assets/js/utils/lmTripsChart.ts`, `assets/js/utils/lmTripsModal.ts`, `assets/js/components/ChargingPlans/TripsSettings.vue`, `TripEntry.vue`, `TripsSummary.vue`, `assets/js/components/Vehicles/LmTripsModal.vue`, `LmVehicleTripFields.vue`, `assets/js/components/Tariff/TariffAbsences.vue`, `assets/js/components/Optimize/TripRaisedHint.vue` |
 | charge planner | `core/site_planpower.go`, `core/loadpoint_planpower.go`, `server/http_loadpoint_planpower.go`, `assets/js/components/ChargingPlans/PlanPowerHint.vue` |
 | optimizer | `core/site_optimizer_lm.go`, `core/site_optimizer_gate.go`, `core/site_optimizer_reserve_pass.go`, `core/site_optimizer_soc_pass.go`, `core/site_lm_export_forecast.go`, `tariff/homeassistant_forecast.go`, `templates/definition/tariff/homeassistant-forecast.yaml` |
-| test version | `core/devtransfer/`, `server/http_custom_devtransfer.go`, `assets/js/utils/debugDevTransfer.ts`, `assets/js/components/Config/DebugDevTransfer.vue` |
 | api, keys | `core/site/api_custom.go`, `server/http_custom.go`, `core/keys/site_custom.go` |
 | chart colors | `ui/colors_chart.go`, `server/http_custom_chartcolors.go`, `core/site_chartcolors.go`, `assets/js/chartColors.ts`, `assets/js/mixins/chartColorLegend.ts` |
 | ui | `assets/js/types/evcc-lm.ts`, `assets/js/utils/lmPriorityOrder.ts`, `assets/js/utils/socSteps.ts`, `assets/js/utils/gridChargeMode.ts`, `assets/js/utils/optimizerAutomatic.ts`, `assets/js/components/LoadManagement/`, the battery cards in `assets/js/components/Battery/` (`PeakStatusModal`, `PeakStatusHero`, `PeakStatusLoads`, `peakStatus.ts`, `peakDialog.ts`, `BatterySocGridChargeCard`, `BatteryGridChargeOnce`, `BatteryGridChargeOnceCard`, `BatteryPeakShavingCard`, `BatteryProfileCard`, `ProfileIcon`), `components/Optimize/EegFeedInNote`, the config components in `assets/js/components/Config/` (`PeakShavingConfig`, `LmConfigModals` and its dialogs, `BatteryConfigModal` with `BatteryCircuitForm`, `BatteryGridChargeForm`, `BatteryIdentForm`, `EegCard`, `EegModal`, `PhaseSwitchFields`, `DebugModal`) |

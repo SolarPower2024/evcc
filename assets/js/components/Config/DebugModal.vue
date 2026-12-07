@@ -196,7 +196,6 @@
 		</div>
 
 		<DebugSnow />
-		<DebugDevTransfer ref="devTransfer" />
 	</GenericModal>
 </template>
 
@@ -204,7 +203,6 @@
 import { defineComponent } from "vue";
 import GenericModal from "../Helper/GenericModal.vue";
 import PasswordInput from "../Auth/PasswordInput.vue";
-import DebugDevTransfer from "./DebugDevTransfer.vue";
 import DebugSnow from "./DebugSnow.vue";
 import formatter from "@/mixins/formatter";
 import store from "@/store";
@@ -260,7 +258,7 @@ const dayStart = (day: string, plus = 0) => {
 // as the backup dialog does (api/db).
 export default defineComponent({
 	name: "DebugModal",
-	components: { GenericModal, PasswordInput, DebugDevTransfer, DebugSnow },
+	components: { GenericModal, PasswordInput, DebugSnow },
 	mixins: [formatter],
 	data() {
 		return {
@@ -367,9 +365,6 @@ export default defineComponent({
 			this.reset();
 			this.done = "";
 			this.loadGuardCount();
-			(
-				this.$refs["devTransfer"] as InstanceType<typeof DebugDevTransfer> | undefined
-			)?.load();
 		},
 		reset() {
 			this.confirming = "";

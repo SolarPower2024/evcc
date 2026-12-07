@@ -5,7 +5,6 @@ package server
 
 import (
 	"errors"
-	"maps"
 	"net/http"
 	"strconv"
 
@@ -32,9 +31,6 @@ func customDbRoutes() map[string]route {
 		"gapfillsummary": {"GET", "/metrics/gapfill", gapFillSummaryHandler},
 		"gapfill":        {"POST", "/metrics/gapfill", gapFillHandler},
 	}
-
-	// the test version's exchange with evcc custom, see http_custom_devtransfer.go
-	maps.Copy(routes, devTransferRoutes())
 
 	return routes
 }
