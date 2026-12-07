@@ -66,12 +66,13 @@ type lmState struct {
 	advMu sync.Mutex
 	adv   lmAdvanced
 
-	gridDenied  bool           // the circuit refused battery grid charging when it was last asked, see batteryCircuitAllows
-	gridShed    bool           // battery grid charging is held back by the circuit, see lmGridChargeShed
-	gridOnce    gridChargeOnce // one-time grid charging, see site_lm_once.go
-	eeg         feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
-	importEeg   feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
-	batteryLoad *batteryLoad
+	gridDenied    bool           // the circuit refused battery grid charging when it was last asked, see batteryCircuitAllows
+	gridShed      bool           // battery grid charging is held back by the circuit, see lmGridChargeShed
+	gridHeldPower float64        // what the battery drew when load management stopped it, a restart needs room for it, see batteryCircuitAllows
+	gridOnce      gridChargeOnce // one-time grid charging, see site_lm_once.go
+	eeg           feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
+	importEeg     feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
+	batteryLoad   *batteryLoad
 
 	// the optimizer's soc floor was raised above the battery's own minimum,
 	// see site_optimizer_lm.go
@@ -377,8 +378,10 @@ func (site *Site) circuitLoads() []api.CircuitLoad {
 // charges already only asks for what it draws: it stops when the circuit is over
 // limit and the loads below it cannot cover that, like evcc's own check
 // (batteryChargeExceedsCircuit) holds it. It restarts once there is room for the
-// expected power again, so there is no wait to bridge. Without an expected power
-// there is nothing to check, evcc starts the battery then too.
+// expected power again, or for what it drew when it was stopped if that was more,
+// so there is no wait to bridge and a wrongly set expected power does not make it
+// start and stop every cycle. Without an expected power there is nothing to check,
+// evcc starts the battery then too.
 func (site *Site) batteryCircuitAllows() bool {
 	c := site.lmBatteryCircuit()
 	if c == nil {
@@ -395,14 +398,33 @@ func (site *Site) batteryCircuitAllows() bool {
 		return true
 	}
 
-	if site.GetBatteryMode() == api.BatteryCharge {
+	s := site.lms()
+
+	running := site.GetBatteryMode() == api.BatteryCharge
+	if running {
 		want = site.lmBattery().GetChargePower()
+	} else {
+		// a battery that drew more than expected when it was stopped needs room for that
+		s.mu.Lock()
+		want = max(want, s.gridHeldPower)
+		s.mu.Unlock()
 	}
 
 	allowed := site.batteryCircuitBudget(c, want)
 	if allowed >= want {
+		if !running {
+			s.mu.Lock()
+			s.gridHeldPower = 0
+			s.mu.Unlock()
+		}
 		site.setGridDenied(false)
 		return true
+	}
+
+	if running {
+		s.mu.Lock()
+		s.gridHeldPower = want
+		s.mu.Unlock()
 	}
 
 	site.log.DEBUG.Printf("battery grid charge: load management allows %.0fW of %.0fW", allowed, want)

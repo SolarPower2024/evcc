@@ -147,7 +147,10 @@ accounting of a charge already running keeps three phases.
 There is no wait after a shed: a refused battery asks again every cycle and starts
 once there is room for its expected power, which is also what evcc requires
 after a hold (stopping frees exactly the power that would let it start again,
-so it does not toggle). While it is refused it keeps its reservation, loads below
+so it does not toggle). If it drew more than expected when it was stopped, the
+restart needs room for what it drew (`gridHeldPower`,
+`TestScenarioGridChargeRestartsWithWhatItDrew`), so a too low expected power does
+not make it start and stop in every cycle. While it is refused it keeps its reservation, loads below
 keep giving way, also while the optimizer in control stops asking for the charge
 (it is told that grid charging is blocked): the next try fits
 (`TestScenarioCircuitOnOff`, `TestLmGateOptimizerChargeRefused`). What the

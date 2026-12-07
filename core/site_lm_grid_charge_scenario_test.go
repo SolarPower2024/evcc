@@ -99,3 +99,27 @@ func TestScenarioGridChargeUnknownPower(t *testing.T) {
 	assert.True(t, sc.cycle(20, 3000, 0))
 	assert.False(t, sc.site.lmGridChargeBlocked())
 }
+
+// A battery that drew more than its expected power when it was stopped needs room
+// for what it drew to start again, so a too low expected power does not make it start
+// and stop in every cycle.
+func TestScenarioGridChargeRestartsWithWhatItDrew(t *testing.T) {
+	sc := newScenario(t)
+	sc.site.peak().chargePower = 4000
+	wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 3000}
+	sc.withCircuit(10000, wallbox, 0)
+
+	assert.True(t, sc.cycle(20, 3000, 0), "4000 + 3000 fits")
+	assert.True(t, sc.cycle(21, 3000, -6250), "it draws 6250, still within 10000")
+
+	wallbox.power = 4500
+	assert.False(t, sc.cycle(22, 3000, -6250), "over the limit: stopped")
+
+	// 4500 + 4000 would fit, 4500 + 6250 does not
+	assert.False(t, sc.cycle(22, 3000, 0), "needs the 6250 it drew")
+	assert.False(t, sc.cycle(22, 3000, 0))
+
+	wallbox.power = 3500
+	assert.True(t, sc.cycle(22, 3000, 0), "room for 6250")
+	assert.True(t, sc.cycle(23, 3000, -6250))
+}
