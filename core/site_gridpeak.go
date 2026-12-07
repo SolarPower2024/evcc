@@ -49,7 +49,7 @@ func (site *Site) updateGridPeak() {
 	limit := target
 
 	// a slot that imported above target so far must stay below it for the rest to keep its average
-	if c, ok := site.collectors[site.Meters.GridMeterRef]; ok && target > 0 {
+	if c := site.gridPeakCollector(); c != nil && target > 0 { // custom: the main circuit's meter if it has one, see core/site_peak_circuit.go
 		if energy, elapsed, ok := c.SlotEnergy(); ok {
 			// floor the time left, the loadpoints need it to follow
 			remaining := max(tariff.SlotDuration-elapsed, gridPeakLag)

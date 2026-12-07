@@ -555,7 +555,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 				sc.withDynamicCharge()
 				home := &scenarioLoad{title: "home"}
 				sc.withCircuit(0, home)
-				sc.circuit.SetPeakLimiter(gridPeakLimiter{sc.site})
+				sc.circuit.SetPeakLimiter(gridPeakLimiter(sc.site.GetGridPeakTarget), gridPeakLimiter(sc.site.getGridPeakLimit))
 				sc.site.gridPeakTarget = tc.target
 				sc.site.peak().enabled = !tc.off
 
