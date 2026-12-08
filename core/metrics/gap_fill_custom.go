@@ -1,39 +1,13 @@
 package metrics
 
 // Custom extension: fills the gap a downtime leaves in the statistics. After a
-// restart evcc writes the energy of the whole downtime of a counter with an energy
-// meter into its first slot (recovered, see collector.go) and leaves the slots
-// before it empty. Here the energy of that catch-up slot is spread over the missing
-// slots and the slot itself, and the home consumption of the gap is worked out from
-// the balance, as the home has no meter reading and so no catch-up slot. It runs
-// once after a restart (core/site_gapfill.go) and from Konfiguration → System →
-// Debug for the past.
-//
-//  1. Gap: one or more missing slots of a counter directly before a slot with
-//     recovered = slotRecovered, at most gapMaxDays long, with an existing slot
-//     before it.
-//  2. Spread per counter, draw and feed-in separately, by the shape of the day
-//     before (the same counter 24 h earlier, measured or interpolated slots only;
-//     a slot missing there takes the same slot of an earlier day, up to
-//     gapRefDays further back, else 0). A gap longer than a day repeats the last
-//     day before it. The sum stays exactly the energy of the catch-up slot.
-//     Without any shape the energy is spread evenly, except for the production
-//     (PV) and the grid: production and feed-in never come at night, so without
-//     a shape (no day to take it from) the whole gap of such a counter, draw and
-//     feed-in, is left out and its energy stays in the catch-up slot, and a shape
-//     of only zeros keeps all of it there. The home of a gap left out stays empty.
-//     The shape is the day before in fixed 24 h, after a clock change one hour off.
-//  3. Home of a slot of the gap (not of a gap left out in 2), where every counter that had values in the days
-//     before the gap has one in this slot and the home row is missing:
-//     max(0, PV + draw + battery out - feed-in - battery in - loadpoints).
-//  4. New slots are recovered like the catch-up slot: they show in the energy view
-//     but count neither for the load profile nor for the monthly peak.
-//
-// Temperature, forecast, the home group, the peak counter and the EEG counters
-// (virtual, shares of other counters) are not spread. A counter without an
-// energy meter has no catch-up slot, its gap stays. The write goes through
-// writeDays, which drops the rolled up days of the range, and writes only slots
-// that are still missing, so a second run changes nothing.
+// restart evcc writes the energy of the whole downtime of a counter into its
+// first slot (recovered, see collector.go) and leaves the slots before it empty.
+// Here that energy is spread over the missing slots by the shape of the day
+// before, and the home consumption of the gap is worked out from the balance.
+// Runs once after a restart (core/site_gapfill.go) and from the debug page.
+// Only missing slots are written, a second run changes nothing.
+// Why: wiki fork/gap-fill.md, „Statistik-Lücken auffüllen“.
 
 import (
 	"errors"

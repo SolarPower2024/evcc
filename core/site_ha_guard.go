@@ -1,22 +1,11 @@
 package core
 
 // Custom extension: a Home Assistant that does not answer must not stretch the
-// site cycle.
-//
-// Peak shaving, grid charging and the EEG counter call Home Assistant inside the
-// cycle, one after the other, each call limited by the client timeout only (10 s).
-// A Home Assistant that takes the connection but does not answer (start of the
-// core, an overloaded host) would cost one timeout per call: the energy sensor, the
-// setpoint, the charge power, the entities of the battery type Marstek, the EEG
-// counter. 40 s and more per cycle, and load management and wallboxes would be
-// regulated that much later.
-//
-// haGuard sits in the transport of the shared connection (see haConnection). After
-// the first call timing out in a cycle it refuses the further calls with errHAHung
-// until the cycle ends (haCycleEnd); the first call of the next cycle asks again.
-// So a cycle costs one timeout at most. Once evcc is stopping the guard refuses
-// nothing (stop): the hand back of the battery has to try every call, also when a
-// call timed out earlier in the cycle still running beside the shutdown function.
+// site cycle. haGuard sits in the transport of the shared connection (see
+// haConnection): after the first call timing out in a cycle it refuses further
+// calls with errHAHung until the cycle ends (haCycleEnd), so a cycle costs one
+// timeout at most. Once evcc is stopping nothing is refused (stop).
+// Why: wiki fork/architecture.md, „Aufbau des Forks“.
 
 import (
 	"context"

@@ -1,11 +1,9 @@
 package core
 
-// Custom extension: the power the charge planner plans with. evcc's planner
-// divides the energy by the loadpoint's maximum power, which knows the wall box,
-// the vehicle and the loadpoint's own circuit. What the main circuit leaves is
-// not in it: the peak limit, the limit of the main circuit and what the home
-// draws meanwhile. The site keeps these per cycle, so the loadpoint reads them
-// without the site's lock (loadpoint_planpower.go).
+// Custom extension: the power the charge planner plans with. What the main
+// circuit leaves (peak limit, circuit limit, home draw) is not in the loadpoint's
+// maximum power; the site keeps it per cycle so the loadpoint reads it without
+// the site's lock (loadpoint_planpower.go).
 
 import (
 	"sync"
@@ -77,12 +75,8 @@ func (site *Site) updatePlanPower() {
 }
 
 // setPlanHomeForecast keeps the home forecast of an optimizer request: the energy
-// per slot in Wh over the slot's seconds, from at on. It holds the home profile
-// without the vehicles the optimizer plans, with heating demand and the load of
-// vehicles it cannot model.
-//
-// The late charging window evcc adds as fixed load (precondition, Wh per slot)
-// is the vehicle's own charging and is left out.
+// per slot in Wh over the slot's seconds, from at on. The late charging window
+// evcc adds as fixed load (precondition) is the vehicle's own charging, left out.
 func (site *Site) setPlanHomeForecast(req optimizer.OptimizationInput, at time.Time, precondition []float32) {
 	ts := req.TimeSeries
 

@@ -1,12 +1,9 @@
 package core
 
-// Custom extension: fills the gap a restart leaves in the statistics, once, in the
-// first cycle after every counter has written the catch-up slot of the downtime
-// (their first slot after the start, see core/metrics/gap_fill_custom.go for the
-// rules). It waits at most two slots after the start, then fills what is there. It runs in the
-// cycle, evcc's collectors stay as they are. Failing is logged and never disturbs
-// the cycle. The switch is a setting, on by default; the past is filled by hand
-// under Konfiguration → System → Debug.
+// Custom extension: fills the gap a restart leaves in the statistics, once, in
+// the first cycle after every counter has written the catch-up slot (at most
+// two slots after the start), see core/metrics/gap_fill_custom.go. A failure is
+// logged and never disturbs the cycle. A setting, on by default.
 
 import (
 	"errors"

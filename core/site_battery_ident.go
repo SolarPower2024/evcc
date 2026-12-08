@@ -1,21 +1,12 @@
 package core
 
-// Custom extension: battery identification. The optimizer and one-time grid
-// charging plan with the battery's datasheet capacity and a fixed efficiency.
-// Both are learned here from the 15 minute slots evcc stores for each battery
-// (energy charged and discharged, soc at the slot start) over the last 60 days:
-//
-//   - a charging run over at least 20 % soc gives the energy put in per 100 %
-//     soc, kc = capacity / η; a discharging run the energy taken out, kd =
-//     capacity × η (η: one way efficiency, the same both ways)
-//   - from the medians of both: capacity = √(kc × kd), round trip efficiency =
-//     kd / kc
-//
-// Runs with a soc jump (recalibration), a gap or noticeable flow the other way
-// are left out. Shown under Lastmanagement-Details → Batterie-Vermessung; the
-// optimizer and one-time grid charging only use the values when switched on
-// there and plausible. The optimizer's efficiency is one value for all
-// batteries and vehicles, so it stays; only the capacity goes into its request.
+// Custom extension: battery identification. The capacity and the round trip
+// efficiency are learned from the 15 minute slots evcc stores for each battery
+// over the last 60 days: charging and discharging runs over at least 20 % soc
+// give the energy per 100 % soc, capacity = √(kc × kd), efficiency = kd / kc.
+// Runs with a soc jump, a gap or flow the other way are left out. The optimizer
+// and one-time grid charging use the values only when switched on and plausible.
+// Why: wiki fork/battery-identification.md, „Verfahren“.
 
 import (
 	"math"

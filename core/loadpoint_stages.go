@@ -7,16 +7,9 @@ import (
 )
 
 // Custom extension: tells the ui that the charger switches a heater in stages,
-// see charger/switchstages.go. Its mode buttons then read Off/Smart/On as for
-// upstream's switch devices, without the switch device feature, which would
-// drop the current settings and change load management.
-//
-// Without a power sensor the heater's power is an assumption (stages switched
-// on times the stage power), while its own thermostat may have cut out. Control,
-// circuits and load management keep using it. The home consumption, the energy
-// flow, the energy history and the sessions count only measured power, so the
-// heater's real draw shows up in the home consumption instead. The energy flow
-// leaves such a loadpoint out.
+// see charger/switchstages.go. Without a power sensor its power is an assumption,
+// used by control, circuits and load management, but not counted in the home
+// consumption, energy flow, history and sessions.
 
 // stagedCharger is implemented by charger.SwitchStages
 type stagedCharger interface {
@@ -69,16 +62,9 @@ type stageRunner interface {
 }
 
 // holdStage keeps a heater in stages on the stages it runs while the pv surplus
-// falls short of them, as a charger that switches off below its minimum waits
-// for the loadpoint's disable threshold and delay. The charger itself steps down
-// at once, so a surplus hovering around a stage boundary would toggle the
-// relays: the stage goes only once the grid import has stayed at the disable
-// threshold for the disable delay. Imports below the threshold are tolerated.
-// The hold covers a surplus below the first stage as well, as the call stands
-// before evcc's disable branch: the stages go back to one after the delay, and
-// from there evcc's disable timer decides whether the heater goes off, with the
-// grid import it measures at one stage. A single stage is not held: that is the
-// disable timer's. The circuit limit in setLimit applies afterwards, at once.
+// falls short of them, until the grid import has stayed at the disable threshold
+// for the disable delay; a single stage is the disable timer's. The circuit limit
+// in setLimit applies at once. Why: wiki fork/switch-and-stages.md, „Heizstab in Stufen (Abschnitt 4)“.
 func (lp *Loadpoint) holdStage(target, sitePower, threshold, minCurrent float64) float64 {
 	c, ok := lp.charger.(stageRunner)
 	if !ok {

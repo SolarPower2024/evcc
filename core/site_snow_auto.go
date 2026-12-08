@@ -1,15 +1,11 @@
 package core
 
 // Custom extension: detect snow from the weather. The detection is on unless
-// it is switched off in the debug dialog. The weather forecast of Open-Meteo is
-// fetched every 30 minutes for the location of the Open-Meteo solar forecast.
-// Enough new snow in the last 24 hours or before the next sunrise turns the
-// switch of site_snow.go on, so the plan for the first snow day already runs
-// without solar yield. Snowfall seen at the location also arms the measurement
-// there as a second way on (little yield after snowfall, until the roof was
-// reported free). Turning off stays with the measurement there. Without the
-// detection, or without an Open-Meteo solar forecast, nothing happens. See the
-// README for the rules.
+// switched off in the debug dialog. The Open-Meteo forecast is fetched every 30
+// minutes for the location of the Open-Meteo solar forecast; enough new snow in
+// the last 24 hours or before the next sunrise turns the switch of site_snow.go
+// on. Snowfall also arms the measurement as second way on.
+// Why: wiki fork/snow.md, „Schnee automatisch erkennen (`core/site_snow_auto.go`)“.
 
 import (
 	"fmt"

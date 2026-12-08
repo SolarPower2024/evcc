@@ -47,10 +47,9 @@ func (lp *Loadpoint) LmPriority() int {
 	return lp.EffectivePriority()
 }
 
-// lmCircuit is the loadpoint's circuit as setLimit sees it. setLimit keeps
-// upstream's calculation; the requests pass the priorities of package lm, a
-// switch device asks for its whole power or nothing, and a protected loadpoint
-// held off after a shed gets nothing. It lives for one setLimit call.
+// lmCircuit is the loadpoint's circuit as setLimit sees it, for one setLimit
+// call: the requests pass the priorities of package lm, a switch device asks for
+// its whole power or nothing, a protected loadpoint held off after a shed gets nothing.
 type lmCircuit struct {
 	api.Circuit
 	lp  *Loadpoint
@@ -95,17 +94,9 @@ func (c *lmCircuit) unusedOffer(draw float64) bool {
 	return c.lp.charging() && draw < c.lp.offeredCurrent-lmOfferSlack
 }
 
-// demand qualifies a loadpoint's request, see lm.Demand. The amounts are the
-// request, what the loadpoint draws now and its minimum (lowest), all in one
-// unit; unused tells that it draws clearly less than it is offered.
-//
-// A loadpoint runs on any power from its minimum up, so it gets going on that
-// much of its demand. One that does not use its offer takes none of the headroom
-// freed for it: it needs the whole increase like a heater, or nothing is
-// reserved for a part of it. One that is enabled but draws nothing, its car full
-// or at its own limit, asks for its maximum every cycle without taking any of
-// it. It stands for the minimum it needs to start, whatever the circuit allows
-// of the maximum.
+// demand qualifies a loadpoint's request, see lm.Demand: the request, what it
+// draws now and its minimum, all in one unit; unused tells that it draws clearly
+// less than it is offered. Why: wiki fork/lm-priorities.md, „Priorität (Abschnitt 1)“.
 func (c *lmCircuit) demand(request, draw, lowest float64, unused bool) lm.Demand {
 	d := lm.Demand{Regulated: !unused, Min: max(0, lowest-draw)}
 
@@ -154,12 +145,9 @@ func (c *lmCircuit) ValidateCurrent(old, new float64) float64 {
 	return new
 }
 
-// validateStageCurrent checks the current of a heater with one stage per phase. A
-// stage draws its whole current on its own phase, however many are on, while the
-// offered current is the mean over the phases: a single stage would be checked
-// with a third of what it draws. The circuit is asked for the current of one
-// stage, which fits or lets nothing be switched on; the power limit decides how
-// many stages fit.
+// validateStageCurrent checks the current of a heater with one stage per phase:
+// the circuit is asked for the current of one stage on its phase, the power limit
+// decides how many stages fit.
 func (c *lmCircuit) validateStageCurrent(old, new float64) float64 {
 	if new <= 0 {
 		// staying off asks for nothing, which also clears an earlier demand
@@ -180,9 +168,7 @@ func (c *lmCircuit) validateStageCurrent(old, new float64) float64 {
 }
 
 // ValidatePower caps the power with the priorities on top. A switch device draws
-// its full power or nothing, so a partial budget is no budget: upstream would
-// switch a 3 kW heater on with 1.6 kW to spare, as that is still above the
-// minimum current, and the circuit would then stay overloaded.
+// its full power or nothing, so a partial budget is no budget.
 func (c *lmCircuit) ValidatePower(old, new float64) float64 {
 	switch {
 	case c.guarded:
@@ -217,9 +203,7 @@ func (c *lmCircuit) ValidatePower(old, new float64) float64 {
 }
 
 // logStartCurrent notes in the log that a request was cut while loads that were
-// granted an increase do not draw it yet, see lm.Manager.StartReserve. The
-// reserve is read, not the cut itself, so it is shown for a request that is cut
-// for whatever reason while a start is pending.
+// granted an increase do not draw it yet, see lm.Manager.StartReserve.
 func (c *lmCircuit) logStartCurrent(asked, allowed float64) {
 	if allowed >= asked {
 		return
@@ -268,9 +252,7 @@ func (c *lmCircuit) noteStart(limited float64) {
 
 // keepsMin is evcc's check whether a charging loadpoint measuring below its offer
 // keeps its minimum on a full circuit, with the priorities on top: what is
-// reserved for a higher priority is not there to keep, so such a load is still
-// shed. A load held off, a switch device and a heater in stages were answered
-// with all or nothing already.
+// reserved for a higher priority is not there to keep.
 func (c *lmCircuit) keepsMin(minCurrent, minPower float64) bool {
 	if c.guarded || c.switchDevice || c.stageCurrent > 0 {
 		return false
@@ -334,9 +316,8 @@ type ratedPower interface {
 	RatedPower() float64
 }
 
-// lmSwitchPower returns what the switch draws when on: the measurement while it
-// draws, else the configured power, else the last measurement, else the
-// nominal maximum current on the active phases.
+// lmSwitchPower returns what the switch draws when on: the measurement, else the
+// configured power, else the last measurement, else the nominal maximum current.
 func (lp *Loadpoint) lmSwitchPower() float64 {
 	lp.switchMu.Lock()
 	defer lp.switchMu.Unlock()

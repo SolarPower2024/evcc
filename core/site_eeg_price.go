@@ -1,23 +1,12 @@
 package core
 
 // Custom extension: the price of the charging sessions with the energy community
-// (EEG) and the battery price.
-//
-// evcc prices what the loadpoints draw per cycle as grid share × grid tariff +
-// green share × feed-in tariff (effectivePrice), which gives the price and the
-// average price of a session. The green part is split here:
-//   - EEG import that reaches the loadpoints counts at the EEG import price,
-//   - the discharge of the home battery that reaches them at the battery price,
-//   - the rest (own pv) at the feed-in tariff as before.
-//
-// The EEG import covers the home first, then the loadpoints, the rest charges the
-// battery (as the energy page does, core/metrics/eeg_summary_custom.go). Its power
-// is the counter's, see importEegPower. The green power of the loadpoints is pv
-// (own and EEG) and the discharge of the battery, split as the energy page does
-// (metrics.LoadpointSources: pv goes to the home first, the battery covers the rest).
-//
-// Without a complete EEG import pair and without a battery price this is evcc's
-// effectivePrice.
+// (EEG) and the battery price. evcc prices the loadpoints as grid share × grid
+// tariff + green share × feed-in tariff (effectivePrice); the green part is
+// split here into EEG import (EEG import price), battery discharge (battery
+// price) and own pv (feed-in tariff). Without a complete EEG import pair and
+// without a battery price this is evcc's effectivePrice.
+// Why: wiki fork/eeg-feedin.md, „EEG-Preise in allen Rechnungen (Fork-PR 148, 2026-11-29)“.
 
 import (
 	"math"

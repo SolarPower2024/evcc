@@ -1,27 +1,11 @@
 package charger
 
 // Custom extension: a heater switched in stages, e.g. a three-phase heating rod
-// with one switch per phase. A single loadpoint drives all stages: evcc sets a
-// current, the charger switches on as many whole stages as fit into it. Load
-// management and pv surplus can so step the heater down instead of switching it
-// off, and the whole heater is updated in one loadpoint cycle.
-//
-// Switching down is immediate. Switching up while running waits until the last
-// change is stagedelay old, so a surplus hovering around a stage boundary does
-// not toggle the switches every cycle. Switching on from off is not delayed,
-// the loadpoint's own enable delay already applies there.
-//
-// In pv mode core steps the heater down only after the loadpoint's disable delay,
-// see core/loadpoint_stages.go; a limit of the circuit or of load management
-// applies at once.
-//
-// A heater with its own thermostat draws nothing while the switches stay on.
-// With a power sensor, a draw up to standbypower then reports ready instead of
-// heating, as upstream's switch socket does.
-//
-// A switch that cannot be read leaves its stage unknown: the others are still
-// read and switched, nothing is written to the unknown one, and its power
-// counts as on.
+// with one switch per phase, driven as one loadpoint: evcc sets a current, the
+// charger switches on as many whole stages as fit into it. Switching down is
+// immediate, switching up while running waits for stagedelay. A switch that
+// cannot be read leaves its stage unknown (counts as on, nothing is written to it).
+// Why: wiki fork/switch-and-stages.md, „Heizstab in Stufen (Abschnitt 4)“.
 
 import (
 	"context"
@@ -74,10 +58,8 @@ type SwitchStages struct {
 	changed time.Time // last change of the level or failed attempt
 	lastErr string    // cause of the last failed catch-up, logged once
 
-	// a step down failed and is left to evcc's retry: the request is not taken
-	// over, so the catch-up must not step up to the old one. Until evcc writes
-	// again successfully, or has not tried for twice the delay: then evcc wants
-	// the old current again and writes nothing, the catch-up takes over.
+	// a step down failed and is left to evcc's retry: no catch-up to the old
+	// request until evcc writes again or has not tried for twice the delay
 	lowering bool
 }
 
@@ -196,13 +178,9 @@ func (c *SwitchStages) logCatchUp(err error) {
 	c.log.ERROR.Println(err)
 }
 
-// catchUp applies a step up that was held back by the delay. Only a running
-// heater has one: from no stage apply never holds back, so a heater that is
-// off, or whose switch-on failed, is left to evcc. So is one whose step down
-// failed: the old current is still the request, but evcc asked for less and
-// retries, stepping up meanwhile would add load against its limit. That ends
-// once evcc has not tried again for twice the delay (each failed try restarts
-// it): evcc then offers the old current again and, seeing it set, writes nothing.
+// catchUp applies a step up that was held back by the delay, only for a running
+// heater. After a failed step down it waits, evcc retries and a step up would
+// add load against its limit, until evcc has not tried for twice the delay.
 func (c *SwitchStages) catchUp() error {
 	phases := c.phases()
 
@@ -252,9 +230,8 @@ func (c *SwitchStages) readStates() ([]stageState, []error) {
 	return res, errs
 }
 
-// states reads all switches. An unreadable stage stays unknown, so one lost
-// switch does not keep evcc from switching off the others; it is logged once
-// per outage. Only if no stage can be read there is nothing to go on.
+// states reads all switches. An unreadable stage stays unknown and is logged
+// once per outage; only if no stage can be read there is nothing to go on.
 func (c *SwitchStages) states() ([]stageState, error) {
 	res, errs := c.readStates()
 
@@ -324,9 +301,7 @@ func (c *SwitchStages) target(phases int) int {
 }
 
 // apply switches the stages to the target, holding back a step up while the
-// delay runs. A failure restarts the delay, so the catch-up tries again only
-// after it, and leaves the level at the stages switched on so far. Called with
-// the mutex held.
+// delay runs. A failure restarts the delay. Called with the mutex held.
 func (c *SwitchStages) apply(phases int) error {
 	err := c.switchTo(phases)
 	if err != nil {
@@ -354,9 +329,7 @@ func (c *SwitchStages) switchTo(phases int) error {
 		}
 	}
 
-	// lowest stages first on, highest first off, so a partial failure never
-	// leaves more switched on than wanted. An unknown stage is left alone,
-	// nothing is written blind to a switch that cannot be read.
+	// lowest stages first on, highest first off, an unknown stage is left alone
 	for i := len(states) - 1; i >= level; i-- {
 		if states[i] == stageOn {
 			if err := c.stages[i].enable(false); err != nil {
@@ -483,9 +456,8 @@ func (c *SwitchStages) Enable(enable bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// a failed switch leaves the setting as it was, else the catch-up would
-	// carry it out later without evcc asking. The stages still on show as
-	// enabled, so evcc retries a failed switch off; meanwhile no step up.
+	// a failed switch leaves the setting as it was; stages still on show as
+	// enabled, so evcc retries a failed switch off, meanwhile no step up
 	prev := c.enabled
 	c.enabled = enable
 	if err := c.apply(phases); err != nil {
@@ -507,10 +479,8 @@ func (c *SwitchStages) MaxCurrent(current int64) error {
 var _ api.ChargerEx = (*SwitchStages)(nil)
 
 // MaxCurrentMillis implements the api.ChargerEx interface. While off it only
-// stores the current, Enable switches on. A heater found running, e.g. after a
-// restart, is taken as enabled and, before evcc sets a current, as running at
-// the current of its stages: evcc's first request is the minimum, which would
-// drop it to one stage, and a smaller request later would never be written.
+// stores the current, Enable switches on. A heater found running is taken as
+// enabled and as running at the current of its stages until evcc sets one.
 func (c *SwitchStages) MaxCurrentMillis(current float64) error {
 	if current < 0 || math.IsNaN(current) || math.IsInf(current, 0) {
 		return fmt.Errorf("invalid current: %g", current)
@@ -622,12 +592,8 @@ func (c *SwitchStages) CurrentPower() (float64, error) {
 var _ api.PhaseCurrents = (*SwitchStages)(nil)
 
 // Currents implements the api.PhaseCurrents interface. A stage draws its whole
-// current on one phase, not a third of it on each. With one stage per phase the
-// heater so carries the current of one stage as soon as one is on, and evcc
-// takes the maximum over the phases for its circuits. The current is reported on
-// every phase, not only on the phases of the stages that are on: evcc would take
-// the phases with a current for the active phases and then convert the power of
-// the stages with a single phase. Not available otherwise.
+// current on one phase; with one stage per phase it is reported on every phase
+// as soon as one stage is on. Why: wiki fork/switch-and-stages.md, „Heizstab in Stufen (Abschnitt 4)“.
 func (c *SwitchStages) Currents() (float64, float64, float64, error) {
 	current, ok := c.StagePhaseCurrent()
 	if !ok {

@@ -1,12 +1,9 @@
 package core
 
-// Custom extension: snow on the pv modules. With a switch in the ui the user
-// says "snow lies": the optimizer then plans without solar yield, as the
-// forecast shows a yield the modules do not deliver. The switch turns itself
-// off once the system produces near the forecast again; the detection, on by
-// default, also turns it on (weather and measurement), see site_snow_auto.go.
-// The ui only notes that snow is on; setting it by hand and the detection
-// switch are in the debug dialog. See the README for the rules.
+// Custom extension: snow on the pv modules. With the switch the optimizer plans
+// without solar yield. It turns itself off once the system produces near the
+// forecast again; the detection (site_snow_auto.go) also turns it on.
+// Why: wiki fork/snow.md, „Selbst ausschalten“.
 
 import (
 	"sync"

@@ -1,20 +1,12 @@
 package logstash
 
-// Custom extension: the log in daily files, set in the ui on the log page.
-//
-// evcc keeps its log in a ring buffer for the log page, a few hours of debug.
-// This writes the same stream (all areas and levels, already redacted) to
-// <dir>/evcc-YYYY-MM-DD.log from a level of its own, independent of the console
-// level. The first line of a new day switches the file, the day before is
-// compressed in the background, older files are deleted by age and by a fixed
-// size limit for the whole folder, also while today's file grows. Warnings and
-// errors are written out at once, the rest every 2 s.
-//
-// Output sits between the loggers and the ring buffer. It hands every line
-// to the buffer unchanged and, under the buffer's lock, to the file. Switching
-// the file on dumps the buffer into it under the same lock, so there is neither
-// a gap nor a line twice. Nothing is written, and no folder created, until
-// SetFile switches it on.
+// Custom extension: the log in daily files, set in the ui on the log page. The
+// stream of evcc's log buffer (already redacted) is also written to
+// <dir>/evcc-YYYY-MM-DD.log from a level of its own. The first line of a new day
+// switches the file, the day before is compressed, older files are deleted by age
+// and by a size limit for the folder. Output hands every line to the buffer and,
+// under its lock, to the file; nothing is written until SetFile switches it on.
+// Why: wiki fork/log-file.md, „Log-Datei“.
 
 import (
 	"bufio"

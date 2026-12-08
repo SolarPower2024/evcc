@@ -1,17 +1,11 @@
 package core
 
-// Custom extension: the energy community (EEG) as one setting of two pairs.
-//
-// Import and export of the community each have a Home Assistant energy counter
-// and a fixed price. A pair counts only with both: with a counter alone or a
-// price alone evcc calculates as without the community. Everybody enters only
-// the pair that applies to the plant, there is no role switch. The counters are
-// recorded per 15 minute slot (core/site_feedin_eeg.go, core/site_import_eeg.go),
-// the prices of a complete pair per slot in tariffs_eeg, so a later change of the
-// price does not change past slots.
-//
-// Only counters and stored prices are involved, pv control, load management and
-// peak shaving are untouched. Without a pair nothing here runs.
+// Custom extension: the energy community (EEG) as one setting of two pairs, a
+// Home Assistant energy counter and a fixed price each for import and export. A
+// pair counts only with both. The counters are recorded per 15 minute slot, the
+// prices per slot in tariffs_eeg, so a later change does not change past slots.
+// Only counters and stored prices are involved; without a pair nothing here runs.
+// Why: wiki fork/eeg-feedin.md, „Einstellung (Fork-PR 146, 2026-11-29)“.
 
 import (
 	"fmt"

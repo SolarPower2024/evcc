@@ -1,22 +1,12 @@
 package tariff
 
 // Custom extension: a solar forecast read from the attribute of a Home Assistant
-// entity, a list of {start, end, value} with value in W. It reads what another
-// evcc instance of this fork writes as export forecast, see
-// core/site_lm_export_forecast.go, and any other entity with a list in this form.
-//
-// An entry longer than a slot is divided into slots of equal value. evcc takes a
-// solar value as the power at its start and shapes a longer slot as a ramp towards
-// the next one (see shapeSolar); a night written as one entry would rise from its
-// first slot on instead of staying at 0. Several solar tariffs are added per
-// slot by evcc (see combined), where one ends the others go on alone.
-//
-// This forecast never breaks the sum of the solar tariffs: a missing entity,
-// `unavailable`, a wrong attribute, a forecast not updated for an hour and data
-// older than twice the interval give no rates and no error, so the instance's own
-// forecast goes on alone. A missing entity (after a restart of Home Assistant)
-// keeps the data until they are older than twice the interval. Each cause is logged once as a warning, the return of
-// the data once as info, see util.CauseLog; only the loop logs, not Rates.
+// entity, a list of {start, end, value} with value in W, e.g. what another
+// instance of this fork writes as export forecast (core/site_lm_export_forecast.go).
+// An entry longer than a slot is divided into slots of equal value. This forecast
+// never breaks the sum of the solar tariffs: a missing entity, a wrong attribute
+// or stale data give no rates and no error. Each cause is logged once (util.CauseLog).
+// Why: wiki fork/optimizer.md, „Einspeise-Prognose an Home Assistant“.
 
 import (
 	"cmp"

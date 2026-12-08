@@ -1,20 +1,12 @@
 package core
 
 // Custom extension: the import from an energy community (EEG) in the grid chart.
-//
-// The grid meter of such a plant often shows the supplier's import only, the
-// part from the energy community is counted as pv ("PV Papa"). A Home Assistant
-// energy counter meters the import from the community. It is recorded like any
-// other meter, per 15 minute slot, by a collector of group "meter" (title
-// "import-eeg"), which upstream keeps out of every balance, and shown as a green
-// bar of its own in the grid chart of the energy page (route feedinsplit).
-//
-// The counter is also the truth for the power drawn from the community (importEegPower),
-// which prices the charging sessions (site_eeg_price.go), and its slots are the EEG
-// import of the summary and the costs per consumer of the energy page
-// (core/metrics/eeg_summary_custom.go, eeg_flow_custom.go). Balances,
-// self-sufficiency and every control stay as they are. Without a counter nothing
-// here runs.
+// A Home Assistant energy counter meters it, recorded per 15 minute slot by a
+// collector of group "meter" (title "import-eeg", in no balance), shown as a
+// green bar in the grid chart (route feedinsplit). It also gives the power
+// drawn from the community (importEegPower) for the session prices and the EEG
+// import of the energy page. Without a counter nothing here runs.
+// Why: wiki fork/eeg-feedin.md, „Aufzeichnung“.
 
 import (
 	"errors"

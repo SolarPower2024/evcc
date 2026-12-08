@@ -1,22 +1,10 @@
 package core
 
-// Custom extension: phase switching settings of loadpoints with 1p/3p switching.
-//
-// Separate current limits for 1p charging: the regular min and max current stay
-// the 3p limits, the 1p values only apply while charging on one phase, 0 = use
-// the regular value. Phase scaling uses both: scaling up to 3p needs the 1p
-// maximum exhausted and the 3p minimum reached, scaling down happens below the
-// 3p minimum. After a switch the limits of the new phase count apply right away.
-// On 1p the min never exceeds the 1p max, see getMinCurrentFor.
-// Built after evcc PR 32505, with the same names, settings keys and config
-// fields, so an upstream version can take over the values. Without phase
-// switching the regular limits already are the 1p limits and the 1p values are
-// ignored.
-//
-// Separate delays for switching phases: how long the surplus has to allow 3p
-// before scaling up, and how long it has to be short of the 3p minimum before
-// scaling down. 0 = the enable and disable delay, as upstream. Starting and
-// stopping charging keep the enable and disable delay.
+// Custom extension: phase switching settings of loadpoints with 1p/3p switching:
+// separate 1p min and max current (0 = use the regular value, built after evcc
+// PR 32505 with the same names) and separate delays for scaling up to 3p and
+// down to 1p (0 = enable and disable delay).
+// Why: wiki fork/phase-switching.md, „Regeln“.
 
 import (
 	"cmp"
@@ -95,9 +83,7 @@ func (lp *Loadpoint) uses1pCurrent(phases int) bool {
 }
 
 // getMinCurrentFor returns the configured min current for the given phases.
-// On 1p it never exceeds the 1p max: a min or max current changed after the 1p
-// values were set is not checked against them, and the 1p max usually is a
-// wiring or unbalanced load limit, so it wins over the min.
+// On 1p it never exceeds the 1p max, which usually is a wiring limit.
 func (lp *Loadpoint) getMinCurrentFor(phases int) float64 {
 	// without 1p values the regular limits apply unchanged, as upstream
 	if !lp.uses1pCurrent(phases) || lp.minCurrent1p == 0 && lp.maxCurrent1p == 0 {

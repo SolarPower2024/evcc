@@ -2,24 +2,11 @@ package metrics
 
 // Custom extension: the costs per consumer and loadpoint with the energy
 // community (EEG) and the home battery priced, see core/site_eeg.go and
-// core/site_battery_price.go. evcc's flow calculation (db_flow.go) values every
-// own energy at the feed-in tariff of the slot. Per slot that has a row of EEG
-// prices:
-//   - the EEG import that reached home and loadpoints counts at the EEG import
-//     price, split like the summary does (eegImport: home first, then
-//     loadpoints), so each consumer gets its share of the pv share of its sink,
-//   - the energy from the battery to home and loadpoints counts at the battery
-//     price of the slot.
-//
-// What this changes is the difference to evcc's cost (price − feed-in price,
-// 0 without a feed-in price, as evcc values pv then), added to the flows of the
-// consumers and loadpoints. The EEG part stays out of the flows of the whole
-// site: the savings of the summary take it from the EEG summary (costDelta), so
-// the corrections of all consumers add up to that costDelta. The battery part is
-// no part of that summary, it is in the flows of the site as well.
-//
-// Only slots with a grid price are priced, as in evcc. Slots without an EEG price
-// row stay as evcc counts them.
+// core/site_battery_price.go. Per slot with a row of EEG prices the EEG import
+// counts at the EEG import price and the battery's energy at the battery price,
+// instead of the feed-in price of evcc's flow calculation (db_flow.go). The
+// changes are added to the flows of consumers and loadpoints; only slots with a
+// grid price are priced. Why: wiki fork/eeg-feedin.md, „EEG-Preise in allen Rechnungen (Fork-PR 148, 2026-11-29)“.
 
 import (
 	"slices"
@@ -128,11 +115,10 @@ func eegFlowPrice(acc *flowAcc, slots []flowSlot, perSlot map[int64][]slotEnergy
 	}
 }
 
-// LoadpointSources returns how much of the power of the loadpoints comes from pv and
-// from the battery, split the way the energy page attributes it (evcc's attribute:
-// export first, then home, battery charging, loadpoints; pv before battery before
-// grid). The charging price of a session (core/site_eeg_price.go) takes its split from
-// here, so the session and the costs per consumer agree. All values in W, positive.
+// LoadpointSources returns how much of the power of the loadpoints comes from pv
+// and from the battery, split like the energy page (evcc's attribute). The
+// charging price of a session (core/site_eeg_price.go) takes its split from here.
+// All values in W, positive.
 func LoadpointSources(pv, batteryOut, gridIn, gridOut, batteryIn, home, loadpoint float64) (fromPv, fromBattery float64) {
 	attribute(flowSlot{
 		PV: pv, BatOut: batteryOut, GridIn: gridIn,

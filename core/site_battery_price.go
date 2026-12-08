@@ -1,17 +1,11 @@
 package core
 
 // Custom extension: the price of the home battery's energy, a Home Assistant
-// entity with the mixed price per kWh (what the stored energy cost, e.g. a sensor
-// of the household that mixes grid and pv charging).
-//
-// evcc values the energy from the battery like any own energy at the feed-in
-// tariff. With the entity set the charging sessions (core/site_eeg_price.go) and
-// the costs per consumer on the energy page (core/metrics/eeg_flow_custom.go)
-// value it at this price. The price of each 15 minute slot is stored once in
-// tariffs_eeg (column battery), so the energy page stays right looking back.
-//
-// Without an entity, or while it has no valid value, nothing here changes
-// evcc's calculation. The entity does not depend on the energy community pairs.
+// entity with the mixed price per kWh. With it set, the charging sessions
+// (core/site_eeg_price.go) and the costs per consumer
+// (core/metrics/eeg_flow_custom.go) value the battery's energy at this price
+// instead of the feed-in tariff; the price of each slot is stored in tariffs_eeg
+// (column battery). Without an entity or a valid value evcc's calculation stays.
 
 import (
 	"errors"

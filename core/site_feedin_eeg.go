@@ -1,19 +1,11 @@
 package core
 
-// Custom extension: export sold under two feed-in tariffs.
-//
-// Part of the export goes to an energy community (EEG) at a fixed price, the
-// rest at the standard feed-in tariff. A Home Assistant energy counter
-// meters the EEG part. It is recorded like any other meter, per 15 minute slot,
-// by a collector of group "meter", which upstream keeps out of every balance.
-// The standard part is the grid meter's export minus EEG, derived from the
-// persisted slots, see core/metrics/feedin_eeg_custom.go. The EEG price is set
-// with the counter (core/site_eeg.go) and persisted per slot as well.
-//
-// Only counters are involved. The grid meter's power, which drives PV control,
-// load management and peak shaving, is not touched, and self-consumed energy
-// and the solar share of charging sessions stay valued at the standard feed-in
-// tariff. Without a counter nothing here runs and evcc behaves as upstream.
+// Custom extension: export sold under two feed-in tariffs, part to an energy
+// community (EEG) at a fixed price. A Home Assistant energy counter meters the
+// EEG part, recorded per 15 minute slot by a collector of group "meter" (in no
+// balance); the standard part is derived from the persisted slots, see
+// core/metrics/feedin_eeg_custom.go. Only counters are involved; without one
+// nothing here runs. Why: wiki fork/eeg-feedin.md, „Aufzeichnung“.
 
 import (
 	"errors"
