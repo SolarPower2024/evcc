@@ -2,17 +2,11 @@ package core
 
 // Custom extension, kept in its own file to keep the merge surface with upstream
 // evcc small. It adds three things:
-//
-//  1. the home battery participates in load management: its grid charging power
-//     counts against circuit limits and is shed when the budget runs out
-//  2. soc-based grid charging: a switch plus a start and a stop soc, independent
-//     of the price-based grid charge limit
-//  3. priority-based shedding across all circuit loads, with the priorities set
-//     in the ui, see package core/lm
-//
-// Upstream touch points are core/site.go (config and state field, restore call,
-// batteryGridChargeRequested), core/site_circuits.go (circuitLoads) and
-// core/loadpoint.go (the circuit checks in setLimit and the two probes).
+//  1. the home battery participates in load management (grid charging power counts
+//     against circuit limits and is shed when the budget runs out)
+//  2. soc-based grid charging: a switch plus a start and a stop soc
+//  3. priority-based shedding across all circuit loads, see package core/lm
+// The upstream touch points are listed in core/lm/README.md.
 
 import (
 	"fmt"
@@ -84,8 +78,8 @@ type lmState struct {
 	plan *lmPlan
 
 	// floorRaised and plan of the request being assembled, taken over by
-	// commitLmOptimizerInputs once the optimizer answered: a request that fails
-	// (e.g. evcc rejects the demand) keeps those of the plan still applied
+	// commitLmOptimizerInputs once the optimizer answered; a failed request keeps
+	// those of the plan still applied
 	pending            bool
 	pendingFloorRaised bool
 	pendingPlan        *lmPlan
@@ -113,9 +107,8 @@ type siteCustom struct {
 }
 
 // restoreCustom restores the fork's settings, deferred at the start of upstream's
-// restoreSettings: evcc's own restore returns on the first step failing, which
-// must not leave the fork without its settings (peak shaving off, the battery held
-// by evcc never handed back)
+// restoreSettings so a failing step of evcc's restore does not leave the fork
+// without its settings.
 func (site *Site) restoreCustom() {
 	site.restoreLmSettings()
 	site.restoreLmEvents()
@@ -137,9 +130,7 @@ func (site *Site) restoreCustom() {
 }
 
 // updateCustom runs the fork's per cycle work once the meters are read, before
-// upstream decides on battery grid charging and the battery mode: peak shaving,
-// the energy community (EEG), the battery identification, snow on pv and the
-// statistics gap after a restart
+// upstream decides on battery grid charging and mode.
 func (site *Site) updateCustom(state siteState) {
 	site.dropOrphanCircuits()
 	site.updatePeakCircuit() // before peak shaving, which takes the reading
@@ -210,9 +201,8 @@ func (site *Site) restoreLmSettings() {
 
 	site.publishLmSettings()
 
-	// the priorities are published by restorePeakSettings, which runs next: the
-	// list includes the battery once it is on a circuit, and that assignment is a
-	// peak shaving setting
+	// the priorities are published by restorePeakSettings, which runs next (the
+	// battery's circuit is a peak shaving setting)
 }
 
 // publishLmSettings publishes the soc grid charge settings to the ui
@@ -257,9 +247,8 @@ func (b *batteryLoad) GetCircuit() api.Circuit {
 	return b.site.lmBatteryCircuit()
 }
 
-// GetChargePower returns the battery's charging power. evcc's sign convention is
-// positive for discharging, so only the charging direction is a load here.
-// Discharging feeds the circuit and is deliberately not counted as relief.
+// GetChargePower returns the battery's charging power. Only the charging
+// direction is a load; discharging is deliberately not counted as relief.
 func (b *batteryLoad) GetChargePower() float64 {
 	return max(0, -b.site.state().battery.Power)
 }
@@ -334,9 +323,8 @@ const (
 	chargePowerSourceUnknown = "unknown" // nothing to go by
 )
 
-// keepRead returns v, or the last good value of key when the read failed. evcc reads
-// battery limits and capacity from the device on every call, a single failed read
-// must not count as 0. Without any good read before the bool is false.
+// keepRead returns v, or the last good value of key when the read failed, so a
+// single failed read does not count as 0. The bool is false without a good read.
 func (site *Site) keepRead(key string, v float64, err error) (float64, bool) {
 	s := site.lms()
 	s.readMu.Lock()
@@ -355,15 +343,9 @@ func (site *Site) keepRead(key string, v float64, err error) (float64, bool) {
 }
 
 // lmBatteryChargePower returns the power the battery is expected to draw while
-// grid charging, and where that number came from.
-//
-// It has to be an assumption: a battery driven by mode scripts is switched on or
-// off, so the draw can only be measured once charging already runs - while the
-// question "would charging create a peak" has to be answered before it starts.
-//
-// Note that a meter only reports its limits when both maxchargepower and
-// maxdischargepower are set; with just one of them the capability is absent and
-// this falls through to unknown.
+// grid charging, and where that number came from. It has to be an assumption, as
+// the draw can only be measured once charging runs. A meter only reports limits
+// when both maxchargepower and maxdischargepower are set.
 func (site *Site) lmBatteryChargePower() (float64, string) {
 	if p := site.GetPeakShavingChargePower(); p > 0 {
 		return p, chargePowerSourceSetting
@@ -398,8 +380,7 @@ func (site *Site) circuitLoads() []api.CircuitLoad {
 }
 
 // batteryCircuitAllows reports whether load management leaves enough headroom to
-// grid-charge the battery. A battery driven via mode scripts can only be switched
-// on or off, so the full expected charge power has to fit.
+// grid-charge the battery; the full expected charge power has to fit.
 func (site *Site) batteryCircuitAllows() bool {
 	c := site.lmBatteryCircuit()
 	if c == nil {
@@ -414,11 +395,8 @@ func (site *Site) batteryCircuitAllows() bool {
 
 	want, _ := site.lmBatteryChargePower()
 	if want <= 0 {
-		// Without an expected charge power there is nothing to check against.
-		// Refusing rather than waving it through: the battery was explicitly put
-		// on a circuit, so letting it draw an unknown amount is exactly what the
-		// circuit limit exists to prevent. Peak shaving refuses for the same
-		// reason, so both gates behave alike.
+		// Without an expected charge power there is nothing to check against; refuse, as
+		// peak shaving does.
 		s.warnOnce.Do(func() {
 			site.log.WARN.Println("load management: battery grid charge power unknown, set it under peak load management or configure the battery's maxchargepower - grid charging stays off until then")
 		})
@@ -430,8 +408,7 @@ func (site *Site) batteryCircuitAllows() bool {
 	s.mu.Unlock()
 
 	if now := time.Now(); now.Before(shedUntil) {
-		// keeps the reservation alive: with a hold-off longer than the reservation
-		// timeout the loads below would take the power back and the retry fail again
+		// keeps the reservation alive during the hold-off
 		site.batteryCircuitBudget(c, want)
 		site.log.DEBUG.Printf("battery grid charge: shed by load management, retrying in %s", shedUntil.Sub(now).Round(time.Second))
 		return false
@@ -455,9 +432,8 @@ func (site *Site) batteryCircuitAllows() bool {
 }
 
 // batteryCircuitBudget returns how much of the requested grid charge power the
-// circuit grants the battery, checked against its power and its current limits
-// alike. It records what the circuit denies, so loads below the battery's
-// priority give way.
+// circuit grants the battery, checked against power and current limits alike. It
+// records what the circuit denies, so loads below the battery give way.
 func (site *Site) batteryCircuitBudget(c api.Circuit, want float64) float64 {
 	bat := site.lmBattery()
 	phases := site.lmBatteryPhases()
@@ -466,8 +442,7 @@ func (site *Site) batteryCircuitBudget(c api.Circuit, want float64) float64 {
 	// nothing, see lm.Demand
 	allowed := site.lmm().ValidatePower(bat, c, bat.GetChargePower(), want)
 
-	// converted back only when capped, the round trip would otherwise shave off
-	// a fraction of a watt and fail the full power check of on/off charging
+	// converted back only when capped, to keep the full power check exact
 	wantCurrent := grid.PowerToCurrent(want, phases)
 	if current := site.lmm().ValidateCurrent(bat, c, bat.GetMaxPhaseCurrent(), wantCurrent); current < wantCurrent {
 		allowed = min(allowed, grid.CurrentToPower(current, phases))
@@ -480,9 +455,9 @@ func (site *Site) batteryCircuitBudget(c api.Circuit, want float64) float64 {
 // soc-based grid charging
 //
 
-// batteryGridChargeRequested reports whether the battery should be grid-charged.
-// It combines the upstream price-based limit with the soc-based switch. Both give
-// way to a running demand peak and are gated on the circuit headroom.
+// batteryGridChargeRequested reports whether the battery should be grid-charged:
+// the upstream price-based limit combined with the soc-based switch, both gated
+// on a running demand peak and the circuit headroom.
 func (site *Site) batteryGridChargeRequested(rate api.Rate) bool {
 	// evaluated unconditionally so the hysteresis keeps tracking the soc
 	socActive := site.batterySocChargeActive()
@@ -543,11 +518,8 @@ func (site *Site) releaseGridCharge() {
 }
 
 // releaseGridChargeUnlessShed is releaseGridCharge for the optimizer in control.
-// During the hold-off after load management refused its charge request the plan
-// is told that grid charging is blocked (lmGridChargeBlocked) and stops asking.
-// Releasing then would hand the power back to the loads below, and the request
-// after the hold-off would be refused again; so the reservation is renewed until
-// the hold-off ends and the next plan decides.
+// During the hold-off after a refused charge request the reservation is renewed
+// instead of released, so the loads below do not take the power back.
 func (site *Site) releaseGridChargeUnlessShed() {
 	s := site.lms()
 
@@ -580,8 +552,7 @@ const minGridChargePower = 500.0
 
 // batteryChargeSetpoint returns the grid charge power for a battery whose charge
 // power is set through an entity: the expected charge power, trimmed to what fits
-// below the peak limit and within the circuit. Zero when less than the minimum
-// is left.
+// below the peak limit and the circuit; 0 when less than the minimum is left.
 func (site *Site) batteryChargeSetpoint() float64 {
 	if site.batteryCircuitOrphan() || site.batteryPhasesMissing() {
 		return 0
@@ -613,8 +584,7 @@ func (site *Site) batteryChargeSetpoint() float64 {
 }
 
 // batterySocRead returns the battery soc and whether any battery returned one in
-// its last read. Until then the soc is 0 (after the start) or stale (all reads
-// fail): no decision may be taken from it.
+// its last read; without one no decision may be taken from it.
 func (site *Site) batterySocRead() (float64, bool) {
 	site.RLock()
 	defer site.RUnlock()

@@ -1,14 +1,12 @@
 package core
 
-// Custom extension: the battery's phases are asked for where they matter. With
-// a current limit (A) on the battery's circuit or above it, the grid charge
-// power is converted to a current by the phase count. Assuming three phases
-// would let a single-phase battery charge with a third of the current it
-// really draws, so without the setting grid charging stays off.
+// Custom extension: the battery's phases are asked for where they matter. With a
+// current limit (A) on the battery's circuit or above it, the grid charge power is
+// converted to a current by the phase count; without the setting grid charging
+// stays off.
 
-// batteryPhasesMissing reports whether the battery's phases are needed but not
-// set: no value under Erweitert, and the battery's circuit or one above it has
-// a current limit. A circuit with only a power limit needs no phases.
+// batteryPhasesMissing reports whether the phases are needed but not set: no value
+// under Erweitert and a current limit on the battery's circuit or above.
 func (site *Site) batteryPhasesMissing() bool {
 	if !site.phasesMissing() {
 		return false

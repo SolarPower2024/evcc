@@ -1,9 +1,8 @@
 package core
 
-// Custom extension: the circuit chosen for the battery that was deleted since. A
-// name that no longer resolves must not widen what a feature touches (the
-// battery grid charging without a circuit check): the assignment is removed with
-// a warning, at the start and once per cycle, so the window ends with the next cycle.
+// Custom extension: the circuit chosen for the battery that was deleted since. The
+// assignment is removed with a warning, at the start and once per cycle, so a
+// name that no longer resolves does not widen what a feature touches.
 
 import (
 	"github.com/evcc-io/evcc/util/config"
@@ -23,10 +22,9 @@ func (site *Site) dropOrphanCircuits() {
 	}
 }
 
-// batteryCircuitOrphan reports whether the battery is assigned to a circuit
-// that cannot be resolved. Until dropOrphanCircuits has removed the name, grid
-// charging stays off: "no circuit" would otherwise read as "not in load
-// management" and charge without the circuit's check.
+// batteryCircuitOrphan reports whether the battery is assigned to a circuit that
+// cannot be resolved. Until dropOrphanCircuits removed the name, grid charging
+// stays off ("no circuit" would read as "not in load management").
 func (site *Site) batteryCircuitOrphan() bool {
 	if !site.circuitOrphan() {
 		return false

@@ -1,10 +1,8 @@
 package lm
 
-// Loads that do not follow their limit. In an overload, load management counts
-// on the loads below a priority to give way. A load that keeps drawing more than
-// it was allowed never does, and the circuit would stay overloaded. After the set
-// number of cycles such a load is no longer counted on, so the next load up the
-// priority order is shed instead. See core/site_lm_follow.go.
+// Loads that do not follow their limit are no longer counted on to give way after
+// a set number of cycles; the next load up is shed instead.
+// Why: wiki fork/lm-priorities.md, Lasten, die ihre Vorgabe nicht befolgen.
 
 import (
 	"sync"
@@ -32,16 +30,16 @@ type FollowChange struct {
 	Allowed float64 // what it was allowed in W
 }
 
-// SetFollowCycles installs the lookup returning after how many cycles a load
-// not following its limit is no longer counted on, 0 = never
+// SetFollowCycles installs the lookup for the cycles after which a load not
+// following its limit is no longer counted on, 0 = never.
 func (m *Manager) SetFollowCycles(f func() int) {
 	m.followMu.Lock()
 	defer m.followMu.Unlock()
 	m.followLookup = f
 }
 
-// followTolerance is what a load may draw above its limit without counting as
-// not following: measurement, voltage and ramping, not disobedience
+// followTolerance is what a load may draw above its limit without counting as not
+// following (measurement, voltage, ramping).
 func followTolerance(allowed float64) float64 {
 	return max(300, allowed*0.1)
 }
@@ -68,10 +66,9 @@ func (m *Manager) ignored(l Load) bool {
 	return ok && s.ignored
 }
 
-// CheckFollowing compares what each load draws with what it was last allowed.
-// Called once per cycle, it returns the loads whose state changed. A load counts
-// a cycle while it draws more than allowed and its circuit is overloaded; it is
-// counted on again as soon as it draws what it was allowed.
+// CheckFollowing compares what each load draws with what it was last allowed,
+// once per cycle, and returns the loads whose state changed. A load counts a cycle
+// while it draws more than allowed in an overloaded circuit.
 func (m *Manager) CheckFollowing() []FollowChange {
 	m.followMu.Lock()
 	f := m.followLookup
@@ -82,8 +79,7 @@ func (m *Manager) CheckFollowing() []FollowChange {
 		n = f()
 	}
 
-	// the loads' own methods are called without holding followMu, as below()
-	// takes it while a load may hold its own lock
+	// the loads' own methods are called without followMu, as below() takes it
 	type sample struct {
 		load           Load
 		power, allowed float64

@@ -1,18 +1,10 @@
 // Package lm adds priority-based load shedding on top of evcc's circuits.
 //
-// Upstream circuits serve requests first come, first served: whichever load asks
-// first gets the remaining budget. This package puts a priority in front of that
-// budget. A load whose request the circuit caps records the increase it asked
-// for as unserved demand; loads with a lower priority then have that amount
-// withheld from their own budget and give way on their next update, which frees
-// the power for the higher-priority load one cycle later.
-//
-// An overload works the other way round: a load keeps what it draws as long as
-// the loads below it draw enough to cover the excess, so shedding starts at the
-// bottom rather than with whichever load evcc happens to update first.
-//
-// Nothing happens while all loads on a circuit share the same priority, so the
-// behaviour is identical to upstream until priorities are actually configured.
+// A load whose request a circuit caps records the increase as unserved demand;
+// lower-priority loads have that amount withheld and give way. On overload a load
+// keeps what it draws while the loads below it cover the excess. With equal
+// priorities the behaviour is that of upstream.
+// Why: wiki fork/lm-priorities.md, Algorithmus.
 package lm
 
 import (
@@ -28,9 +20,8 @@ import (
 type Load interface {
 	GetTitle() string
 
-	// LmPriority is the shed priority, lower is shed first. For a loadpoint it
-	// is its regular priority, which also ranks pv surplus; the battery has a
-	// value of its own on the same scale.
+	// LmPriority is the shed priority, lower is shed first (loadpoint: its regular
+	// priority; battery: a value of its own on the same scale).
 	LmPriority() int
 
 	// what the load draws right now, i.e. what shedding it would free
@@ -39,17 +30,12 @@ type Load interface {
 }
 
 const (
-	// DefaultTimeout is how long an unserved demand keeps reserving headroom.
-	// It must outlast a full loadpoint round-robin, as evcc updates only one
-	// loadpoint per cycle: interval x number of loadpoints. The default covers
-	// 20 loadpoints at the default 30s interval. A load that is satisfied or off
-	// records a demand of zero on every visit, so a generous value costs nothing;
-	// only a load that stops updating entirely would keep reserving.
+	// DefaultTimeout is how long an unserved demand keeps reserving headroom. It must
+	// outlast a loadpoint round-robin (interval x loadpoints).
 	DefaultTimeout = 10 * time.Minute
 
 	// DefaultHoldOff is how long battery grid charging stays off after load
-	// management denied it. Without it the battery would flap: stopping frees
-	// the power that made it start again.
+	// management denied it.
 	DefaultHoldOff = 5 * time.Minute
 
 	// DefaultPhases is the assumed phase count for battery current accounting
@@ -62,10 +48,8 @@ type amount struct {
 	min  float64 // the part of it that is worth granting on its own, see Demand
 }
 
-// reserve returns how much of the available headroom the demand claims: all of
-// the need if the headroom covers it, else as much as there is, but only when
-// that is worth granting. A load that runs in full or not at all, like a
-// heater or the battery, has its whole need as the minimum.
+// reserve returns how much of the headroom the demand claims: the need if it
+// fits, else what there is when that reaches the minimum, else zero.
 func (a amount) reserve(available float64) float64 {
 	if a.need <= 0 || available <= 0 || available < a.min {
 		return 0
@@ -82,9 +66,8 @@ type record struct {
 	updated time.Time
 }
 
-// Manager is the load management of one site: the loads' unserved demand, the
-// shed guard, the overview's status and which loads follow their limit. The
-// site owns it, its loadpoints reach it through the site.
+// Manager is the load management of one site: unserved demand, shed guard,
+// overview status and followers. The site owns it.
 type Manager struct {
 	mu      sync.Mutex
 	reg     map[Load]*record
@@ -144,9 +127,8 @@ func (m *Manager) SetTimeout(d time.Duration) {
 	m.timeout = d
 }
 
-// Forget drops a load's unserved demand. For a load that stops asking for power
-// without passing through ValidatePower again, whose reservation would otherwise
-// keep lower priority loads throttled until it expires.
+// Forget drops a load's unserved demand, for a load that stops asking for power
+// without passing through ValidatePower again.
 func (m *Manager) Forget(l Load) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -154,9 +136,8 @@ func (m *Manager) Forget(l Load) {
 	m.forgetStart(l)
 }
 
-// competes reports whether loads on the two circuits draw through a shared
-// limit, i.e. whether the circuits' parent chains intersect. In the common
-// single-circuit setup this is always true.
+// competes reports whether loads on the two circuits draw through a shared limit,
+// i.e. whether their parent chains intersect.
 func competes(a, b api.Circuit) bool {
 	for ; a != nil; a = a.GetParent() {
 		for c := b; c != nil; c = c.GetParent() {
@@ -168,9 +149,8 @@ func competes(a, b api.Circuit) bool {
 	return false
 }
 
-// under reports whether a load on circuit c draws through the level, i.e.
-// whether the level is c itself or one of its parents. Shedding such a load
-// relieves the level, shedding any other does not.
+// under reports whether a load on circuit c draws through the level (c itself or
+// one of its parents).
 func under(c, level api.Circuit) bool {
 	for ; c != nil; c = c.GetParent() {
 		if c == level {
@@ -180,8 +160,8 @@ func under(c, level api.Circuit) bool {
 	return false
 }
 
-// remember stores a load's unserved demand. A nil power or current leaves the
-// respective value untouched, as the two are recorded by separate calls.
+// remember stores a load's unserved demand; a nil power or current leaves that
+// value untouched.
 func (m *Manager) remember(c api.Circuit, l Load, prio int, power, current *amount) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -219,8 +199,7 @@ type entry struct {
 	record
 }
 
-// snapshot returns the live records. Taken under the lock so that the loads'
-// own methods can be called afterwards without holding it.
+// snapshot returns the live records, taken under the lock.
 func (m *Manager) snapshot() []entry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -237,9 +216,8 @@ func (m *Manager) snapshot() []entry {
 	return res
 }
 
-// below returns what the loads with a priority below prio draw through the
-// level, i.e. what shedding them frees on it. The calling load's own draw is
-// passed in rather than queried, as it may hold its own lock.
+// below returns what the loads with a priority below prio draw through the level,
+// i.e. what shedding them frees. The caller's own draw is passed in.
 func (m *Manager) below(entries []entry, level api.Circuit, prio int, self Load, selfPower, selfCurrent float64) (float64, float64) {
 	var power, current float64
 
@@ -284,11 +262,8 @@ func headroom(c api.Circuit) (float64, float64) {
 }
 
 // relief returns what shedding the loads below prio adds to the headroom of a
-// request on circuit c. Each level of the parent chain counts the loads below
-// it only: a load in a sibling circuit does not relieve an overloaded circuit,
-// while one in a sibling of the next level up does relieve that level. Added to
-// the request's old value it makes the circuit's own chain check come to the
-// tightest level's answer. Without a limited level there is nothing to relieve.
+// request on circuit c. Each level of the parent chain counts only the loads
+// below it; without a limited level there is nothing to relieve.
 func (m *Manager) relief(entries []entry, c api.Circuit, prio int, self Load, selfPower, selfCurrent float64) (float64, float64) {
 	freePower, freeCurrent := headroom(c)
 	power, current := math.Inf(1), math.Inf(1)
@@ -314,14 +289,9 @@ func (m *Manager) relief(entries []entry, c api.Circuit, prio int, self Load, se
 	return power, current
 }
 
-// reserved returns the power and current that must be left to loads with a
-// higher priority than prio and are hence unavailable to the calling load.
-//
-// A reservation only counts while it can be met: on every level of the
-// reserving load's circuit chain the free headroom plus what the loads below it
-// draw through that level has to cover it. Otherwise shedding them would not
-// let it run anyway, and the power would just sit idle. A load that can run on
-// part of its demand claims what there is as soon as that covers its minimum.
+// reserved returns the power and current left to loads with a higher priority
+// than prio. A reservation only counts while it can be met: on every level the
+// free headroom plus what the loads below draw has to cover it.
 func (m *Manager) reserved(c api.Circuit, self Load, prio int, selfPower, selfCurrent float64) (float64, float64) {
 	entries := m.snapshot()
 
@@ -343,10 +313,7 @@ func (m *Manager) reserved(c api.Circuit, self Load, prio int, selfPower, selfCu
 }
 
 // unmet returns what a load has to be left once the circuit capped its request:
-// the whole increase, not only the part that was capped. A load that switches
-// on in full or not at all, like a battery or a heater, takes nothing of a
-// partial budget, so lower priority loads must leave all of it free. Measured
-// without any reserve.
+// the whole increase, measured without any reserve.
 func unmet(old, new, allowed float64) float64 {
 	if allowed >= new {
 		return 0
@@ -357,19 +324,14 @@ func unmet(old, new, allowed float64) float64 {
 // Demand qualifies a load's request: what it tells load management beyond the
 // amounts asked for. The zero value is the plain request.
 type Demand struct {
-	// Standing is the demand of a load that is on but draws nothing, like a
-	// wallbox in state B whose car is full: it asks for its maximum every cycle
-	// and takes nothing. The amount stands as its recorded demand whether the
-	// request fits or not. Following what the circuit denies instead would hold
-	// the lower loads back for one cycle, show the request as met the next
-	// and let them take the power back, over and over.
+	// Standing is the demand of a load that is on but draws nothing (a full car in
+	// state B): it asks for its maximum every cycle and takes nothing. The amount
+	// stands as recorded demand whether the request fits or not.
 	Standing float64
 
 	// Regulated marks a load that runs on any power from its minimum up, like a
-	// wallbox. Of its demand only Min is needed to get it going; as soon as the
-	// headroom covers that, the lower loads leave what there is. Without it the
-	// load needs the whole increase, like a heater or the battery, which take
-	// nothing of a partial budget.
+	// wallbox. Of its demand only Min is needed to get it going; without it the load
+	// needs the whole increase, like a heater or the battery.
 	Regulated bool
 
 	// Min is the smallest increase that gets a regulated load going: its minimum
@@ -391,9 +353,8 @@ func (d Demand) amount(unserved float64) amount {
 	return amount{need, min(max(d.Min, 0), need)}
 }
 
-// ValidatePower caps a power request against the circuit while withholding the
-// headroom reserved for higher-priority loads, and records what the circuit
-// denied so that lower-priority loads give way.
+// ValidatePower caps a power request against the circuit, withholding the headroom
+// reserved for higher-priority loads, and records what the circuit denied.
 func (m *Manager) ValidatePower(l Load, c api.Circuit, old, new float64) float64 {
 	return m.RequestPower(l, c, old, new, Demand{})
 }
@@ -411,9 +372,7 @@ func (m *Manager) RequestPower(l Load, c api.Circuit, old, new float64, d Demand
 	return m.peekPower(l, c, old, new, &capped)
 }
 
-// ValidateCurrent caps a current request against the circuit while withholding
-// the headroom reserved for higher-priority loads, and records what the circuit
-// denied so that lower-priority loads give way.
+// ValidateCurrent caps a current request like ValidatePower.
 func (m *Manager) ValidateCurrent(l Load, c api.Circuit, old, new float64) float64 {
 	return m.RequestCurrent(l, c, old, new, Demand{})
 }
@@ -431,9 +390,8 @@ func (m *Manager) RequestCurrent(l Load, c api.Circuit, old, new float64, d Dema
 	return m.peekCurrent(l, c, old, new, &capped)
 }
 
-// PeekPower caps a power request like ValidatePower but records no demand.
-// Use it for what-if probes such as phase scaling, where the requested value is
-// a theoretical maximum rather than an actual need.
+// PeekPower caps a power request like ValidatePower but records no demand, for
+// what-if probes such as phase scaling.
 func (m *Manager) PeekPower(l Load, c api.Circuit, old, new float64) float64 {
 	if c == nil {
 		return new
@@ -441,18 +399,14 @@ func (m *Manager) PeekPower(l Load, c api.Circuit, old, new float64) float64 {
 	return m.peekPower(l, c, old, new, nil)
 }
 
-// peekPower is PeekPower reusing the circuit's answer without a reserve when
-// the caller already has it, so the circuit is not asked (and logs) twice
+// peekPower is PeekPower reusing the circuit's answer when the caller has it.
 func (m *Manager) peekPower(l Load, c api.Circuit, old, new float64, capped *float64) float64 {
 	prio := m.Priority(l)
 	reserve, _ := m.reserved(c, l, prio, old, 0)
 
-	// ValidatePower caps at old + (maxPower - circuit power). Lowering old by the
-	// reserve therefore caps at old + (maxPower - circuit power - reserve), which
-	// is exactly the budget minus the withheld headroom. The reserve is applied at
-	// every level of the parent chain, which over-reserves on nested circuits
-	// whose limit is not the binding one - erring towards less power for the
-	// lower-priority load.
+	// Lowering old by the reserve caps at the budget minus the withheld headroom. The
+	// reserve applies at every level of the parent chain, which over-reserves on
+	// nested circuits (less power for the lower-priority load).
 	var res float64
 	if reserve == 0 && capped != nil {
 		res = *capped
@@ -460,15 +414,13 @@ func (m *Manager) peekPower(l Load, c api.Circuit, old, new float64, capped *flo
 		res = c.ValidatePower(old-reserve, new)
 	}
 
-	// cutting into what the load draws right now: the loads below it go first, as
-	// far as shedding them relieves the level that is short
+	// the loads below go first, as far as shedding them relieves the short level
 	if keep := min(old, new); res < keep {
 		lower, _ := m.relief(m.snapshot(), c, prio, l, old, 0)
 		res = max(res, min(keep, c.ValidatePower(old-reserve+lower, keep)))
 	}
 
-	// what loads granted an increase do not draw yet is not free either, on each
-	// level they draw through; what the load draws itself stays, see start.go
+	// power that granted loads do not draw yet is not free either; see start.go
 	return m.applyStartCap(c, l, old, new, res, true)
 }
 
@@ -492,8 +444,7 @@ func (m *Manager) peekCurrent(l Load, c api.Circuit, old, new float64, capped *f
 		res = c.ValidateCurrent(old-reserve, new)
 	}
 
-	// cutting into what the load draws right now: the loads below it go first, as
-	// far as shedding them relieves the level that is short
+	// the loads below go first, as far as shedding them relieves the short level
 	if keep := min(old, new); res < keep {
 		_, lower := m.relief(m.snapshot(), c, prio, l, 0, old)
 		res = max(res, min(keep, c.ValidateCurrent(old-reserve+lower, keep)))

@@ -1,9 +1,8 @@
 package lm
 
 // What load management decided, for the overview in the ui: each load's last
-// request and what it was allowed, and a short log of the events worth showing
-// (shed, throttled, grid charging paused, the peak status of the battery). Nothing
-// here feeds back into the decisions themselves.
+// request and allowance, and a short log of events. Nothing here feeds back into
+// the decisions.
 
 import (
 	"slices"
@@ -60,9 +59,8 @@ type Event struct {
 }
 
 const (
-	// maxPeakEvents and maxEventAge are what the log keeps of the peak related
-	// events; it survives a restart. The other events keep maxOtherEvents, so a
-	// shed or throttled load cannot push the peak events out.
+	// maxPeakEvents and maxEventAge bound the peak related events (kept over a
+	// restart); the other events keep maxOtherEvents so they cannot push them out.
 	maxPeakEvents  = 300
 	maxOtherEvents = 20
 	maxEventAge    = 7 * 24 * time.Hour
@@ -113,9 +111,8 @@ func (m *Manager) AddEvent(e Event) {
 	m.dirty = true
 }
 
-// trimEvents drops the events older than maxEventAge before now, then the oldest
-// beyond the limit of their kind: the peak related events and the others are
-// counted apart. Without a time only the numbers count.
+// trimEvents drops events older than maxEventAge, then the oldest beyond the limit
+// of their kind (peak related and others are counted apart).
 func trimEvents(events []Event, now time.Time) []Event {
 	if !now.IsZero() {
 		events = slices.DeleteFunc(slices.Clone(events), func(e Event) bool { return now.Sub(e.At) > maxEventAge })

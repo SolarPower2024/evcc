@@ -1,9 +1,8 @@
 package core
 
 // Custom extension: the shed guard settings. A protected loadpoint that load
-// management had to shed stays off for the configured minutes, so it does not
-// flap while the demand hovers around the limit. The guard itself is in package
-// core/lm and applied in core/loadpoint_lm.go.
+// management shed stays off for the configured minutes. The guard itself is in
+// package core/lm, applied in core/loadpoint_lm.go.
 
 import (
 	"fmt"

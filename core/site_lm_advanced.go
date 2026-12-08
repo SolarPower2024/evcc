@@ -1,8 +1,7 @@
 package core
 
-// Custom extension: the advanced load management settings, set in the ui under
-// Lastmanagement-Details → Erweitert. Each one overrides the default. Unset values are not stored, so a default
-// changed in a later version still applies.
+// Custom extension: the advanced load management settings (ui: Lastmanagement-Details → Erweitert).
+// Unset values are not stored, so a changed default still applies.
 
 import (
 	"fmt"

@@ -1,14 +1,11 @@
 package core
 
-// Custom extension: the gate the optimizer's automatic mode passes.
-//
-// In automatic mode the optimizer sets the battery mode. Its charge request
-// passes the same gate as the fork's own grid charging (peak, circuit, charge
-// power setpoint) and becomes hold when refused. Hold gives way to normal
-// while a peak has to be covered, and peak shaving then only covers peaks.
-// When the optimizer result is missing or stale, the fork's grid charging
-// applies as without the optimizer. Without automatic mode the battery follows
-// upstream.
+// Custom extension: the gate the optimizer's automatic mode passes. Its charge
+// request passes the same gate as the fork's own grid charging (peak, circuit,
+// charge power setpoint) and becomes hold when refused; hold gives way to normal
+// while a peak has to be covered. Without a current result the fork's grid
+// charging applies.
+// Why: wiki fork/optimizer.md, Automatikmodus.
 
 import (
 	"github.com/evcc-io/evcc/api"
@@ -43,11 +40,9 @@ func (site *Site) optimizerHolds() bool {
 	return mode == api.BatteryHoldDischarge || mode == api.BatteryHoldCharge
 }
 
-// peakNeedsBattery reports whether the demand exceeds what may be drawn from
-// the grid right now, so the battery has to discharge. Like the pause of grid
-// charging it stays for the hold-off after the demand fell below, so a demand
-// around the limit does not switch the battery mode every cycle, and without
-// meter values the demand is unknown, so the battery covers.
+// peakNeedsBattery reports whether the demand exceeds what may be drawn from the
+// grid right now. It stays for the hold-off after the demand fell below; without
+// meter values the battery covers.
 func (site *Site) peakNeedsBattery() bool {
 	holdOff := site.lmHoldOff()
 
@@ -79,10 +74,9 @@ func (site *Site) peakNeedsBattery() bool {
 	return now.Before(s.batteryNeeded)
 }
 
-// lmGateBatteryMode passes the battery mode upstream decided in automatic mode:
-// a charge request the gate refuses becomes hold, hold gives way to normal
-// while a peak has to be covered, and without a current optimizer result the
-// fork's grid charging applies. Unknown means no change.
+// lmGateBatteryMode passes the battery mode upstream decided in automatic mode: a
+// refused charge request becomes hold, hold gives way to normal while a peak has
+// to be covered, without a current result the fork's grid charging applies.
 func (site *Site) lmGateBatteryMode(mode api.BatteryMode, gridCharge bool) api.BatteryMode {
 	if !site.Automatic() || site.GetBatteryModeExternal() != api.BatteryUnknown {
 		return mode

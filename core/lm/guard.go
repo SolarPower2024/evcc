@@ -1,9 +1,8 @@
 package lm
 
-// Shed guard: a load that load management had to shed stays off for a while.
-// Without it a load flaps whenever the demand hovers around the limit: shedding
-// it frees the power that lets it start again on the next visit. Which loads are
-// protected and for how long is set in the ui, see core/site_lm_guard.go.
+// Shed guard: a load that load management shed stays off for a while. Which loads
+// are protected and for how long is set in the ui, see core/site_lm_guard.go.
+// Why: wiki fork/lm-priorities.md, Abwurfschutz.
 
 import (
 	"sync"
@@ -18,16 +17,15 @@ type guard struct {
 	shedSince   map[Load]time.Time // when a load was shed, until it runs again, whatever the guard
 }
 
-// SetGuardLookup installs the lookup returning how long a load stays off after
-// it was shed, 0 for a load that is not protected
+// SetGuardLookup installs the lookup for how long a load stays off after a shed,
+// 0 = not protected.
 func (m *Manager) SetGuardLookup(f func(Load) time.Duration) {
 	m.guardMu.Lock()
 	defer m.guardMu.Unlock()
 	m.guardLookup = f
 }
 
-// guardDuration is called without holding guardMu, the lookup may take locks of
-// its own
+// guardDuration is called without holding guardMu, the lookup may take locks.
 func (m *Manager) guardDuration(l Load) time.Duration {
 	m.guardMu.Lock()
 	f := m.guardLookup
@@ -59,8 +57,7 @@ func (m *Manager) Shed(l Load, now time.Time) time.Duration {
 }
 
 // Guarded returns how long l stays off at now, 0 once it may run again. The
-// duration is looked up on every call, so changing it or lifting the protection
-// in the ui applies to a running guard right away.
+// duration is looked up on every call, so ui changes apply to a running guard.
 func (m *Manager) Guarded(l Load, now time.Time) time.Duration {
 	m.guardMu.Lock()
 	at, ok := m.shedAt[l]
@@ -82,8 +79,7 @@ func (m *Manager) Guarded(l Load, now time.Time) time.Duration {
 }
 
 // Resumed returns how long l was off when it runs again after a shed. It answers
-// once per shed: a load that was not shed, or that was reported already, gives
-// false.
+// once per shed.
 func (m *Manager) Resumed(l Load, now time.Time) (time.Duration, bool) {
 	m.guardMu.Lock()
 	defer m.guardMu.Unlock()
@@ -117,9 +113,8 @@ func (m *Manager) GuardedCount(now time.Time) int {
 	return n
 }
 
-// ReleaseGuards lets every load held off start again with the next cycle and
-// returns how many were held off at now. The record of the shed for the event
-// "switched on again" stays.
+// ReleaseGuards lets every held-off load start again with the next cycle and
+// returns how many were held off. The shed record for the event stays.
 func (m *Manager) ReleaseGuards(now time.Time) int {
 	n := m.GuardedCount(now)
 
@@ -130,9 +125,8 @@ func (m *Manager) ReleaseGuards(now time.Time) int {
 	return n
 }
 
-// ForgetShed drops the mark of a shed of l without an event: the load does not want
-// to run any more (vehicle unplugged, mode off), so what runs later is a new
-// start, not a load that comes back
+// ForgetShed drops the mark of a shed of l without an event: the load does not
+// want to run any more, so what runs later is a new start.
 func (m *Manager) ForgetShed(l Load) {
 	m.guardMu.Lock()
 	defer m.guardMu.Unlock()

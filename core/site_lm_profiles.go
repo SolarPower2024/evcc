@@ -1,9 +1,7 @@
 package core
 
-// Custom extension: battery profiles, see core/lm/profile. Set up under
-// Lastmanagement-Details → Profile, picked on the battery page. Applying a
-// profile goes through the same setters as the ui, so every value is checked
-// and published as if it had been set by hand.
+// Custom extension: battery profiles, see core/lm/profile. Applying a profile goes
+// through the same setters as the ui, so every value is checked and published.
 
 import (
 	"errors"
@@ -224,9 +222,8 @@ func (site *Site) applyProfileGridCharge(p profile.Profile, add func(string, err
 }
 
 // applyProfileBatteryUsage sets priority, buffer and buffer start soc. evcc checks
-// each against the other two, so raising all three one by one would fail on the
-// way: the combination is checked first, then the buffers are cleared and the
-// values set bottom up.
+// each against the other two, so the combination is checked first, then the
+// buffers are cleared and the values set bottom up.
 func (site *Site) applyProfileBatteryUsage(p profile.Profile, add func(string, error)) {
 	if p.PrioritySoc == nil && p.BufferSoc == nil && p.BufferStartSoc == nil {
 		return

@@ -1,13 +1,10 @@
 package core
 
-// Custom extension: absences and trips in the optimizer's request. The goals of the
-// trips reach the optimizer through the plan goals (loadpoint_trip.go). What it cannot
-// know is that the vehicle uses energy while it is away: it assumes it could charge
-// during the absence, and a plan after the return that the car already reaches would not
-// be charged for. So each goal after a return is raised by the energy of the trip, and
-// the optimizer may use cheap hours before the trip for both. The goal at the departure
-// itself is not raised. The optimizer page shows the real goals and says by how much the
-// goals after a return were raised (batteryDetail.Trips).
+// Custom extension: absences and trips in the optimizer's request. Each goal after
+// a return is raised by the energy of the trip, as the optimizer does not know the
+// vehicle uses energy while away; the goal at the departure is not raised. The
+// optimizer page shows the real goals (batteryDetail.Trips).
+// Why: wiki fork/trips.md, Wirkung.
 
 import (
 	"time"
@@ -19,8 +16,8 @@ import (
 // tripsDetail is the part of a vehicle's detail that shows its absences
 type tripsDetail = lm.TripsDetail
 
-// tripDetailDays is how far ahead the optimizer takes entries: as far as the plan goals
-// (loadpoint.GetSocPlanGoals, 7 days), so a goal that far out is raised by the trips before it too
+// tripDetailDays is how far ahead the optimizer takes entries: as far as the plan
+// goals (loadpoint.GetSocPlanGoals, 7 days)
 const tripDetailDays = 7
 
 // TripOccurrences returns the occurrences of the connected vehicle's entries within days
@@ -76,11 +73,10 @@ func (site *Site) applyTripInputs(batteries []optimizerBattery, now time.Time) {
 	}
 }
 
-// raiseGoalsAfterTrips raises each goal of the vehicle at or after a return by the energy of that trip
-// (capacity in kWh) and returns the energy added, in Wh (per trip the most that one goal took). Only trips that have not begun count: the
-// energy of one under way or past is already out of the battery (soc initial). The goal at the
-// departure of the trip itself is its own and stays, the departure of a later trip is raised by the
-// earlier ones. The goals and s_max stay within the capacity, as capPlanGoal does.
+// raiseGoalsAfterTrips raises each goal of the vehicle at or after a return by the
+// energy of that trip (capacity in kWh) and returns the energy added in Wh. Only
+// trips that have not begun count; the departure goal of a trip stays, that of a
+// later trip is raised by the earlier ones. Goals and s_max stay within capacity.
 func raiseGoalsAfterTrips(bat *optimizer.BatteryConfig, occ []tripOccurrence, capacity float64, now time.Time) float64 {
 	if len(bat.SGoal) == 0 || capacity <= 0 {
 		return 0

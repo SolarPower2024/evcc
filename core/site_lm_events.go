@@ -1,9 +1,8 @@
 package core
 
 // Custom extension: the event log of the load management (package lm) survives a
-// restart. It is stored as the setting lmEvents every lmEventsSave and when evcc
-// stops, and loaded at the start. The peak status dialog in the battery page asks
-// for the peak related events through the api, see PeakEvents.
+// restart (stored every lmEventsSave and when evcc stops). The peak status dialog
+// reads the peak related events through the api, see PeakEvents.
 
 import (
 	"time"

@@ -1,15 +1,11 @@
 package core
 
 // Custom extension: the optimizer's planned grid export as a forecast in a Home
-// Assistant entity. After each valid optimizer run the export per step is written
-// as a list of {start, end, value} in the entity's `forecast` attribute, value
-// the mean power in W. A second evcc instance reads it as solar forecast with the
-// tariff type homeassistant-forecast (tariff/homeassistant_forecast.go).
-//
-// The entity is created by the write itself, no helper is needed. It does not
-// survive a restart of Home Assistant, the next optimizer run writes it again.
-// Only available in the Home Assistant add-on, like the other entities, see
-// peakURI. The entity is set in the ui under Lastmanagement-Details → Erweitert.
+// Assistant entity (`forecast` attribute, list of {start, end, value}, value the
+// mean power in W), read by a second evcc instance via the tariff type
+// homeassistant-forecast. Only available in the Home Assistant add-on. The entity
+// is set in the ui under Lastmanagement-Details → Erweitert.
+// Why: wiki fork/optimizer.md, Einspeise-Prognose an Home Assistant.
 
 import (
 	"bytes"
@@ -80,12 +76,9 @@ func (site *Site) exportFc() *exportForecastState {
 	return &site.custom.export
 }
 
-// exportForecast returns the planned grid export as a forecast. Wh per step
-// become the mean power in W. Steps of a full hour at 0 W are one entry over that
-// hour, so a forecast of nights stays short; no entry spans more than a full hour,
-// the reader can then divide it onto its own slots. Steps with export, and
-// partial hours at either end of the horizon, stay as they are. A result that
-// does not fit the request gives nil.
+// exportForecast returns the planned grid export as a forecast (Wh per step become
+// mean power in W). Full-hour steps at 0 W are merged into one entry, none spans
+// more than a full hour. A result that does not fit the request gives nil.
 func exportForecast(details requestDetails, req optimizer.OptimizationInput, res optimizer.OptimizationResult) []api.Rate {
 	n := len(res.GridExport)
 	if n == 0 || len(details.Timestamps) != n || len(req.TimeSeries.Dt) != n {
@@ -175,10 +168,9 @@ func (site *Site) lmOptimizerResult(client *optimizer.ClientWithResponses, req *
 	}
 }
 
-// publishExportForecast writes the forecast to the entity set in the ui, in the
-// background so the optimizer does not wait for Home Assistant. A list that did
-// not change is written again after exportForecastRefresh, so `updated` stays
-// current for the reader. While a write runs, the newest list waits for its end.
+// publishExportForecast writes the forecast to the entity in the background. An
+// unchanged list is written again after exportForecastRefresh; while a write
+// runs, the newest list waits for its end.
 func (site *Site) publishExportForecast(details requestDetails, req optimizer.OptimizationInput, res optimizer.OptimizationResult) {
 	entity := site.exportForecastEntity()
 	if entity == "" {
@@ -196,9 +188,8 @@ func (site *Site) publishExportForecast(details requestDetails, req optimizer.Op
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// compared with the newest list that is queued or written, not with the last one
-	// written: Z written, A running, Z again must not be dropped as unchanged. A list
-	// equal to the one written is sent again after exportForecastRefresh only.
+	// compared with the newest list queued or written, not the last one written:
+	// Z written, A running, Z again must not be dropped as unchanged
 	latest := s.pending
 	if latest == nil {
 		latest = s.inflight
@@ -349,8 +340,7 @@ func writeHAStateText(conn *homeassistant.Connection, entity, state string, attr
 }
 
 // exportWriterID returns the id this instance writes into the entity, so a reader
-// on the same instance can tell it is reading its own list. It is created once per
-// database. A copied database copies it, then two instances reject each other's entity.
+// on the same instance can tell it reads its own list. Created once per database.
 func (site *Site) exportWriterID() string {
 	f := site.exportFc()
 
@@ -435,9 +425,7 @@ func (site *Site) SetLmExportForecast(entity string) error {
 }
 
 // exportForecastOff sets the state of the entity that is no longer written to
-// unavailable, so a reading instance drops its list at once. It runs in the
-// background over a new connection, once; a write still running at the change may
-// land on the old entity afterwards.
+// unavailable, once, in the background, so a reading instance drops its list.
 func (site *Site) exportForecastOff(entity string) {
 	f := site.exportFc()
 	defer f.wg.Done()

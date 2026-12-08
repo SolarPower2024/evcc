@@ -1,23 +1,13 @@
 package core
 
 // Custom extension: the value of the export for the optimizer with the energy
-// community (EEG).
-//
-// The optimizer gets a feed-in price per slot (PE). A plant that sells part of its
-// export to the energy community at a fixed price and the rest at the feed-in
-// tariff has a price in between, which depends on the hour: the sun that is
-// exported at noon is mostly EEG, the evening export is not. With a complete
-// export pair (counter and price) the feed-in price of each slot is the blend of
-// the EEG share of the export of that hour of the day over the last 28 days at
-// the EEG price and the rest at the feed-in tariff of the slot (also for a
-// dynamic tariff). An hour with the export of fewer than 7 days keeps the
-// feed-in tariff. The blend never exceeds the grid price of the slot, else the
-// optimizer would buy from the grid to sell to the community. Without an export
-// pair the rates are evcc's.
-//
-// The share is read from the persisted slots (the EEG counter and the grid
-// meter's export, QueryFeedInSplit), once per hour. The blend is published as
-// `eegOptimizerFeedIn` for the note on the optimizer page, nil while it is not used.
+// community (EEG). With a complete export pair (counter and price) the feed-in
+// price of each slot is the blend of the EEG share of that hour of the day over
+// the last 28 days at the EEG price and the rest at the slot's feed-in tariff,
+// never above the slot's grid price. Without an export pair the rates are evcc's.
+// The share is read from the persisted slots once per hour (QueryFeedInSplit) and
+// published as `eegOptimizerFeedIn` for the note on the optimizer page.
+// Why: wiki fork/eeg-feedin.md, EEG-Preise in allen Rechnungen.
 
 import (
 	"sync"
@@ -36,9 +26,8 @@ const (
 	eegFeedInMinDays = 7
 )
 
-// eegOptimizerFeedIn is what the note on the optimizer page says: the share of the
-// export that is EEG (0..1) on average, the EEG price and the mean feed-in tariff
-// of the plan, both per kWh
+// eegOptimizerFeedIn is what the note on the optimizer page says: the EEG share
+// of the export (0..1), the EEG price and the mean feed-in tariff, both per kWh
 type eegOptimizerFeedIn struct {
 	Share      float64 `json:"share"`
 	EegPrice   float64 `json:"eegPrice"`
@@ -115,8 +104,7 @@ func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
 }
 
 // eegFeedInRates returns the feed-in rates with the EEG share of the export at the
-// EEG price. Without a complete export pair, or without an hour of enough days,
-// it is the rates it was given.
+// EEG price; without a complete pair or an hour of enough days the rates it got.
 func (site *Site) eegFeedInRates(feedIn, grid api.Rates) api.Rates {
 	price := eegPairPrice(site.eeg())
 	if price == nil || len(feedIn) == 0 {

@@ -1,20 +1,11 @@
 package core
 
-// Custom extension: soc-based grid charging in the optimizer's plan. The fork
-// charges the battery from the grid once it falls to the start soc, up to the
-// stop soc. The optimizer only knows minimums and cannot plan that switch:
-// given the stop soc as goal it simply stops discharging there, which the fork
-// does not do. So the plan is solved again:
-//
-//  1. as requested (after the reserve pass, see site_optimizer_reserve_pass.go):
-//     the battery discharges down to the start soc
-//  2. from the slot it reaches the start soc on, with the plan's state then as
-//     starting point and the stop soc as goal once the fork has charged it,
-//     with peak shaving only with the room below the limit
-//
-// and joined. The plan then shows the discharge to the start soc and the grid
-// charge to the stop soc as they will happen; whether it charges again later
-// is up to the optimizer. Only the plan changes, nothing is switched.
+// Custom extension: soc-based grid charging in the optimizer's plan. The optimizer
+// cannot plan the fork's switch (charge from the start soc up to the stop soc), so
+// the plan is solved again: 1. as requested, discharging down to the start soc;
+// 2. from the slot it reaches the start soc, with the stop soc as goal once the
+// fork has charged it. Both are joined. Only the plan changes.
+// Why: wiki fork/optimizer.md, Eingaben.
 
 import (
 	"context"
@@ -22,9 +13,8 @@ import (
 	optimizer "github.com/evcc-io/optimizer/client"
 )
 
-// socPassStart returns the first slot at whose end the home battery's plan
-// reaches the start soc and the stop soc, -1 without soc-based grid charging to
-// plan
+// socPassStart returns the first slot at whose end the plan reaches the start soc
+// and the stop soc, -1 without soc-based grid charging to plan
 func (site *Site) socPassStart(req *optimizer.OptimizationInput, home int, res *optimizer.OptimizationResult) (slot int, goal float32) {
 	s := site.lms()
 	s.mu.Lock()
@@ -123,10 +113,8 @@ func socPassJoin(res *optimizer.OptimizationResult, res2 optimizer.OptimizationR
 		res.FlowDirection = append(res.FlowDirection[:k+1:k+1], res2.FlowDirection...)
 	}
 
-	// the head of the first plan once, the rest from the second, which starts at
-	// the soc after slot k: grid, import beyond the limit and the change of each
-	// battery's value up to slot k. An approximation: only the demand rate and
-	// the penalty terms enter the second solve alone.
+	// the head of the first plan once, the rest from the second (grid, import beyond
+	// the limit and each battery's value change up to slot k); an approximation
 	ts := req.TimeSeries
 	var head float32
 	for i := 0; i <= k; i++ {
@@ -149,10 +137,9 @@ func socPassJoin(res *optimizer.OptimizationResult, res2 optimizer.OptimizationR
 	}
 }
 
-// socPassGoals are the goals of the second pass (indexed from slot k+1): the
-// charge levels as the fork charges (from slot k+1 on), the stop soc in slot g
-// and, after it, the floor raised by what the grid charge adds below it, until
-// pv has refilled the floor anyway
+// socPassGoals are the goals of the second pass (from slot k+1): the charge levels
+// as the fork charges, the stop soc in slot g, then the floor raised by the grid
+// charge until pv has refilled it
 func socPassGoals(goals []float32, k, g int, stop float32, levels, floor []float32, target float32) []float32 {
 	from := k + 1
 	for j, v := range levels {
@@ -174,9 +161,8 @@ func socPassGoals(goals []float32, k, g int, stop float32, levels, floor []float
 }
 
 // lmSocChargePass solves the rest of the horizon again from where the battery
-// reaches the start soc of soc-based grid charging and joins both plans. The
-// goals are added to the request, so the published request shows them. On any
-// error the plan before stays.
+// reaches the start soc and joins both plans. The goals are added to the request;
+// on an error the plan before stays.
 func (site *Site) lmSocChargePass(ctx context.Context, client *optimizer.ClientWithResponses, req *optimizer.OptimizationInput, home int, plan lmPlan, floor []float32, res *optimizer.OptimizationResult) {
 	k, stop := site.socPassStart(req, home, res)
 	if k < 0 || site.lmBudgetUsed(ctx) {

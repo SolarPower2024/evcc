@@ -1,17 +1,12 @@
 package core
 
-// Custom extension: the peak shaving reserve in the optimizer's plan. Below
-// the reserve the fork discharges the battery only for what exceeds the peak
-// limit (see site_peakshaving.go), and it keeps what charges there for peaks.
-// The optimizer knows one minimum soc for everything, so the plan is solved
-// with the reserve (and start soc) as minimum first. Where that plan leaves
-// peaks uncovered, or the battery is below that floor now, the floor becomes a
-// minimum per slot that follows what the fork does, and the plan is solved
-// again with the battery's own minimum: lowered by the peaks it covers, raised
-// by what really charges (pv surplus, running or one-time grid charging).
-// Grid charging goals are placed where the fork gets there, with peak shaving
-// only with the room below the limit. Only the plan changes, nothing is
-// switched; a pass that fails or is worse keeps the plan before it.
+// Custom extension: the peak shaving reserve in the optimizer's plan. The plan is
+// solved with the reserve (and start soc) as minimum first; where it leaves peaks
+// uncovered or the battery is below that floor now, the floor becomes a minimum
+// per slot that follows the fork and the plan is solved again with the battery's
+// own minimum. Only the plan changes; a pass that fails or is worse keeps the
+// plan before it.
+// Why: wiki fork/optimizer.md, Eingaben.
 
 import (
 	"context"
@@ -77,9 +72,9 @@ func at(v []float32, i int) float32 {
 	return 0
 }
 
-// gridCharge is the energy grid charging stores in slot i: the charge power,
-// with peak shaving only what fits below the limit on top of the demand (ev:
-// what the vehicles charge), not at all while the demand exceeds it
+// gridCharge is the energy grid charging stores in slot i: the charge power, with
+// peak shaving only what fits below the limit on top of the demand, not at all
+// while the demand exceeds it
 func (p lmPlan) gridCharge(ts optimizer.TimeSeries, bat optimizer.BatteryConfig, i int, ev []float32) float32 {
 	h := float32(ts.Dt[i]) / 3600
 	share := p.share
@@ -107,9 +102,8 @@ func (p lmPlan) gridCharge(ts optimizer.TimeSeries, bat optimizer.BatteryConfig,
 	return power * h * p.etaC
 }
 
-// chargeStep is the stored energy after slot i of grid charging from en: while
-// a peak pauses it, the battery covers what exceeds the limit, above the
-// reserve it runs freely
+// chargeStep is the stored energy after slot i of grid charging from en: while a
+// peak pauses it the battery covers what exceeds the limit
 func (p lmPlan) chargeStep(ts optimizer.TimeSeries, bat optimizer.BatteryConfig, i int, en float32, ev []float32) float32 {
 	h := float32(ts.Dt[i]) / 3600
 	if net := at(ts.Gt, i) - at(ts.Ft, i) + at(ev, i); p.limit > 0 && net > p.limit*h {
@@ -124,8 +118,7 @@ func (p lmPlan) chargeStep(ts optimizer.TimeSeries, bat optimizer.BatteryConfig,
 }
 
 // chargeLevels is the stored energy after each slot from `from` on while grid
-// charging from en runs up to goal, as the fork charges, and the slot it gets
-// there; -1 if it never does within the horizon
+// charging runs up to goal, and the slot it gets there (-1 if never)
 func (p lmPlan) chargeLevels(ts optimizer.TimeSeries, bat optimizer.BatteryConfig, from int, en, goal float32, ev []float32) ([]float32, int) {
 	var levels []float32
 	for i := from; i < len(ts.Dt); i++ {
@@ -192,9 +185,9 @@ func (p lmPlan) floor(req *optimizer.OptimizationInput, home int, res *optimizer
 	}
 	ev := others(res, home, n)
 
-	// z follows the battery as the fork runs it. Above the floor it is the plan
-	// less what the fork spent on peaks the plan leaves uncovered (short);
-	// below it only what exceeds the limit leaves the battery.
+	// z follows the battery as the fork runs it: above the floor the plan less what
+	// the fork spent on peaks the plan leaves uncovered (short); below it only what
+	// exceeds the limit leaves the battery.
 	z, short := bat.SInitial, float32(0)
 	below := z < p.target-1
 	lowered := false
@@ -499,10 +492,8 @@ func (site *Site) lmOptimizerPasses(client *optimizer.ClientWithResponses, req *
 	site.lmSocChargePass(ctx, client, req, home, p, floor, res)
 }
 
-// coarse maps the grid goals onto the slots of the request: the plan is made on
-// quarter hours (after a partial first slot), the optimizer gets clock
-// hours beyond 48 hours (coarsenHorizon). A goal goes to the slot its quarter
-// hour ends in.
+// coarse maps the grid goals onto the slots of the request (quarter hours, clock
+// hours beyond 48 hours); a goal goes to the slot its quarter hour ends in.
 func (p lmPlan) coarse(dt []int) lmPlan {
 	if len(dt) == 0 || len(p.grid) == 0 {
 		return p

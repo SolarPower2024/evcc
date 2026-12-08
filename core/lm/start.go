@@ -1,13 +1,9 @@
 package lm
 
 // Starting loads: what a load was granted and does not draw yet still counts in
-// the circuit. A car takes up to a minute to draw its full current after it was
-// given it. Until then the circuit measures the old value, and the next load
-// would be granted the same gap.
-//
-// A grant is noted by the load once its request is decided (NoteStart), not by
-// the requests themselves: a loadpoint's current and power checks are only
-// combined afterwards, and a load that ends up off reserves nothing.
+// the circuit. A grant is noted by the load once its request is decided
+// (NoteStart), as a load that ends up off reserves nothing.
+// Why: wiki fork/lm-circuit-and-overview.md, Anlauf-Reserve.
 
 import (
 	"math"
@@ -62,10 +58,9 @@ func (m *Manager) startNow() time.Time {
 	return m.clock()
 }
 
-// NoteStart records what load l on circuit c was finally granted: its current
-// and its power, 0 for off. Off ends the reserve. A grant above the highest one
-// since the load went on by more than the slack starts the time anew; the same
-// grant again, or one that goes down and back up, does not.
+// NoteStart records what load l on circuit c was finally granted (0 = off, which
+// ends the reserve). Only a grant above the highest one since the load went on by
+// more than the slack starts the time anew.
 func (m *Manager) NoteStart(l Load, c api.Circuit, current, power float64) {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
@@ -111,8 +106,7 @@ type pendingStart struct {
 }
 
 // pendingStarts returns the other loads on a limit shared with c whose grant is
-// still running. A grant that ran out stays recorded, so the same grant again
-// does not start the time anew; it ends with off or Forget.
+// still running. An expired grant stays recorded until off or Forget.
 func (m *Manager) pendingStarts(c api.Circuit, self Load) []pendingStart {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
@@ -137,11 +131,8 @@ func (m *Manager) pendingStarts(c api.Circuit, self Load) []pendingStart {
 	return res
 }
 
-// drawn returns what a starting load draws as a level of the circuit sees it. A
-// level with a meter measures what flows: a load drawing hardly any power draws
-// no current, whatever it reports (a charger without phase currents reports its
-// offer). A level without a meter adds up what the loads report, so the offer
-// counts there already.
+// drawn returns what a starting load draws as a level of the circuit sees it: a
+// level with a meter measures what flows, one without adds up what loads report.
 func (p pendingStart) drawn(level api.Circuit) (power, current float64) {
 	power = p.load.GetChargePower()
 	if level.HasMeter() && power < startSlackPower {
@@ -181,10 +172,9 @@ func levelReserve(list []pendingStart, level api.Circuit) (power, current float6
 	return power, current
 }
 
-// StartReserve returns the power and current that other loads were granted and
-// do not draw yet, on the levels load l on circuit c shares with them; the
-// tightest level of the chain counts most, here the sum over the chain's
-// competitors is given, for the log. It only reads.
+// StartReserve returns the power and current other loads were granted and do not
+// draw yet on the levels l shares with them (sum over the chain, for the log).
+// It only reads.
 func (m *Manager) StartReserve(l Load, c api.Circuit) (power, current float64) {
 	if c == nil {
 		return 0, 0
@@ -207,8 +197,7 @@ func (m *Manager) StartReserve(l Load, c api.Circuit) (power, current float64) {
 }
 
 // startCap returns the highest value a request may get with the starting loads'
-// rest counted on every level of c's chain they draw through; +Inf without a
-// limiting level. Read straight from the levels, so nothing is logged.
+// rest counted on every level of c's chain; +Inf without a limiting level.
 func (m *Manager) startCap(c api.Circuit, self Load, old float64, isPower bool) float64 {
 	list := m.pendingStarts(c, self)
 	if len(list) == 0 {

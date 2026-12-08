@@ -1,11 +1,9 @@
 package lm
 
-// Absences and trips of a vehicle. An entry says when the vehicle is away
-// (once or on weekdays), optionally how far it goes. The distance is turned into
-// battery percent with a consumption (km per percent) and becomes a goal at the
-// departure: arrival reserve plus the percent of the trip, at most 100. Without
-// distance an entry only marks the absence. See core/loadpoint_trip.go and
-// core/site_trips.go.
+// Absences and trips of a vehicle. An entry says when the vehicle is away and
+// optionally how far it goes; the distance becomes a goal at the departure
+// (arrival reserve plus the trip's percent, at most 100). See
+// core/loadpoint_trip.go and core/site_trips.go.
 
 import (
 	"errors"
@@ -55,10 +53,9 @@ const (
 // Occasions is the list of valid occasions
 var Occasions = []string{OccasionWork, OccasionShopping, OccasionLeisure, OccasionTrip, OccasionOther}
 
-// Trip is one entry of the list of a vehicle. A repeating entry has Weekdays,
-// Time and EndTime (the return is the next EndTime after the departure, so after
-// midnight if it is not later than Time); a single one has Start and End and may
-// last days.
+// Trip is one entry of a vehicle's list. A repeating entry has Weekdays, Time and
+// EndTime (the return is the next EndTime after the departure); a single one has
+// Start and End and may last days.
 type Trip struct {
 	Id         int       `json:"id"`
 	Occasion   string    `json:"occasion"`
@@ -349,9 +346,8 @@ type Drive struct {
 }
 
 // Drives returns the drives between consecutive sessions that began since: the
-// difference of the odometers and the soc left at the end of one session less the
-// soc at the start of the next. A pair with a value missing or no distance or no
-// percent is no drive.
+// odometer difference and the soc left at the end less the soc at the start of the
+// next. A pair with a missing value is no drive.
 func Drives(points []SessionPoint, since time.Time) []Drive {
 	list := slices.Clone(points)
 	sort.SliceStable(list, func(i, j int) bool { return list[i].At.Before(list[j].At) })

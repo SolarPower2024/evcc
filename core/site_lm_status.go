@@ -1,9 +1,8 @@
 package core
 
-// Custom extension: the load management overview in the ui (Mehr →
-// Lastmanagement). Published once per cycle: every load on a circuit with what
-// it is doing and why, the state of battery grid charging, and the event log of
-// package lm. Circuit power and the peak shaving values are published elsewhere.
+// Custom extension: the load management overview in the ui (Mehr → Lastmanagement),
+// published once per cycle: every load on a circuit with what it is doing and why,
+// the battery grid charging state and the event log of package lm.
 
 import (
 	"time"

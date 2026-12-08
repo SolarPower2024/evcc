@@ -1,28 +1,13 @@
 package core
 
-// Custom extension: the fork's settings as optimizer inputs, see
-// site_optimizer_gate.go for the gate the automatic mode passes.
-//
-// Inputs, not overrides: what the optimizer has to respect goes into its
-// request, so its plan already contains it, in the advisory as well as in the
-// automatic mode:
-//
-//   - peak shaving: the peak limit as hard grid import limit, the reserve as
-//     the home battery's minimum soc; below it the battery only covers peaks,
-//     see site_optimizer_reserve_pass.go
-//   - soc-based grid charging: the start soc as minimum soc; while charging
-//     runs the stop soc as goal once charged, with peak shaving only with the
-//     room below the limit; where it starts later see site_optimizer_soc_pass.go
-//   - grid charging the load management currently refuses is not offered
-//     (charge_from_grid off)
-//   - load management: a loadpoint plans with at most its circuits' power and
-//     current, and the priorities rank the batteries (c_priority)
-//   - snow on pv: no solar yield, see site_snow.go
-//   - a price tariff set as planner tariff is the grid price the optimizer
-//     plans with, statistics keep the grid tariff
-//
-// Without circuits, peak shaving, soc-based grid charging and snow on pv the request is
-// unchanged.
+// Custom extension: the fork's settings as optimizer inputs (not overrides), so
+// its plan already contains them, see site_optimizer_gate.go for the gate of the
+// automatic mode. Inputs: peak shaving (import limit, reserve as minimum soc),
+// soc-based grid charging (start soc as minimum, stop soc as goal), grid charging
+// load management refuses (charge_from_grid off), circuits and priorities,
+// snow on pv, and the planner tariff. Without circuits, peak shaving, soc-based
+// grid charging and snow on pv the request is unchanged.
+// Why: wiki fork/optimizer.md, Eingaben.
 
 import (
 	"time"
@@ -57,11 +42,8 @@ func optimizerPriority(prio int) int {
 	}
 }
 
-// optimizerGridTariff returns the tariff the optimizer plans the grid price
-// with: a price tariff set as planner tariff that has rates, else the grid
-// tariff as upstream.
-// Lets a fixed planning price above the real one make discharging pay where the
-// real prices are too close to the feed-in price.
+// optimizerGridTariff returns the tariff the optimizer plans the grid price with:
+// a price tariff set as planner tariff that has rates, else the grid tariff.
 func (site *Site) optimizerGridTariff() api.Tariff {
 	site.RLock()
 	defer site.RUnlock()
@@ -85,8 +67,8 @@ func (site *Site) optimizerGridTariff() api.Tariff {
 }
 
 // lmPrecondition caps the late charging window evcc adds to the home draw at what
-// the circuits of the loadpoint let it charge, like its demand below. It returns
-// the remaining window per slot in Wh: the vehicle's own charging, not home draw.
+// the loadpoint's circuits let it charge; it returns the remaining window per slot
+// in Wh (the vehicle's own charging, not home draw).
 func (site *Site) lmPrecondition(req *optimizer.OptimizationInput, batteries []optimizerBattery, lmActive bool) []float32 {
 	ts := &req.TimeSeries
 	res := make([]float32, len(ts.Gt))
@@ -271,9 +253,8 @@ func (site *Site) applyLmBatteryInputs(bat *optimizer.BatteryConfig, req *optimi
 	if socOn && bat.ChargeFromGrid {
 		floor = max(floor, wh(start))
 
-		// while it runs the charge as the fork does it, slot by slot up to the
-		// stop soc, so the plan charges now as well; where it starts later is
-		// found by a second pass, see site_optimizer_soc_pass.go
+		// while it runs, charge as the fork does, slot by slot up to the stop soc; where
+		// it starts later is found by the second pass, see site_optimizer_soc_pass.go
 		if goal := min(wh(stop), top); running && goal > bat.SInitial {
 			if levels, i := plan.chargeLevels(req.TimeSeries, *bat, 0, bat.SInitial, goal, nil); i >= 0 {
 				if plan.limit <= 0 {
@@ -288,9 +269,8 @@ func (site *Site) applyLmBatteryInputs(bat *optimizer.BatteryConfig, req *optimi
 		}
 	}
 
-	// one-time grid charging: the target by the chosen time, or as early as
-	// the charge power can reach it, see site_lm_once.go. With peak shaving
-	// only what the room below the limit allows.
+	// one-time grid charging, see site_lm_once.go; with peak shaving only what the
+	// room below the limit allows
 	if o := site.gridChargeOnce(); o.Target > 0 && bat.ChargeFromGrid {
 		if goal := min(wh(o.Target), top); goal > bat.SInitial {
 			// right away, also once the time has passed
@@ -406,10 +386,9 @@ func (site *Site) peakShavingConfigured() (bool, float64, float64) {
 }
 
 // lmGridChargeBlocked reports without side effects whether grid charging is
-// currently refused: held off after load management shed it, or without a
-// known charge power on a circuit, without the phases a current limit needs or
-// on a circuit that is gone. A peak pausing it is not: that holds only
-// while the demand exceeds the limit, which the import limit already plans.
+// currently refused: held off after a shed, without a known charge power on a
+// circuit, without the phases a current limit needs, or on a circuit that is gone.
+// A peak pausing it is not (the import limit already plans that).
 func (site *Site) lmGridChargeBlocked() bool {
 	// refused every cycle until the user sets the phases or the name is removed
 	if site.circuitOrphan() || site.phasesMissing() {

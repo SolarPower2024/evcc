@@ -1,12 +1,10 @@
 package core
 
-// Custom extension: what battery grid charging goes by. evcc charges below a
-// price limit (dynamic tariff), the fork charges between a start and a stop soc.
-// The choice decides which of the two the battery page shows and, when it is
-// made, ends the other one: soc clears evcc's price limit, price switches the
-// soc-based charging off (its thresholds stay). Both leaves everything as it is,
-// it is the default. Nothing is cleared or switched at the start, only by the
-// choice itself.
+// Custom extension: what battery grid charging goes by (evcc: price limit, fork:
+// start and stop soc). The choice decides which the battery page shows and ends
+// the other: soc clears evcc's price limit, price switches the soc-based charging
+// off (thresholds stay), both leaves everything as it is (default). Nothing is
+// cleared at the start, only by the choice itself.
 
 import (
 	"errors"
@@ -75,9 +73,8 @@ func (site *Site) SetBatteryGridChargeMode(mode string) error {
 
 	switch mode {
 	case gridModeSoc:
-		// evcc's own setter body: the limit is cleared also while the optimizer
-		// is automatic, where it only reads as unset. Without battery control
-		// there is no limit to clear.
+		// evcc's own setter body: the limit is cleared also while the optimizer is
+		// automatic; without battery control there is no limit to clear.
 		if err := site.setBatteryGridChargeLimit(nil); err != nil && !errors.Is(err, ErrBatteryControlNotAvailable) {
 			return err
 		}

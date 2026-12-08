@@ -1,8 +1,7 @@
 package profile
 
-// Package profile holds battery profiles: named sets of settings, e.g. summer and winter, applied with
-// one click on the battery page. A value left out (nil) is not touched when the
-// profile is applied. The profiles are set up in the ui under
+// Package profile holds battery profiles: named sets of settings applied with one
+// click on the battery page. A value left out (nil) is not touched. Set up under
 // Lastmanagement-Details → Profile, see core/site_lm_profiles.go. It has no
 // dependencies, so the site api can use it without an import cycle.
 

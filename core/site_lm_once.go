@@ -1,17 +1,11 @@
 package core
 
-// Custom extension: one-time grid charging up to a soc.
-//
-// Started by hand on the battery page, it grid-charges the home battery once up
-// to the chosen soc and then switches itself off. Either right away, or by a
-// time of day at the cheapest slots before it, chosen by the upstream planner
-// from the planner tariff. It survives a restart and can be cancelled. It is
-// independent of the soc-based grid charging and passes the same gate (peak,
-// circuit, charge power setpoint).
-//
-// With the optimizer in automatic mode it is an optimizer input instead: the
-// target soc as goal, right away at the earliest step the allowed charge power
-// can reach it, or at the chosen time. See site_optimizer_lm.go.
+// Custom extension: one-time grid charging up to a soc. Started by hand on the
+// battery page, it grid-charges the home battery once to the chosen soc and then
+// switches itself off, right away or by a time of day at the cheapest slots before
+// it. It passes the same gate as the soc-based grid charging. With the optimizer in
+// automatic mode it is an optimizer input instead, see site_optimizer_lm.go.
+// Why: wiki fork/grid-charging.md, Einmalig laden.
 
 import (
 	"errors"
@@ -54,8 +48,7 @@ func (site *Site) publishGridChargeOnce(o gridChargeOnce) {
 const maxGridChargeOnceAhead = 48 * time.Hour
 
 // maxGridChargeOnceLate is how long after its time an order still charges right
-// away: a restart or an outage in the night, or the peak gate holding the
-// charging back until then. An order later than that is ended.
+// away (restart, outage, held back by the peak gate); a later order is ended.
 const maxGridChargeOnceLate = 2 * time.Hour
 
 // onceExpired reports whether an order by a time is past it by more than
@@ -92,8 +85,7 @@ func (site *Site) setGridChargeOnce(o gridChargeOnce) {
 }
 
 // updateGridChargeOnce is setGridChargeOnce for the cycle: it writes next only
-// while the order still is prev (target, time and active), so that a change by
-// the user between the cycle's read and its write is not overwritten
+// while the order still is prev, so a change by the user meanwhile is kept.
 func (site *Site) updateGridChargeOnce(prev, next gridChargeOnce) bool {
 	s := site.lms()
 
