@@ -400,7 +400,7 @@ func TestOmniProtectionLimitRounding(t *testing.T) {
 				ha.mu.Unlock()
 			}
 
-			require.True(t, sc.site.omniWriteLimit(conn, tc.entity, tc.watts, "", true))
+			require.True(t, sc.site.omniWriteLimit(conn, tc.entity, tc.watts, "", true, false))
 			assert.Equal(t, []string{"set_value " + tc.entity + " " + tc.want}, ha.take())
 			assert.Equal(t, tc.want, ha.get(tc.entity), "the entity follows")
 		})
@@ -421,7 +421,7 @@ func TestOmniLimitRiseNeedsDemand(t *testing.T) {
 			conn := s.conn
 
 			// the sign of life of the quarter hour is written (BYD), not part of this
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 3000, "", true))
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 3000, "", true, false))
 			ha.take()
 
 			demand := func(w float64, lost bool) {
@@ -432,27 +432,27 @@ func TestOmniLimitRiseNeedsDemand(t *testing.T) {
 
 			// far below the limit in the entity: the rise changes nothing, not written
 			demand(500, false)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true))
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
 			assert.Empty(t, ha.take())
 			assert.Equal(t, "3000", ha.get(haProtLimit))
 
 			// written without the gate (shutdown) and without meter values
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", false))
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", false, false))
 			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 			ha.set(haProtLimit, "3000")
 			demand(500, true)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true))
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
 			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 
 			// near the limit in the entity: written
 			ha.set(haProtLimit, "3000")
 			demand(1000, false)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true))
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
 			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 
 			// a falling limit right away, whatever the demand
 			demand(0, false)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 4000, "", true))
+			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 4000, "", true, false))
 			assert.Equal(t, []string{"set_value " + haProtLimit + " 4000"}, ha.take())
 		})
 	}

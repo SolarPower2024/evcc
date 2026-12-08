@@ -279,6 +279,9 @@ export interface LmState {
   peakShavingWindowSwitch?: string;
   /** Forced mode evcc holds on a marstek battery, empty = not controlling. */
   peakShavingManual?: "" | "None" | "Charge" | "Discharge";
+  peakShavingMarstekControl?: "manual" | "request";
+  peakShavingRequestEntity?: string;
+  peakShavingRequestPowerEntity?: string;
   /** Average grid power in W of the running 15 minute metering window. */
   peakShavingWindowAvg?: number;
   /** Grid power that keeps the window's average at the limit, in W. */

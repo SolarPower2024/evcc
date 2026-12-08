@@ -81,6 +81,12 @@ func (site *Site) releasePeak() {
 	s.mu.Unlock()
 
 	if typ == batteryTypeMarstek {
+		if site.omniRequestMode() && !site.releaseRequest() {
+			// no limit either: it would renew the sign of life of the request left
+			site.log.INFO.Println("peak shaving: the request stays, the controller lets go without the sign of life")
+			return
+		}
+
 		if !site.releaseOmni() {
 			site.log.INFO.Println("peak shaving: the manual control stays on, released with the next start")
 		}
@@ -89,7 +95,7 @@ func (site *Site) releasePeak() {
 
 		if protOwned && limitEntity != "" && limit > 0 {
 			if conn, err := site.haConnection(); err == nil {
-				site.omniWriteLimit(conn, limitEntity, limit, omniLimitBasis(limitBasisNoWindow, limit), false)
+				site.omniWriteLimit(conn, limitEntity, limit, omniLimitBasis(limitBasisNoWindow, limit), false, false)
 			}
 		}
 

@@ -15,18 +15,21 @@ const (
 	PeakShaving                     = "peakShaving"
 	PeakShavingLimit                = "peakShavingLimit" // published only, the limit is evcc's, see core/site_peak_limit.go
 	PeakShavingReserve              = "peakShavingReserve"
-	PeakShavingOwned                = "peakShavingOwned"        // evcc holds the battery: the manual control (marstek), not published
-	PeakShavingBatteryType          = "peakShavingBatteryType"  // byd or marstek, see core/site_peak_omni.go
-	PeakShavingManualEntity         = "peakShavingManualEntity" // Home Assistant switch of the manual control (marstek)
-	PeakShavingModeEntity           = "peakShavingModeEntity"   // Home Assistant select of the forced mode (marstek)
-	PeakShavingManual               = "peakShavingManual"       // published: the forced mode evcc holds, empty = not controlling
-	PeakShavingProtSwitch           = "peakShavingProtSwitch"   // Home Assistant switch of the external peak shaving (marstek: Omnibattery, byd: evcc Peak Fronius)
-	PeakShavingProtLimit            = "peakShavingProtLimit"    // number entity of its limit
-	PeakShavingProtSoc              = "peakShavingProtSoc"      // number entity of its soc threshold
-	PeakShavingProtOwned            = "peakShavingProtOwned"    // evcc turned its peak shaving on, not published
-	PeakShavingHoldSoc              = "peakShavingHoldSoc"      // its soc threshold before the optimizer's hold raised it, not published
-	PeakShavingWindowSource         = "peakShavingWindowSource" // who measures the 15 minute window: evcc or ha, see core/site_peak_window.go
-	PeakShavingWindowSwitch         = "peakShavingWindowSwitch" // optional Home Assistant switch of the window
+	PeakShavingOwned                = "peakShavingOwned"              // evcc holds the battery: the manual control (marstek), not published
+	PeakShavingBatteryType          = "peakShavingBatteryType"        // byd or marstek, see core/site_peak_omni.go
+	PeakShavingManualEntity         = "peakShavingManualEntity"       // Home Assistant switch of the manual control (marstek)
+	PeakShavingModeEntity           = "peakShavingModeEntity"         // Home Assistant select of the forced mode (marstek)
+	PeakShavingManual               = "peakShavingManual"             // published: the forced mode evcc holds, empty = not controlling
+	PeakShavingMarstekControl       = "peakShavingMarstekControl"     // how a marstek is driven: manual (manual control, forced mode) or request, see core/site_peak_request.go
+	PeakShavingRequestEntity        = "peakShavingRequestEntity"      // Home Assistant select of the request (marstek, request)
+	PeakShavingRequestPowerEntity   = "peakShavingRequestPowerEntity" // Home Assistant number of the grid charge power (marstek, request)
+	PeakShavingProtSwitch           = "peakShavingProtSwitch"         // Home Assistant switch of the external peak shaving (marstek: Omnibattery, byd: evcc Peak Fronius)
+	PeakShavingProtLimit            = "peakShavingProtLimit"          // number entity of its limit
+	PeakShavingProtSoc              = "peakShavingProtSoc"            // number entity of its soc threshold
+	PeakShavingProtOwned            = "peakShavingProtOwned"          // evcc turned its peak shaving on, not published
+	PeakShavingHoldSoc              = "peakShavingHoldSoc"            // its soc threshold before the optimizer's hold raised it, not published
+	PeakShavingWindowSource         = "peakShavingWindowSource"       // who measures the 15 minute window: evcc or ha, see core/site_peak_window.go
+	PeakShavingWindowSwitch         = "peakShavingWindowSwitch"       // optional Home Assistant switch of the window
 	PeakShavingActive               = "peakShavingActive"
 	PeakShavingChargePower          = "peakShavingChargePower"
 	PeakShavingChargePowerEffective = "peakShavingChargePowerEffective"

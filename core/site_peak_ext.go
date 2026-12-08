@@ -74,13 +74,10 @@ func (site *Site) peakConfigured() bool {
 func (site *Site) applyOmniProtection() {
 	s := site.peak()
 
-	// before s.mu, it takes that lock
-	byd := !site.omniType()
-
 	s.mu.Lock()
 	configured := site.batteryConfigured()
 	want := s.enabled && s.configured() && configured
-	keepAlive := !want && byd && s.protLimit != "" && configured
+	keepAlive := !want && s.signOfLife() && s.protLimit != "" && configured
 	owned, raised, sw, limitEntity, socSet := s.protOwned, s.holdSoc > 0, s.protSwitch, s.protLimit, s.protSocSet
 	threshold := s.effectiveReserve()
 
@@ -99,8 +96,8 @@ func (site *Site) applyOmniProtection() {
 		if keepAlive {
 			// the sign of life is the limit of the setting as well, so the window switch is set here too
 			if conn, err := site.haConnection(); site.logWrite(site.extName()+" connect", "connect", err) {
-				limit, basis := site.extLimit(conn, peakLimit, allowed, running)
-				site.omniWriteLimit(conn, limitEntity, limit, basis, true)
+				limit, basis, exact := site.extLimit(conn, peakLimit, allowed, running)
+				site.omniWriteLimit(conn, limitEntity, limit, basis, true, exact)
 			}
 		}
 
@@ -125,8 +122,8 @@ func (site *Site) applyOmniProtection() {
 		return
 	}
 
-	limit, basis := site.extLimit(conn, peakLimit, allowed, running)
-	if !site.omniWriteLimit(conn, limitEntity, limit, basis, true) {
+	limit, basis, exact := site.extLimit(conn, peakLimit, allowed, running)
+	if !site.omniWriteLimit(conn, limitEntity, limit, basis, true, exact) {
 		return
 	}
 
@@ -160,10 +157,11 @@ const omniRiseMargin = 2000.0
 
 // omniWriteLimit writes the limit, in whole watts, fitted to the entity and rounded down,
 // when it is below the limit in the entity or at least minOmniLimitRise above it; a rise only
-// once the demand comes near the limit (omniRiseNeeded) if gated. Below the entity's minimum
+// once the demand comes near the limit (omniRiseNeeded) if gated. exact (the window measured
+// in Home Assistant, the peak limit is written) writes every change. Below the entity's minimum
 // the minimum is written. An entity that cannot be read is not written. BYD never gets less
 // than minBydLimit, see bydLimitRule. basis says in the log why the limit is what it is.
-func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit float64, basis string, gated bool) bool {
+func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit float64, basis string, gated, exact bool) bool {
 	r, current, err := numberState(conn, entity)
 	if !site.logWrite("peak shaving limit read", "read "+entity, err) {
 		return false
@@ -172,8 +170,8 @@ func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, 
 	floor, byd, due := site.bydLimitRule()
 
 	limit = r.Fit(math.Floor(max(limit, floor)), false)
-	if v, perr := strconv.ParseFloat(current, 64); perr == nil && limit >= v &&
-		(limit < v+minOmniLimitRise || gated && !site.omniRiseNeeded(v)) && !(byd && (v == 0 || due)) {
+	if v, perr := strconv.ParseFloat(current, 64); perr == nil && !(byd && (v == 0 || due)) &&
+		(limit == v || !exact && limit > v && (limit < v+minOmniLimitRise || gated && !site.omniRiseNeeded(v))) {
 		// nothing to write, the entity shows the limit: an earlier failed write is over, see peakStatus
 		site.logWrite("peak shaving limit", "limit in place", nil)
 		return true

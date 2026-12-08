@@ -750,7 +750,7 @@ field *Entladeregler* with it). evcc is the input, as for a Marstek:
   (`TestBydLimitEveryQuarter`), never less than 100 W, and again when the entity
   shows 0 (an older integration set it to 0 at the start of every quarter hour),
   which a rise of less than 500 W would not otherwise
-  (`TestBydLimitSignOfLife`); the Marstek has no such rule. evcc writes it in every cycle as long as the limit entity is set and a
+  (`TestBydLimitSignOfLife`); a Marstek only when driven through the request. evcc writes it in every cycle as long as the limit entity is set and a
   battery is configured, peak shaving on or off and whatever the battery mode is,
   as the integration would take evcc as gone otherwise
   (`TestBydLimitWithoutPeakShaving`).
@@ -764,6 +764,22 @@ field *Entladeregler* with it). evcc is the input, as for a Marstek:
 - The reserve steps are 5 % for this type, the hysteresis a fixed 2 %, the band of the
   integration (`bydHysteresis`). Code in `core/site_peak_byd.go`; no new hook.
 
+**Marstek driven through the request** (*Netzladen (nur Marstek) → Ansteuerung*,
+`peakShavingMarstekControl`: `manual`, the default, as above, or `request`). For the
+Marstek-Steuerung 2.0.1 (Omnibattery fork) evcc writes, before the limit, its *request*
+(`select.`/`input_select.` offering `normal`, `grid_charge`, `hold`, checked when set)
+and the *grid charge power* (`number.`/`input_number.`, the charge output instead of the
+one of *Batterie → Netzladen*): grid charging with a setpoint writes the power, then
+`grid_charge`; a hold of evcc's battery mode `hold`; otherwise `normal`, then the power 0
+(`TestOmniRequestGridCharge`, `TestOmniRequestHold`, `TestOmniRequestBeforeLimit`). No
+manual control, no forced mode, and the optimizer's hold raises no threshold
+(`TestOmniRequestOptimizerHoldKeepsThreshold`). The limit is the sign of life as for BYD,
+once per quarter hour, also without peak shaving (`TestOmniRequestSignOfLife`). Switching
+the way, the battery type or an entity hands back first (manual control and a raised
+threshold, or `normal` and 0), else refused (`TestOmniRequestSwitchControl`,
+`TestOmniRequestTypeChange`); stopping sets `normal` and 0 (`TestOmniRequestShutdown`). While the request cannot be set, no limit is written, so the sign of life does not keep an old `grid_charge` acting (`TestOmniRequestFailedNoSignOfLife`, `TestOmniRequestShutdownFails`).
+Code in `core/site_peak_request.go`; no new hook.
+
 As a Marstek does not go below 11 % soc, the soc selects of *Netzladen nach SoC*
 offer 15 % down to 11 % in 1 % steps for this type and nothing lower; the peak
 reserve starts at 20 % (Omnibattery's lowest threshold), in 5 % steps; BYD keeps
@@ -775,6 +791,11 @@ POST   /api/peakshavingmanualentity/{entity}
 DELETE /api/peakshavingmanualentity
 POST   /api/peakshavingmodeentity/{entity}
 DELETE /api/peakshavingmodeentity
+POST   /api/peakshavingmarstekcontrol/{manual|request}
+POST   /api/peakshavingrequestentity/{entity}
+DELETE /api/peakshavingrequestentity
+POST   /api/peakshavingrequestpowerentity/{entity}
+DELETE /api/peakshavingrequestpowerentity
 POST   /api/peakshavingprotswitch/{entity}
 DELETE /api/peakshavingprotswitch
 POST   /api/peakshavingprotlimit/{entity}
@@ -792,7 +813,8 @@ power still allowed in evcc's window, as above. With `ha` the controller measure
 the window itself (Omnibattery 2.0: switch *Peak-Limit als 15-Min-Mittel* on the
 real grid meter; evcc Peak Fronius: switch *15-min-Fenster selbst rechnen*) and evcc
 writes the peak limit as is, otherwise the window would count twice
-(`TestPeakWindowHAWritesPeakLimit`); the sign of life and the write rules stay
+(`TestPeakWindowHAWritesPeakLimit`), exactly: every change, without the 500 W and
+demand rule for a rise (`TestPeakWindowHAWritesExactly`); the sign of life stays
 (`TestPeakWindowHAKeepAlive`). Inside, evcc keeps its window for grid charging,
 the optimizer's gate, the month's peak, statistics and display. Optional
 `peakShavingWindowSwitch` (`switch.`/`input_boolean.`): evcc turns it on with `ha`

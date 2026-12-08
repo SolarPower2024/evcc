@@ -83,6 +83,12 @@ type peakState struct {
 	modeEntity   string // select of the forced mode
 	omniShown    string // the forced mode published, empty = not controlling
 
+	// the request instead of manual control and forced mode, see site_peak_request.go
+	marstekControl     string // "" and manual, or request
+	requestEntity      string // select of the request
+	requestPowerEntity string // number of the grid charge power, the charge output then
+	requestShown       string // the request last seen written, for the log
+
 	protSwitch string              // switch of the external peak shaving
 	protLimit  string              // number entity of its limit, see omniWriteLimit
 	bydWritten time.Time           // the limit last written to the integration (BYD), see bydLimitRule
@@ -189,6 +195,7 @@ func (site *Site) restorePeakSettings() {
 		s.modeEntity = v
 		s.mu.Unlock()
 	}
+	site.restoreMarstekRequest()
 	if v, err := settings.Bool(keys.PeakShavingOwned); err == nil {
 		s.mu.Lock()
 		s.owned = v
@@ -255,12 +262,13 @@ func (site *Site) peakURI() (string, error) {
 	return "", errors.New("no Home Assistant connection: only available in the Home Assistant add-on")
 }
 
-// rebuildChargeSetter resolves the grid charge power output from its entity
+// rebuildChargeSetter resolves the grid charge power output from its entity, the one of
+// the request for a Marstek driven by it, see chargeOutput
 func (site *Site) rebuildChargeSetter() error {
 	s := site.peak()
 
 	s.mu.Lock()
-	entity := s.chargeEntity
+	entity := s.chargeOutput()
 	s.mu.Unlock()
 
 	var set func(float64) error
@@ -602,6 +610,11 @@ func (site *Site) writeChargeValue(value float64) {
 	// the battery type Marstek is written by applyOmni; without manual control and mode the
 	// power is not sent at all, the log says why once
 	if site.omniType() {
+		// the request warns itself, see applyOmniRequest
+		if site.omniRequestMode() {
+			return
+		}
+
 		enabled := site.omniEnabled()
 
 		s.mu.Lock()

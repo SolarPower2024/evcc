@@ -76,40 +76,94 @@
 				/>
 			</FormRow>
 
-			<!-- grid charging of a Marstek: the manual control and the mode, see core/site_peak_omni.go -->
+			<!-- grid charging of a Marstek: the manual control and the mode (site_peak_omni.go) or
+			the request (site_peak_request.go) -->
 			<template v-if="batteryType === 'marstek'">
 				<h6 class="mt-4 mb-3" data-testid="peakshaving-gridcharge-title">
 					{{ $t("config.peakshaving.gridChargeTitle") }}
 				</h6>
 				<FormRow
-					id="peakShavingManualEntity"
-					:label="$t('config.peakshaving.manualEntityLabel')"
-					:help="$t('config.peakshaving.manualEntityHelp')"
+					id="peakShavingMarstekControl"
+					:label="$t('config.peakshaving.marstekControlLabel')"
+					:help="$t('config.peakshaving.marstekControlHelp')"
 				>
-					<input
-						id="peakShavingManualEntity"
-						v-model="manualEntity"
-						type="text"
-						class="form-control"
-						placeholder="switch.marstek_venus_battery_manual_mode"
-						data-testid="peakshaving-manual-entity"
-					/>
+					<select
+						id="peakShavingMarstekControl"
+						v-model="marstekControl"
+						class="form-select"
+						data-testid="peakshaving-marstek-control"
+					>
+						<option value="manual">
+							{{ $t("config.peakshaving.marstekControlManual") }}
+						</option>
+						<option value="request">
+							{{ $t("config.peakshaving.marstekControlRequest") }}
+						</option>
+					</select>
 				</FormRow>
 
-				<FormRow
-					id="peakShavingModeEntity"
-					:label="$t('config.peakshaving.modeEntityLabel')"
-					:help="$t('config.peakshaving.modeEntityHelp')"
-				>
-					<input
+				<template v-if="marstekControl === 'request'">
+					<FormRow
+						id="peakShavingRequestEntity"
+						:label="$t('config.peakshaving.requestEntityLabel')"
+						:help="$t('config.peakshaving.requestEntityHelp')"
+					>
+						<input
+							id="peakShavingRequestEntity"
+							v-model="requestEntity"
+							type="text"
+							class="form-control"
+							placeholder="select.omnibattery_evcc_request"
+							data-testid="peakshaving-request-entity"
+						/>
+					</FormRow>
+
+					<FormRow
+						id="peakShavingRequestPowerEntity"
+						:label="$t('config.peakshaving.requestPowerEntityLabel')"
+						:help="$t('config.peakshaving.requestPowerEntityHelp')"
+					>
+						<input
+							id="peakShavingRequestPowerEntity"
+							v-model="requestPowerEntity"
+							type="text"
+							class="form-control"
+							placeholder="number.omnibattery_evcc_grid_charge_power"
+							data-testid="peakshaving-request-power-entity"
+						/>
+					</FormRow>
+				</template>
+				<template v-else>
+					<FormRow
+						id="peakShavingManualEntity"
+						:label="$t('config.peakshaving.manualEntityLabel')"
+						:help="$t('config.peakshaving.manualEntityHelp')"
+					>
+						<input
+							id="peakShavingManualEntity"
+							v-model="manualEntity"
+							type="text"
+							class="form-control"
+							placeholder="switch.marstek_venus_battery_manual_mode"
+							data-testid="peakshaving-manual-entity"
+						/>
+					</FormRow>
+
+					<FormRow
 						id="peakShavingModeEntity"
-						v-model="modeEntity"
-						type="text"
-						class="form-control"
-						placeholder="select.marstek_venus_1_betriebsmodus_erzwingen"
-						data-testid="peakshaving-mode-entity"
-					/>
-				</FormRow>
+						:label="$t('config.peakshaving.modeEntityLabel')"
+						:help="$t('config.peakshaving.modeEntityHelp')"
+					>
+						<input
+							id="peakShavingModeEntity"
+							v-model="modeEntity"
+							type="text"
+							class="form-control"
+							placeholder="select.marstek_venus_1_betriebsmodus_erzwingen"
+							data-testid="peakshaving-mode-entity"
+						/>
+					</FormRow>
+				</template>
 			</template>
 
 			<p class="small" data-testid="peakshaving-source">
@@ -187,7 +241,8 @@ import api from "@/api";
 // (Omnibattery for a Marstek, evcc Peak Fronius for a BYD) and the energy sensor
 // metering the 15 minute window, who measures the window (evcc or the controller in
 // Home Assistant) with its optional switch; for the battery type Marstek also the switch of
-// the manual control and the select of the forced mode (grid charging). The switch, the peak limit and the reserve soc are
+// the manual control and the select of the forced mode (grid charging), or the request and
+// its grid charge power, chosen with Ansteuerung. The switch, the peak limit and the reserve soc are
 // operating controls and live on the battery page.
 export default {
 	name: "PeakShavingModal",
@@ -203,6 +258,12 @@ export default {
 			initialManualEntity: "",
 			modeEntity: "",
 			initialModeEntity: "",
+			marstekControl: "manual",
+			initialMarstekControl: "manual",
+			requestEntity: "",
+			initialRequestEntity: "",
+			requestPowerEntity: "",
+			initialRequestPowerEntity: "",
 			protSwitch: "",
 			initialProtSwitch: "",
 			protLimit: "",
@@ -224,7 +285,10 @@ export default {
 			return (
 				this.batteryType === "marstek" &&
 				(this.manualEntity.trim() !== this.initialManualEntity ||
-					this.modeEntity.trim() !== this.initialModeEntity)
+					this.modeEntity.trim() !== this.initialModeEntity ||
+					this.marstekControl !== this.initialMarstekControl ||
+					this.requestEntity.trim() !== this.initialRequestEntity ||
+					this.requestPowerEntity.trim() !== this.initialRequestPowerEntity)
 			);
 		},
 		protChanged() {
@@ -273,6 +337,9 @@ export default {
 		reset() {
 			const manualEntity = store?.state?.peakShavingManualEntity || "";
 			const modeEntity = store?.state?.peakShavingModeEntity || "";
+			const marstekControl = store?.state?.peakShavingMarstekControl || "manual";
+			const requestEntity = store?.state?.peakShavingRequestEntity || "";
+			const requestPowerEntity = store?.state?.peakShavingRequestPowerEntity || "";
 			const protSwitch = store?.state?.peakShavingProtSwitch || "";
 			const protLimit = store?.state?.peakShavingProtLimit || "";
 			const protSoc = store?.state?.peakShavingProtSoc || "";
@@ -287,6 +354,12 @@ export default {
 			this.initialManualEntity = manualEntity;
 			this.modeEntity = modeEntity;
 			this.initialModeEntity = modeEntity;
+			this.marstekControl = marstekControl;
+			this.initialMarstekControl = marstekControl;
+			this.requestEntity = requestEntity;
+			this.initialRequestEntity = requestEntity;
+			this.requestPowerEntity = requestPowerEntity;
+			this.initialRequestPowerEntity = requestPowerEntity;
 			this.protSwitch = protSwitch;
 			this.initialProtSwitch = protSwitch;
 			this.protLimit = protLimit;
@@ -355,6 +428,24 @@ export default {
 					if (modeEntity !== this.initialModeEntity) {
 						await this.postEntity("peakshavingmodeentity", modeEntity);
 						this.initialModeEntity = modeEntity;
+					}
+
+					const requestEntity = this.requestEntity.trim();
+					if (requestEntity !== this.initialRequestEntity) {
+						await this.postEntity("peakshavingrequestentity", requestEntity);
+						this.initialRequestEntity = requestEntity;
+					}
+
+					const requestPowerEntity = this.requestPowerEntity.trim();
+					if (requestPowerEntity !== this.initialRequestPowerEntity) {
+						await this.postEntity("peakshavingrequestpowerentity", requestPowerEntity);
+						this.initialRequestPowerEntity = requestPowerEntity;
+					}
+
+					// after the entities: switching hands back with the ones set
+					if (this.marstekControl !== this.initialMarstekControl) {
+						await api.post(`peakshavingmarstekcontrol/${this.marstekControl}`);
+						this.initialMarstekControl = this.marstekControl;
 					}
 				}
 				const windowSwitch = this.windowSwitch.trim();

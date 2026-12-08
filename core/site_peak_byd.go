@@ -15,17 +15,25 @@ const bydHysteresis = peak.DefaultHysteresis
 
 // bydLimitRule returns what the limit written to the integration has to fulfil: at least
 // minBydLimit, and written again when the entity shows 0 or when it is due this quarter hour.
+// A Marstek driven through the request takes the limit as sign of life too, its floor is
+// the entity's minimum, see site_peak_request.go.
 func (site *Site) bydLimitRule() (floor float64, byd, due bool) {
 	s := site.peak()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.batteryType == batteryTypeMarstek {
+	if !s.signOfLife() {
 		return 0, false, false
 	}
 
-	return minBydLimit, true, s.bydWritten.Before(s.clock.Now().Truncate(peak.Window))
+	if s.batteryType == batteryTypeMarstek {
+		floor = 0
+	} else {
+		floor = minBydLimit
+	}
+
+	return floor, true, s.bydWritten.Before(s.clock.Now().Truncate(peak.Window))
 }
 
 // setBydWritten records that the limit was written to the integration just now

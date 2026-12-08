@@ -31,9 +31,11 @@ func (s *peakState) peakWindowHAOn() bool {
 	return s.windowSource == peakWindowHA
 }
 
-// extLimit returns the limit to write to the controller and why, see omniLimitBasis. The
-// window switch, if set, is brought to the setting first.
-func (site *Site) extLimit(conn *homeassistant.Connection, peakLimit, allowed float64, running bool) (float64, string) {
+// extLimit returns the limit to write to the controller, why (see omniLimitBasis) and whether
+// it is written exactly: with the window in Home Assistant every change of the peak limit
+// counts, the rise rule would leave a lower limit in place. The window switch, if set, is
+// brought to the setting first.
+func (site *Site) extLimit(conn *homeassistant.Connection, peakLimit, allowed float64, running bool) (float64, string, bool) {
 	s := site.peak()
 
 	s.mu.Lock()
@@ -41,16 +43,16 @@ func (site *Site) extLimit(conn *homeassistant.Connection, peakLimit, allowed fl
 	s.mu.Unlock()
 
 	if sw != "" && !site.syncWindowSwitch(conn, sw, ha) {
-		return peakLimit, omniLimitBasis(limitBasisSwitch, peakLimit)
+		return peakLimit, omniLimitBasis(limitBasisSwitch, peakLimit), false
 	}
 
 	switch {
 	case ha:
-		return peakLimit, omniLimitBasis(limitBasisHA, peakLimit)
+		return peakLimit, omniLimitBasis(limitBasisHA, peakLimit), true
 	case running:
-		return allowed, omniLimitBasis(limitBasisWindow, peakLimit)
+		return allowed, omniLimitBasis(limitBasisWindow, peakLimit), false
 	default:
-		return peakLimit, omniLimitBasis(limitBasisNoWindow, peakLimit)
+		return peakLimit, omniLimitBasis(limitBasisNoWindow, peakLimit), false
 	}
 }
 

@@ -39,15 +39,15 @@ var omniModes = []omniMode{omniIdle, omniCharge, omniDischarge}
 // takes
 const minOmniProtSoc = 20.0
 
-// omniEnabled reports whether grid charging with the battery type Marstek is set
-// up: the type, the manual control switch and the force mode select
+// omniEnabled reports whether grid charging with the battery type Marstek through the
+// manual control is set up: the type, the manual control switch and the force mode select
 func (site *Site) omniEnabled() bool {
 	s := site.peak()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.batteryType == batteryTypeMarstek && s.manualEntity != "" && s.modeEntity != ""
+	return s.batteryType == batteryTypeMarstek && !s.requestControl() && s.manualEntity != "" && s.modeEntity != ""
 }
 
 // omniType reports whether the battery type is Marstek, set up or not. For this
@@ -106,7 +106,15 @@ func (site *Site) applyOmni() {
 		return
 	}
 
-	site.applyOmniCharge()
+	if site.omniRequestMode() {
+		// the limit is the sign of life: not written while the request is not in place,
+		// the controller lets go without it rather than keep an old grid_charge
+		if !site.applyOmniRequest() {
+			return
+		}
+	} else {
+		site.applyOmniCharge()
+	}
 	site.applyOmniProtection()
 }
 
@@ -232,6 +240,7 @@ func (site *Site) publishOmniSettings() {
 	site.publish(keys.PeakShavingProtSwitch, protSwitch)
 	site.publish(keys.PeakShavingProtLimit, protLimit)
 	site.publish(keys.PeakShavingProtSoc, protSoc)
+	site.publishMarstekRequest()
 	site.publishPeakWindow()
 }
 
@@ -283,10 +292,11 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 
 	switch {
 	case previous == batteryTypeMarstek:
-		// both are tried, the one failing stays for the next attempt
+		// all are tried, the one failing stays for the next attempt
 		omni := site.releaseOmni()
+		req := !site.omniRequestMode() || site.releaseRequest()
 		prot := site.releaseProt()
-		released = omni && prot
+		released = omni && req && prot
 
 	default:
 		released = site.releaseProt()
@@ -301,7 +311,13 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	s.mu.Lock()
 	s.batteryType = typ
 	reserve := s.effectiveReserve()
+	s.chargeSetpoint = 0
 	s.mu.Unlock()
+
+	// the grid charge output of a Marstek driven through the request is its own
+	if err := site.rebuildChargeSetter(); err != nil {
+		site.log.ERROR.Printf("grid charge power: %v", err)
+	}
 
 	s.out.Unlock()
 
