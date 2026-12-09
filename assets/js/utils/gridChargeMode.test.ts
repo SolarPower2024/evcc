@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  gridChargeBlockedKey,
   gridChargeMode,
   gridChargeModeOptions,
   onceCardVisible,
@@ -78,5 +79,17 @@ describe("cards on the battery page", () => {
     expect(socStopAboveReserve(false, true, 10, 30)).toBe(false);
     expect(socStopAboveReserve(true, false, 10, 30)).toBe(false);
     expect(socStopAboveReserve(true, true, 0, 30)).toBe(false);
+  });
+});
+
+describe("gridChargeBlockedKey", () => {
+  const p = "battery.socGridCharge.blocked.";
+
+  test("the hold-off has a text of its own", () => {
+    expect(gridChargeBlockedKey({ soc: true, reason: "peak" })).toBe(p + "peak");
+    expect(gridChargeBlockedKey({ soc: true, reason: "peak", until: null })).toBe(p + "peak");
+    expect(
+      gridChargeBlockedKey({ soc: true, reason: "circuit", until: "2026-12-09T23:00:00Z" })
+    ).toBe(p + "circuitUntil");
   });
 });

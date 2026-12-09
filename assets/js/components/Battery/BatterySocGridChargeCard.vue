@@ -44,6 +44,13 @@
 			</i18n-t>
 		</div>
 		<p
+			v-if="blockedText"
+			class="fw-bold mt-3 mb-0"
+			data-testid="battery-soc-grid-charge-blocked"
+		>
+			{{ blockedText }}
+		</p>
+		<p
 			v-if="stopAboveReserve"
 			class="alert alert-warning mt-3 mb-0 py-2 small"
 			data-testid="battery-soc-grid-charge-reserve"
@@ -78,7 +85,11 @@ import api from "@/api";
 import store from "@/store";
 import { socSteps } from "@/utils/socSteps";
 import { optimizerAutomaticOn } from "@/utils/optimizerAutomatic";
-import { socStopAboveReserve } from "@/utils/gridChargeMode";
+import {
+	gridChargeBlockedKey,
+	socStopAboveReserve,
+	type GridChargeBlocked,
+} from "@/utils/gridChargeMode";
 import Card from "../Helper/Card.vue";
 import InlineSocSelect from "./InlineSocSelect.vue";
 import BatteryGridChargeOnce from "./BatteryGridChargeOnce.vue";
@@ -119,8 +130,22 @@ export default defineComponent({
 				this.selectedStop
 			);
 		},
+		// asks for charging and is held back, see core/site_lm_grid_blocked.go
+		blocked(): GridChargeBlocked | null {
+			const blocked = store.state?.batteryGridChargeBlocked;
+			return this.enabled && !this.active && blocked?.soc && blocked.reason ? blocked : null;
+		},
+		// in the card, the subtitle is cut off on a phone; the optimizer has its own note
+		blockedText(): string {
+			if (!this.blocked || this.blocked.reason === "optimizer") return "";
+			const until = this.blocked.until;
+			return this.$t(gridChargeBlockedKey(this.blocked), {
+				time: until ? this.fmtHourMinute(new Date(until)) : "",
+			});
+		},
 		subtitle(): string {
-			const key = this.active ? "active" : this.enabled ? "waiting" : "off";
+			let key = this.active ? "active" : this.enabled ? "waiting" : "off";
+			if (this.blocked) key = this.blockedText ? "paused" : "automatic";
 			return this.$t(`battery.socGridCharge.${key}`);
 		},
 		// a Marstek gets 1 % steps from 15 % down to its minimum, see utils/socSteps.ts

@@ -2,6 +2,8 @@
 // of evcc.ts so upstream changes there merge without conflicts. evcc.ts extends
 // State and ConfigLoadpoint with them and re-exports everything.
 
+import type { GridChargeBlocked } from "@/utils/gridChargeMode";
+
 // a load taking part in load management, see core/site_lm.go
 export interface LmPriority {
   /** Config name, e.g. db:3, or "battery". */
@@ -236,6 +238,8 @@ export interface LmState {
   batterySocGridChargeStop?: number;
   /** What grid charging goes by: soc thresholds, evcc price limit or both (default), see core/site_lm_grid_mode.go. */
   batteryGridChargeMode?: "both" | "soc" | "price";
+  /** Why grid charging is asked for and does not run, empty reason = not held back. */
+  batteryGridChargeBlocked?: GridChargeBlocked;
   /** One-time grid charging up to target soc, right away or by until. */
   batteryGridChargeOnce?: {
     target: number;

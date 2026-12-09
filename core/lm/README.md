@@ -411,6 +411,12 @@ Both pass the same gate as price-based grid charging: the circuit
 ([2](#2-battery-in-load-management)) and a running peak
 ([11](#11-peak-shaving)).
 
+While one of them asks for charging and the gate refuses, the cards say why
+instead of "waiting" or "charging" (`batteryGridChargeBlocked`,
+`core/site_lm_grid_blocked.go`): a peak (with the end of the hold-off once it is
+over), not enough power on the circuit, missing battery settings, no meter
+values, or the optimizer in automatic mode.
+
 All of this acts only from the first soc read: until a battery returned one
 (after the start, or while every read fails) the soc-based charging, the order
 and peak shaving's reserve keep their state instead of deciding on a soc of 0.
@@ -1931,7 +1937,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | load management | `core/lm/` (`lm.go`, `guard.go`, `status.go`, `follow.go`, `start.go`), `core/loadpoint_lm.go`, `core/site_lm.go`, `core/site_lm_priority.go`, `core/site_lm_guard.go`, `core/site_lm_follow.go`, `core/site_lm_status.go`, `core/site_lm_orphan.go`, `core/site_lm_phases.go`, `core/site_lm_advanced.go`, `core/site_restore.go`, `core/circuit/circuit_custom.go` |
 | switch devices, stages | `charger/switchsocket_lm.go`, `charger/switchstages.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
-| grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go` (soc-based in `core/site_lm.go`) |
+| grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go`, `core/site_lm_grid_blocked.go` (soc-based in `core/site_lm.go`) |
 | peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/metrics/feedin_recalc_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |

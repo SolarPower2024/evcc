@@ -458,10 +458,12 @@ func (site *Site) batteryCircuitBudget(c api.Circuit, want float64) float64 {
 // batteryGridChargeRequested reports whether the battery should be grid-charged:
 // the upstream price-based limit combined with the soc-based switch, both gated
 // on a running demand peak and the circuit headroom.
-func (site *Site) batteryGridChargeRequested(rate api.Rate) bool {
+func (site *Site) batteryGridChargeRequested(rate api.Rate) (charge bool) {
 	// evaluated unconditionally so the hysteresis keeps tracking the soc
 	socActive := site.batterySocChargeActive()
 	onceActive := site.batteryGridChargeOnceActive()
+
+	defer func() { site.publishGridChargeBlocked(socActive, onceActive, charge) }()
 
 	// the optimizer in automatic mode decides, its charge request passes the
 	// same gate, see site_optimizer_gate.go

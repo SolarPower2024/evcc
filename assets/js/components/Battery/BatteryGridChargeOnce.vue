@@ -23,10 +23,11 @@
 				<span data-testid="battery-grid-charge-once-status">
 					{{ $t("battery.gridChargeOnce.running", { soc: fmtSoc(once.target) }) }} ·
 					{{ whenText }} ·
-					<span :class="once.active ? 'text-primary' : 'evcc-gray'">{{
-						once.active
+					<span :class="once.active && !blockedText ? 'text-primary' : 'evcc-gray'">{{
+						blockedText ||
+						(once.active
 							? $t("battery.gridChargeOnce.active")
-							: $t("battery.gridChargeOnce.waiting")
+							: $t("battery.gridChargeOnce.waiting"))
 					}}</span>
 				</span>
 			</div>
@@ -104,6 +105,7 @@ import formatter from "@/mixins/formatter";
 import api from "@/api";
 import store from "@/store";
 import { optimizerAutomaticOn } from "@/utils/optimizerAutomatic";
+import { gridChargeBlockedKey } from "@/utils/gridChargeMode";
 import CustomSelect from "../Helper/CustomSelect.vue";
 import InlineSocSelect from "./InlineSocSelect.vue";
 
@@ -139,6 +141,14 @@ export default defineComponent({
 		},
 		running(): boolean {
 			return (this.once.target || 0) > 0;
+		},
+		// its slot is here, but charging is held back, see core/site_lm_grid_blocked.go
+		blockedText(): string {
+			const blocked = store.state?.batteryGridChargeBlocked;
+			if (!this.once.active || !blocked?.reason) return "";
+			return this.$t(gridChargeBlockedKey(blocked), {
+				time: blocked.until ? this.fmtHourMinute(new Date(blocked.until)) : "",
+			});
 		},
 		target(): number {
 			return this.choice || this.once.last || 80;

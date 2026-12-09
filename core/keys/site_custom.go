@@ -9,6 +9,7 @@ const (
 	BatterySocGridChargeStop    = "batterySocGridChargeStop"
 	BatterySocGridChargeRunning = "batterySocGridChargeRunning" // hysteresis state, not published
 	BatteryGridChargeOnce       = "batteryGridChargeOnce"       // one-time grid charging, see core/site_lm_once.go
+	BatteryGridChargeBlocked    = "batteryGridChargeBlocked"    // published: why grid charging asks and does not charge, see core/site_lm_grid_blocked.go
 	BatteryGridChargeMode       = "batteryGridChargeMode"       // grid charging by soc, price or both, see core/site_lm_grid_mode.go
 
 	// battery peak shaving

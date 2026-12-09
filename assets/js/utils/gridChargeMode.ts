@@ -53,3 +53,17 @@ export function socStopAboveReserve(
 ): boolean {
   return socEnabled && peakShaving && reserve > 0 && stop > reserve;
 }
+
+// Why grid charging is asked for and does not run, see core/site_lm_grid_blocked.go
+export type GridChargeBlockReason = "optimizer" | "meter" | "peak" | "setup" | "circuit";
+
+export interface GridChargeBlocked {
+  soc: boolean;
+  reason: GridChargeBlockReason | "";
+  until?: string | null;
+}
+
+// the text of the reason, with the end of the hold-off if there is one
+export function gridChargeBlockedKey({ reason, until }: GridChargeBlocked): string {
+  return `battery.socGridCharge.blocked.${reason}${until ? "Until" : ""}`;
+}

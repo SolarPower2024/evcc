@@ -196,11 +196,22 @@
     },
     "socGridCharge": {
       "active": "Grid charging is running",
+      "blocked": {
+        "circuit": "Paused: not enough power available",
+        "circuitUntil": "Paused until {time}: not enough power available",
+        "meter": "Paused: no values from the grid meter",
+        "optimizer": "The optimizer plans charging",
+        "peak": "Paused because of a demand peak",
+        "peakUntil": "Paused until {time} after a demand peak",
+        "setup": "Paused: battery settings missing (load management details)"
+      },
       "enable": "Charge the home battery from the grid based on its state of charge.",
       "off": "Inactive",
       "optimizer": "Automatic: the optimizer plans charging. The battery stays above the start soc and charges to the stop soc at the cheapest time.",
       "range": "Charging starts at {start} or below and stops at {stop}.",
       "reserve": "The stop is above the peak shaving reserve ({reserve}). The house uses up whatever is charged above it again, leaving only charging losses. Set the stop to {reserve} or lower.",
+      "automatic": "Automatic",
+      "paused": "Paused",
       "waiting": "Waiting for the start state of charge"
     },
     "gridChargeOnce": {
