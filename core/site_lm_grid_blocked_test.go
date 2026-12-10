@@ -76,29 +76,44 @@ func TestGridChargeBlockedMeter(t *testing.T) {
 	assert.Equal(t, gridChargeBlocked{Soc: true, Reason: gridBlockedMeter}, b)
 }
 
+// The request passes the gate, evcc holds the battery for the circuit.
 func TestGridChargeBlockedCircuit(t *testing.T) {
 	for _, dynamic := range []bool{false, true} {
 		sc := newScenario(t)
 		sc.site.peak().enabled = false
-		sc.withCircuit(7200, &scenarioLoad{title: "wallbox", prio: 5, power: 7000}, 1)
+		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
+		sc.withCircuit(7200, wallbox)
 		if dynamic {
 			sc.withDynamicCharge()
 		}
 
-		assert.False(t, sc.cycle(20, 7000, 0))
-		_, b := sc.blocked()
-		assert.Equal(t, gridBlockedCircuit, b.Reason, "dynamic %v", dynamic)
-		assert.Equal(t, !dynamic, b.Until != nil, "hold-off only when switched on and off")
+		sc.cycle(20, 7000, 0)
+		require.Equal(t, api.BatteryHoldDischarge, sc.mode())
+		charge, b := sc.blocked()
+		assert.True(t, charge, "dynamic %v", dynamic)
+		assert.Equal(t, gridChargeBlocked{Soc: true, Reason: gridBlockedCircuit}, b, "dynamic %v", dynamic)
+
+		// room again: nothing held back
+		wallbox.power = 0
+		sc.cycle(20, 0, 0)
+		require.Equal(t, api.BatteryCharge, sc.mode())
+		_, b = sc.blocked()
+		assert.Equal(t, gridChargeBlocked{}, b, "dynamic %v", dynamic)
 	}
 }
 
 func TestGridChargeBlockedSetup(t *testing.T) {
 	sc := newScenario(t)
-	sc.withCircuit(20000, &scenarioLoad{title: "wallbox", prio: 5}, 1)
 	sc.site.peak().chargePower = 0 // unknown charge power
 
-	assert.False(t, sc.cycle(20, 1000, 0))
+	// switched on and off there is nothing to set
+	assert.True(t, sc.cycle(20, 1000, 0))
 	_, b := sc.blocked()
+	assert.Equal(t, gridChargeBlocked{}, b)
+
+	sc.withDynamicCharge()
+	assert.False(t, sc.cycle(20, 1000, 0))
+	_, b = sc.blocked()
 	assert.Equal(t, gridChargeBlocked{Soc: true, Reason: gridBlockedSetup}, b)
 }
 

@@ -2,15 +2,14 @@ package core
 
 // Custom extension, kept in its own file to keep the merge surface with upstream
 // evcc small. It adds three things:
-//  1. the home battery participates in load management (grid charging power counts
-//     against circuit limits and is shed when the budget runs out)
+//  1. the gate grid charging of the home battery passes: a demand peak, the charge
+//     power setpoint and evcc's circuit check
 //  2. soc-based grid charging: a switch plus a start and a stop soc
-//  3. priority-based shedding across all circuit loads, see package core/lm
+//  3. priority-based shedding across the loadpoints, see package core/lm
 // The upstream touch points are listed in core/lm/README.md.
 
 import (
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -22,6 +21,7 @@ import (
 	"github.com/evcc-io/evcc/core/loadpoint"
 	"github.com/evcc-io/evcc/core/types"
 	"github.com/evcc-io/evcc/db/settings"
+	"github.com/evcc-io/evcc/hems/hems"
 	"github.com/evcc-io/evcc/util/config"
 	"github.com/evcc-io/evcc/util/grid"
 )
@@ -33,12 +33,10 @@ const (
 
 // lmState is the runtime state of the load management extensions
 type lmState struct {
-	once       sync.Once   // defaults
-	m          *lm.Manager // the load management of this site
-	warnOnce   sync.Once   // incomplete battery config warning
-	orphanWarn sync.Once   // battery circuit gone, see batteryCircuitOrphan
-	phasesWarn sync.Once   // battery phases missing, see batteryPhasesMissing
-	mu         sync.Mutex
+	once     sync.Once   // defaults
+	m        *lm.Manager // the load management of this site
+	warnOnce sync.Once   // incomplete battery config warning
+	mu       sync.Mutex
 
 	readMu   sync.Mutex
 	lastRead map[string]float64 // last good battery limit and capacity reads, see keepRead
@@ -48,8 +46,6 @@ type lmState struct {
 	socChargeStop    float64 // stop grid charging at or above this soc
 	socChargeRunning bool    // hysteresis state between start and stop
 	gridMode         string  // what grid charging goes by, see site_lm_grid_mode.go
-
-	prios map[string]int // shed priorities set in the ui, by load name
 
 	eventsSaved time.Time // the event log was stored then, see site_lm_events.go
 
@@ -61,13 +57,9 @@ type lmState struct {
 	advMu sync.Mutex
 	adv   lmAdvanced
 
-	batteryShedUntil  time.Time      // battery grid charge hold-off after a shed
-	gridOnce          gridChargeOnce // one-time grid charging, see site_lm_once.go
-	eeg               feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
-	importEeg         feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
-	batteryCircuit    api.Circuit    // resolved from the assignment
-	batteryCircuitRef string         // what batteryCircuit was resolved from
-	batteryLoad       *batteryLoad
+	gridOnce  gridChargeOnce // one-time grid charging, see site_lm_once.go
+	eeg       feedInEegState // export to the energy community, see site_eeg.go and site_feedin_eeg.go
+	importEeg feedInEegState // import from the energy community, see site_eeg.go and site_import_eeg.go
 
 	// the optimizer's soc floor was raised above the battery's own minimum,
 	// see site_optimizer_lm.go
@@ -114,10 +106,6 @@ func (site *Site) restoreCustom() {
 	site.restoreLmEvents()
 	site.restorePeakSettings()
 	site.restorePeakReset()
-	site.dropOrphanCircuits()
-	// restoreLmSettings published the advanced settings before the battery circuit was
-	// back, so phasesMissing read false: publish them once more
-	site.publishLmAdvanced()
 	site.restoreFeedInEeg()
 	site.restoreImportEeg()
 	site.restoreEegPrices()
@@ -132,7 +120,6 @@ func (site *Site) restoreCustom() {
 // updateCustom runs the fork's per cycle work once the meters are read, before
 // upstream decides on battery grid charging and mode.
 func (site *Site) updateCustom(state siteState) {
-	site.dropOrphanCircuits()
 	site.updatePeakCircuit() // before peak shaving, which takes the reading
 	site.updatePeakShaving(state)
 	site.updatePlanPower() // after peak shaving, which holds the limit
@@ -183,14 +170,6 @@ func (site *Site) restoreLmSettings() {
 		s.mu.Unlock()
 	}
 
-	var prios map[string]int
-	if restoreJson(site.log, keys.LmPriorities, &prios) {
-		s.mu.Lock()
-		s.prios = prios
-		s.mu.Unlock()
-	}
-
-	site.lmm().SetPriorityLookup(site.lmPriorityLookup)
 	site.restoreGridChargeOnce()
 
 	site.restoreLmGuard()
@@ -200,9 +179,7 @@ func (site *Site) restoreLmSettings() {
 	site.restoreLmProfiles()
 
 	site.publishLmSettings()
-
-	// the priorities are published by restorePeakSettings, which runs next (the
-	// battery's circuit is a peak shaving setting)
+	site.publishLmPriorities()
 }
 
 // publishLmSettings publishes the soc grid charge settings to the ui
@@ -219,88 +196,10 @@ func (site *Site) publishLmSettings() {
 }
 
 //
-// battery as a load management participant
+// battery grid charge power
 //
 
-// batteryLoad exposes the home battery as a circuit load so that its grid
-// charging power counts against the circuit budget and can be shed
-type batteryLoad struct {
-	site *Site
-}
-
-var (
-	_ api.CircuitLoad = (*batteryLoad)(nil)
-	_ lm.Load         = (*batteryLoad)(nil)
-)
-
-func (b *batteryLoad) GetTitle() string {
-	return "battery"
-}
-
-// LmPriority is the battery's priority without one set in the ui: shed first,
-// the value set in the ui comes through lmPriorityLookup
-func (b *batteryLoad) LmPriority() int {
-	return 0
-}
-
-func (b *batteryLoad) GetCircuit() api.Circuit {
-	return b.site.lmBatteryCircuit()
-}
-
-// GetChargePower returns the battery's charging power. Only the charging
-// direction is a load; discharging is deliberately not counted as relief.
-func (b *batteryLoad) GetChargePower() float64 {
-	return max(0, -b.site.state().battery.Power)
-}
-
-func (b *batteryLoad) GetMaxPhaseCurrent() float64 {
-	return grid.PowerToCurrent(b.GetChargePower(), b.site.lmBatteryPhases())
-}
-
-// lmBattery returns the battery's load management participant
-func (site *Site) lmBattery() *batteryLoad {
-	s := site.lms()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.batteryLoad == nil {
-		s.batteryLoad = &batteryLoad{site: site}
-	}
-
-	return s.batteryLoad
-}
-
-// lmBatteryCircuit returns the circuit the home battery draws from, nil when the
-// battery is not part of load management
-func (site *Site) lmBatteryCircuit() api.Circuit {
-	ref := site.GetPeakShavingCircuit()
-	if ref == "" {
-		return nil
-	}
-
-	s := site.lms()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	// circuits are configured before the site, so resolve on first use - and
-	// again whenever the assignment changes
-	if s.batteryCircuitRef != ref {
-		s.batteryCircuitRef = ref
-		s.batteryCircuit = nil
-
-		if dev, err := config.Circuits().ByName(ref); err == nil {
-			s.batteryCircuit = dev.Instance()
-		} else {
-			site.log.ERROR.Printf("load management: battery circuit %s: %v", ref, err)
-		}
-	}
-
-	return s.batteryCircuit
-}
-
-// lmHoldOff is how long battery grid charging stays off after it had to give way
+// lmHoldOff is how long battery grid charging stays off after a demand peak
 func (site *Site) lmHoldOff() time.Duration {
 	if v := site.advanced().HoldOff; v != nil {
 		return time.Duration(*v) * time.Minute
@@ -308,7 +207,7 @@ func (site *Site) lmHoldOff() time.Duration {
 	return lm.DefaultHoldOff
 }
 
-// lmBatteryPhases returns the phase count used for the battery's current accounting
+// lmBatteryPhases returns the phases evcc's circuit check counts the battery on
 func (site *Site) lmBatteryPhases() int {
 	if v := site.advanced().Phases; v != nil {
 		return int(*v)
@@ -367,98 +266,21 @@ func (site *Site) lmBatteryChargePower() (float64, string) {
 	return 0, chargePowerSourceUnknown
 }
 
-// circuitLoads returns the circuit participants: the loadpoints plus the home
-// battery when it takes part in load management
-func (site *Site) circuitLoads() []api.CircuitLoad {
-	res := site.loadpointsAsCircuitDevices()
-
-	if site.lmBatteryCircuit() != nil {
-		res = append(res, site.lmBattery())
-	}
-
-	return res
-}
-
-// batteryCircuitAllows reports whether load management leaves enough headroom to
-// grid-charge the battery; the full expected charge power has to fit.
-func (site *Site) batteryCircuitAllows() bool {
-	c := site.lmBatteryCircuit()
-	if c == nil {
-		return !site.batteryCircuitOrphan()
-	}
-
-	if site.batteryPhasesMissing() {
-		return false
-	}
-
-	s := site.lms()
-
-	want, _ := site.lmBatteryChargePower()
-	if want <= 0 {
-		// Without an expected charge power there is nothing to check against; refuse, as
-		// peak shaving does.
-		s.warnOnce.Do(func() {
-			site.log.WARN.Println("load management: battery grid charge power unknown, set it under peak load management or configure the battery's maxchargepower - grid charging stays off until then")
-		})
-		return false
-	}
-
-	s.mu.Lock()
-	shedUntil := s.batteryShedUntil
-	s.mu.Unlock()
-
-	if now := time.Now(); now.Before(shedUntil) {
-		// keeps the reservation alive during the hold-off
-		site.batteryCircuitBudget(c, want)
-		site.log.DEBUG.Printf("battery grid charge: shed by load management, retrying in %s", shedUntil.Sub(now).Round(time.Second))
-		return false
-	}
-
-	allowed := site.batteryCircuitBudget(c, want)
-	if allowed >= want {
-		return true
-	}
-
-	holdOff := site.lmHoldOff()
-
-	s.mu.Lock()
-	s.batteryShedUntil = time.Now().Add(holdOff)
-	s.mu.Unlock()
-
-	site.log.DEBUG.Printf("battery grid charge: load management allows %.0fW of %.0fW, holding off for %s", allowed, want, holdOff)
-	site.lmm().AddEvent(lm.Event{At: time.Now(), Type: lm.EventGridChargeDenied, A: allowed, B: want})
-
-	return false
-}
-
-// batteryCircuitBudget returns how much of the requested grid charge power the
-// circuit grants the battery, checked against power and current limits alike. It
-// records what the circuit denies, so loads below the battery give way.
-func (site *Site) batteryCircuitBudget(c api.Circuit, want float64) float64 {
-	bat := site.lmBattery()
-	phases := site.lmBatteryPhases()
-
-	// a plain request: the battery needs its whole power, a partial budget gets it
-	// nothing, see lm.Demand
-	allowed := site.lmm().ValidatePower(bat, c, bat.GetChargePower(), want)
-
-	// converted back only when capped, to keep the full power check exact
-	wantCurrent := grid.PowerToCurrent(want, phases)
-	if current := site.lmm().ValidateCurrent(bat, c, bat.GetMaxPhaseCurrent(), wantCurrent); current < wantCurrent {
-		allowed = min(allowed, grid.CurrentToPower(current, phases))
-	}
-
-	return allowed
-}
-
 //
 // soc-based grid charging
 //
 
 // batteryGridChargeRequested reports whether the battery should be grid-charged:
 // the upstream price-based limit combined with the soc-based switch, both gated
-// on a running demand peak and the circuit headroom.
+// on a running demand peak. The circuit is checked by evcc, see
+// batteryChargeExceedsCircuit.
 func (site *Site) batteryGridChargeRequested(rate api.Rate) (charge bool) {
+	// only of the cycle the gate lowers the setpoint in
+	p := site.peak()
+	p.mu.Lock()
+	p.chargeGiveWay = 0
+	p.mu.Unlock()
+
 	// evaluated unconditionally so the hysteresis keeps tracking the soc
 	socActive := site.batterySocChargeActive()
 	onceActive := site.batteryGridChargeOnceActive()
@@ -479,9 +301,9 @@ func (site *Site) batteryGridChargeRequested(rate api.Rate) (charge bool) {
 	return site.gridChargeGate()
 }
 
-// gridChargeGate clears a grid charge request against a running peak and the
-// circuit headroom and writes the charge power setpoint. A denied request
-// releases what the battery had reserved.
+// gridChargeGate clears a grid charge request against a running peak and writes the
+// charge power setpoint. With evcc's circuit check refusing, the setpoint is 0 and the
+// request still passes, so evcc holds the battery.
 func (site *Site) gridChargeGate() bool {
 	// a running demand peak needs the battery for shaving, not charging
 	if site.peakPausesGridCharge() {
@@ -489,81 +311,101 @@ func (site *Site) gridChargeGate() bool {
 		return false
 	}
 
-	want, _ := site.lmBatteryChargePower()
-
 	if !site.chargePowerControlled() {
-		ok := site.batteryCircuitAllows()
-
-		var allowed float64
-		if ok {
-			allowed = want
-		}
-		site.recordBatteryLimit(want, allowed)
-
-		return ok
+		return true
 	}
 
 	power := site.batteryChargeSetpoint()
-	site.writeChargeValue(power)
-	site.recordBatteryLimit(want, power)
+
+	s := site.peak()
+	s.mu.Lock()
+	if power > 0 {
+		s.chargeGiveWay = max(0, s.chargeSetpoint-power)
+	}
+	s.mu.Unlock()
+
+	if power <= 0 || site.batteryChargeHeld() {
+		site.releaseGridCharge()
+	} else {
+		site.writeChargeValue(power)
+	}
 
 	return power > 0
 }
 
-// releaseGridCharge stops grid charging: the charge power goes to 0 and what
-// the battery had reserved on the circuit is released, lower priority loads
-// would otherwise stay throttled until the reservation expires
-func (site *Site) releaseGridCharge() {
-	site.lmm().Forget(site.lmBattery())
-	site.writeChargeValue(0)
-	site.recordBatteryLimit(0, 0)
-}
-
-// releaseGridChargeUnlessShed is releaseGridCharge for the optimizer in control.
-// During the hold-off after a refused charge request the reservation is renewed
-// instead of released, so the loads below do not take the power back.
-func (site *Site) releaseGridChargeUnlessShed() {
-	s := site.lms()
-
-	s.mu.Lock()
-	shed := time.Now().Before(s.batteryShedUntil)
-	s.mu.Unlock()
-
-	c := site.lmBatteryCircuit()
-	want, _ := site.lmBatteryChargePower()
-
-	if !shed || c == nil || want <= 0 || site.batteryPhasesMissing() {
-		site.releaseGridCharge()
-		return
+// batteryChargeHeld reports whether evcc holds the battery against a charge request:
+// a mode set through the api, hems dimming or the circuit, see updateBatteryMode
+func (site *Site) batteryChargeHeld() bool {
+	if ext := site.GetBatteryModeExternal(); ext != api.BatteryUnknown && ext != api.BatteryCharge {
+		return true
 	}
 
-	site.batteryCircuitBudget(c, want)
-	site.writeChargeValue(0)
-	site.recordBatteryLimit(0, 0)
+	if dimmed := hems.Dimmed(site.hems); dimmed != nil && *dimmed {
+		return true
+	}
+
+	return site.batteryChargeExceedsCircuit()
 }
 
-// recordBatteryLimit keeps what the battery may grid-charge with, which load
-// management compares with what it draws, see core/lm/follow.go
-func (site *Site) recordBatteryLimit(requested, allowed float64) {
-	site.lmm().Record(site.lmBattery(), requested, allowed, allowed > 0, time.Now())
+// batteryGiveWay takes what this cycle's setpoint lowers off the circuit's power and
+// current, so a charging battery is throttled before evcc stops it. A battery that does
+// not follow stops a cycle later, the setpoint does not fall again then.
+func (site *Site) batteryGiveWay(power, current float64) (float64, float64) {
+	if site.GetBatteryMode() != api.BatteryCharge {
+		return power, current
+	}
+
+	s := site.peak()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return power - s.chargeGiveWay, current - grid.PowerToCurrent(s.chargeGiveWay, site.lmBatteryPhases())
+}
+
+// batteryCircuitOver reports whether the circuit the battery charges on is over its limit.
+// The battery gives way in this cycle, the loadpoints do not have to as well.
+func (site *Site) batteryCircuitOver() bool {
+	if !site.batteryCircuitManaged() {
+		return false
+	}
+
+	maxPower, maxCurrent := site.circuit.EffectiveMaxPower(), site.circuit.GetMaxCurrent()
+
+	return maxPower > 0 && site.circuit.GetChargePower() > maxPower ||
+		maxCurrent > 0 && site.circuit.GetMaxPhaseCurrent() > maxCurrent
+}
+
+// releaseGridCharge stops grid charging through the entity
+func (site *Site) releaseGridCharge() {
+	site.writeChargeValue(0)
 }
 
 // minGridChargePower is the smallest grid charge setpoint worth switching the
 // battery into charge mode for
 const minGridChargePower = 500.0
 
-// batteryChargeSetpoint returns the grid charge power for a battery whose charge
-// power is set through an entity: the expected charge power, trimmed to what fits
-// below the peak limit and the circuit; 0 when less than the minimum is left.
-func (site *Site) batteryChargeSetpoint() float64 {
-	if site.batteryCircuitOrphan() || site.batteryPhasesMissing() {
-		return 0
+// peakChargeMargin keeps the trimmed setpoint below the peak limit, as evcc's circuit
+// check stops charging at the first watt above it
+const peakChargeMargin = 100.0
+
+// batteryStartPower is the charge power evcc's circuit check needs room for: the setpoint
+// trimmed to the peak limit with an entity, else the expected power; 0 = not set.
+func (site *Site) batteryStartPower() float64 {
+	if site.chargePowerControlled() {
+		return site.batteryChargeSetpoint()
 	}
 
+	return site.GetPeakShavingChargePower()
+}
+
+// batteryChargeSetpoint returns the grid charge power for a battery whose charge
+// power is set through an entity: the expected charge power, trimmed to what fits
+// below the peak limit, the fork's and the one in evcc's circuit check; 0 when less than the minimum is left.
+func (site *Site) batteryChargeSetpoint() float64 {
 	power, _ := site.lmBatteryChargePower()
 	if power <= 0 {
 		site.lms().warnOnce.Do(func() {
-			site.log.WARN.Println("load management: battery grid charge power unknown, set it under peak load management or configure the battery's maxchargepower - grid charging stays off until then")
+			site.log.WARN.Println("battery grid charge: power unknown, set it under Lastmanagement-Details → Batterie or configure the battery's maxchargepower - grid charging stays off until then")
 		})
 		return 0
 	}
@@ -572,9 +414,10 @@ func (site *Site) batteryChargeSetpoint() float64 {
 		power = min(power, headroom)
 	}
 
-	// records what the circuit denies, so loads below the battery give way
-	if c := site.lmBatteryCircuit(); c != nil {
-		power = min(power, site.batteryCircuitBudget(c, power))
+	// the same limit in evcc's circuit check, on the circuit's meter
+	if target := site.GetGridPeakTarget(); target > 0 && site.batteryCircuitManaged() {
+		others := site.circuit.GetChargePower() + site.state().battery.Power // without the battery
+		power = min(power, target-others-peakChargeMargin)
 	}
 
 	power = math.Floor(power)
@@ -805,29 +648,20 @@ func (site *Site) SetBatterySocGridChargeStop(soc float64) error {
 // shed priorities
 //
 
-const (
-	lmBatteryName = "battery" // name the battery's priority is stored under
-	lmMaxPriority = 10
-)
+const lmMaxPriority = 10
 
 // lmPriority is a load's shed priority as published to the ui
 type lmPriority struct {
 	Name     string `json:"name"`
 	Title    string `json:"title"`
 	Priority int    `json:"priority"`
-	Battery  bool   `json:"battery,omitempty"`
 }
 
-// lmLoadName returns the name a load's priority is stored under: the loadpoint's
-// config name, e.g. db:3, or lmBatteryName. Empty for an unknown load.
+// lmLoadName returns the loadpoint's config name, e.g. db:3, empty for an unknown load
 func (site *Site) lmLoadName(l lm.Load) string {
-	switch l := l.(type) {
-	case *batteryLoad:
-		return lmBatteryName
-
-	case *Loadpoint:
+	if lp, ok := l.(*Loadpoint); ok {
 		for _, dev := range config.Loadpoints().Devices() {
-			if dev.Instance() == loadpoint.API(l) {
+			if dev.Instance() == loadpoint.API(lp) {
 				return dev.Config().Name
 			}
 		}
@@ -836,36 +670,9 @@ func (site *Site) lmLoadName(l lm.Load) string {
 	return ""
 }
 
-// lmPriorityLookup returns the battery's priority set in the ui. Loadpoints use
-// their upstream priority, see site_lm_priority.go; a battery without a ui value
-// has the lowest, 0.
-func (site *Site) lmPriorityLookup(l lm.Load) (int, bool) {
-	name := site.lmLoadName(l)
-	if name != lmBatteryName {
-		return 0, false
-	}
-
-	s := site.lms()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	prio, ok := s.prios[name]
-	return prio, ok
-}
-
-// lmPriorities returns the loads that take part in load management, i.e. that
-// are on a circuit, with their effective priority
+// lmPriorities returns the loadpoints on a circuit with their effective priority
 func (site *Site) lmPriorities() []lmPriority {
 	res := make([]lmPriority, 0)
-
-	if site.lmBatteryCircuit() != nil {
-		res = append(res, lmPriority{
-			Name:     lmBatteryName,
-			Priority: site.lmm().Priority(site.lmBattery()),
-			Battery:  true,
-		})
-	}
 
 	for _, dev := range config.Loadpoints().Devices() {
 		lp, ok := dev.Instance().(*Loadpoint)
@@ -876,7 +683,7 @@ func (site *Site) lmPriorities() []lmPriority {
 		res = append(res, lmPriority{
 			Name:     dev.Config().Name,
 			Title:    lp.GetTitle(),
-			Priority: site.lmm().Priority(lp),
+			Priority: lp.LmPriority(),
 		})
 	}
 
@@ -887,45 +694,23 @@ func (site *Site) publishLmPriorities() {
 	site.publish(keys.LmPriorities, site.lmPriorities())
 }
 
-// SetLmPriority sets a load's priority, lower is shed first. For a loadpoint
-// that is its upstream priority, which also ranks pv surplus and plans.
+// SetLmPriority sets a loadpoint's upstream priority, which also ranks pv surplus
+// and plans. Lower is shed first.
 func (site *Site) SetLmPriority(name string, prio int) error {
 	if prio < 0 || prio > lmMaxPriority {
 		return fmt.Errorf("priority must be between 0 and %d", lmMaxPriority)
 	}
 
-	if name != lmBatteryName {
-		dev, err := config.Loadpoints().ByName(name)
-		if err != nil {
-			return fmt.Errorf("unknown loadpoint: %s", name)
-		}
-		lp, ok := dev.Instance().(*Loadpoint)
-		if !ok {
-			return fmt.Errorf("unknown loadpoint: %s", name)
-		}
-
-		lp.SetPriority(prio)
-		site.publishLmPriorities()
-
-		return nil
+	dev, err := config.Loadpoints().ByName(name)
+	if err != nil {
+		return fmt.Errorf("unknown loadpoint: %s", name)
+	}
+	lp, ok := dev.Instance().(*Loadpoint)
+	if !ok {
+		return fmt.Errorf("unknown loadpoint: %s", name)
 	}
 
-	s := site.lms()
-
-	s.mu.Lock()
-	if s.prios == nil {
-		s.prios = make(map[string]int)
-	}
-	s.prios[name] = prio
-	prios := maps.Clone(s.prios)
-	s.mu.Unlock()
-
-	site.log.DEBUG.Printf("set load management priority: %s = %d", name, prio)
-
-	if err := settings.SetJson(keys.LmPriorities, prios); err != nil {
-		return err
-	}
-
+	lp.SetPriority(prio)
 	site.publishLmPriorities()
 
 	return nil

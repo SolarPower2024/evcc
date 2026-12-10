@@ -35,7 +35,6 @@ const (
 	PeakShavingChargePower          = "peakShavingChargePower"
 	PeakShavingChargePowerEffective = "peakShavingChargePowerEffective"
 	PeakShavingChargePowerSource    = "peakShavingChargePowerSource"
-	PeakShavingCircuit              = "peakShavingCircuit"
 	PeakShavingPower                = "peakShavingPower"
 	PeakShavingWindowAvg            = "peakShavingWindowAvg"
 	PeakShavingAllowed              = "peakShavingAllowed"        // grid power allowed for the rest of the window
@@ -49,7 +48,7 @@ const (
 	PeakShavingChargeSetpoint       = "peakShavingChargeSetpoint" // grid charge power written, 0 = not charging
 	PeakTariff                      = "peakTariff"                // capacity tariff, see core/site_peak_tariff.go
 
-	// load management shed priorities
+	// published: the loadpoints' shed priorities
 	LmPriorities = "lmPriorities"
 
 	// load management shed guard: minutes a shed loadpoint stays off, and which

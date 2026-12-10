@@ -109,10 +109,10 @@ describe("state texts", () => {
       "danger",
     ],
     [
-      { state: "shed", battery: true, until: "x" },
-      "Blocked · until 18:30",
-      "Gesperrt · bis 18:30",
-      "danger",
+      { state: "waiting", battery: true },
+      "Waiting · not enough power available",
+      "Wartet · zu wenig Leistung frei",
+      "info",
     ],
     [
       { state: "paused", until: "x" },

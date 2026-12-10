@@ -20,8 +20,7 @@
 				<DropdownIcon class="icon" :class="{ iconUp: openGroups[g] }" />
 			</button>
 			<div v-show="openGroups[g]" class="pt-2">
-				<BatteryCircuitForm v-if="g === 'circuit'" ref="circuit" />
-				<BatteryGridChargeForm v-else-if="g === 'gridCharge'" ref="gridCharge" />
+				<BatteryGridChargeForm v-if="g === 'gridCharge'" ref="gridCharge" />
 				<BatteryIdentForm v-else ref="ident" />
 			</div>
 		</section>
@@ -31,21 +30,18 @@
 <script>
 import GenericModal from "../Helper/GenericModal.vue";
 import DropdownIcon from "../MaterialIcon/Dropdown.vue";
-import BatteryCircuitForm from "./BatteryCircuitForm.vue";
 import BatteryGridChargeForm from "./BatteryGridChargeForm.vue";
 import BatteryIdentForm from "./BatteryIdentForm.vue";
 
-const GROUPS = ["circuit", "gridCharge", "ident"];
+const GROUPS = ["gridCharge", "ident"];
 
 // Custom extension: the settings of the home battery in one dialog, a group each
-// for the circuit (with the battery phases), grid charging (by soc, price or both)
-// and the identification. Each group saves on its own, see core/lm/README.md.
+// for grid charging (by soc, price or both) and the identification. Each group saves on its own, see core/lm/README.md.
 export default {
 	name: "BatteryConfigModal",
 	components: {
 		GenericModal,
 		DropdownIcon,
-		BatteryCircuitForm,
 		BatteryGridChargeForm,
 		BatteryIdentForm,
 	},
@@ -61,7 +57,7 @@ export default {
 		open() {
 			this.openGroups = {};
 			// the forms read the current values themselves
-			["circuit", "gridCharge", "ident"].forEach((name) => this.$refs[name]?.[0]?.reset());
+			GROUPS.forEach((name) => this.$refs[name]?.[0]?.reset());
 		},
 	},
 };

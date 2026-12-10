@@ -1,8 +1,8 @@
 package core
 
 // Custom extension: the gate the optimizer's automatic mode passes. Its charge
-// request passes the same gate as the fork's own grid charging (peak, circuit,
-// charge power setpoint) and becomes hold when refused; hold gives way to normal
+// request passes the same gate as the fork's own grid charging (peak, charge power
+// setpoint) and becomes hold when refused; hold gives way to normal
 // while a peak has to be covered. Without a current result the fork's grid
 // charging applies.
 // Why: wiki fork/optimizer.md, Automatikmodus.
@@ -111,19 +111,19 @@ func (site *Site) lmGateBatteryMode(mode api.BatteryMode, gridCharge bool) api.B
 				site.log.DEBUG.Println("battery mode: optimizer charge refused, covering a peak")
 				return change(api.BatteryNormal)
 			}
-			site.log.DEBUG.Println("battery mode: optimizer charge refused by load management or peak shaving, holding")
+			site.log.DEBUG.Println("battery mode: optimizer charge refused, holding")
 			return change(api.BatteryHoldDischarge)
 		}
 
 	case api.BatteryHoldDischarge, api.BatteryHoldCharge:
-		site.releaseGridChargeUnlessShed()
+		site.releaseGridCharge()
 		if site.peakNeedsBattery() {
 			site.log.DEBUG.Println("battery mode: optimizer hold, covering a peak")
 			return change(api.BatteryNormal)
 		}
 
 	default:
-		site.releaseGridChargeUnlessShed()
+		site.releaseGridCharge()
 	}
 
 	return mode

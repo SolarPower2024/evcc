@@ -3,7 +3,7 @@
 		<DeviceCard
 			:title="$t('config.batterysettings.entryLabel')"
 			editable
-			:error="chargePowerMissing || phasesMissing"
+			:error="chargePowerMissing"
 			data-testid="batterysettings-entry"
 			@edit="openModal('batterysettings')"
 		>
@@ -86,7 +86,7 @@ import DeviceCard from "./DeviceCard.vue";
 import { gridChargeMode } from "@/utils/gridChargeMode";
 
 // Tiles of the load management details, laid out like the services. The settings
-// themselves are in BatteryConfigModal (circuit, grid charging, identification),
+// themselves are in BatteryConfigModal (grid charging, identification),
 // LmPrioritiesModal, LmShedGuardModal, PeakShavingModal, LmProfilesModal and
 // LmAdvancedModal. The
 // switches, the peak limit and the soc values live on the battery page.
@@ -94,17 +94,10 @@ export default defineComponent({
 	name: "PeakShavingConfig",
 	components: { DeviceCard },
 	computed: {
-		// the battery card shows its circuit and what grid charging goes by
+		// the battery card shows what grid charging goes by
 		summary(): { key: string; label: string; value: string }[] {
-			const name = store.state.peakShavingCircuit || "";
-			const circuit = store.state.circuits?.[name];
 			const mode = gridChargeMode(store.state.batteryGridChargeMode);
 			return [
-				{
-					key: "circuit",
-					label: this.$t("config.batterysettings.group.circuit"),
-					value: circuit ? circuit.title || name : "–",
-				},
 				{
 					key: "mode",
 					label: this.$t("config.batterysettings.gridChargeMode"),
@@ -112,16 +105,12 @@ export default defineComponent({
 				},
 			];
 		},
-		// the charge power only matters once something checks against it: the
-		// circuit, or the dynamic setpoint it caps. Grid charging stays off without it.
-		// the battery phases are needed for a circuit with a current limit, see core/site_lm_phases.go
-		phasesMissing(): boolean {
-			return !!store.state.lmAdvanced?.phasesMissing;
-		},
+		// an entity needs a known charge power, grid charging stays off without it
 		chargePowerMissing(): boolean {
-			const needed =
-				!!store.state.peakShavingCircuit || !!store.state.peakShavingChargeEntity;
-			return needed && (store.state.peakShavingChargePowerEffective ?? 0) <= 0;
+			return (
+				!!store.state.peakShavingChargeEntity &&
+				(store.state.peakShavingChargePowerEffective ?? 0) <= 0
+			);
 		},
 	},
 	methods: { openModal },

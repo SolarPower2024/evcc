@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/api"
-	"github.com/evcc-io/evcc/core/circuit"
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/config"
 	optimizer "github.com/evcc-io/optimizer/client"
@@ -595,27 +594,14 @@ func TestTailSum(t *testing.T) {
 	assert.Equal(t, float32(6), tailSum([]float32{1, 2, 3}, -1))
 }
 
-// Grid charging is refused without a known charge power on a circuit and while
-// the shed hold-off runs.
+// Grid charging is refused without a known charge power, see below.
 func TestLmGridChargeBlocked(t *testing.T) {
-	config.Reset()
-	t.Cleanup(config.Reset)
-
 	site := &Site{log: util.NewLogger("test")}
-	assert.False(t, site.lmGridChargeBlocked(), "no circuit")
+	assert.False(t, site.lmGridChargeBlocked(), "switched on and off, evcc checks the circuit")
 
-	root, err := circuit.New(util.NewLogger("test"), "main", 0, 22000, nil, 0)
-	require.NoError(t, err)
-	require.NoError(t, config.Circuits().Add(config.NewStaticDevice(config.Named{Name: "main"}, api.Circuit(root))))
-	require.NoError(t, site.SetPeakShavingCircuit("main"))
-	assert.True(t, site.lmGridChargeBlocked(), "unknown charge power")
+	site.peak().chargeSet = func(float64) error { return nil }
+	assert.True(t, site.lmGridChargeBlocked(), "entity with unknown charge power")
 
 	site.peak().chargePower = 5000
 	assert.False(t, site.lmGridChargeBlocked(), "known charge power")
-
-	site.lms().batteryShedUntil = time.Now().Add(time.Hour)
-	assert.True(t, site.lmGridChargeBlocked(), "shed hold-off")
-
-	site.lms().batteryShedUntil = time.Now().Add(-time.Minute)
-	assert.False(t, site.lmGridChargeBlocked(), "hold-off over")
 }

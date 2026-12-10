@@ -23,11 +23,10 @@
       "paths": ["core/circuit/", "core/loadpoint.go", "core/site_circuits.go"]
     },
     {
-      "name": "Batterie im Lastmanagement",
+      "name": "Batterie-Netzladen am Stromkreis (Eingaben für evccs Prüfung)",
       "files": ["core/site_lm.go"],
-      "prs": [34401],
-      "keywords": ["battery", "batteryChargeExceedsCircuit", "batteryChargeStopPower"],
-      "paths": ["core/circuit/", "core/site_circuits.go"]
+      "keywords": ["batteryChargeExceedsCircuit", "batteryMaxChargePower", "batteryCircuitManaged"],
+      "paths": ["core/circuit/", "core/site_battery.go"]
     },
     {
       "name": "Batterie-Ladeleistung über Home Assistant setzen",

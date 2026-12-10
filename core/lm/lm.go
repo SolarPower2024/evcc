@@ -15,13 +15,11 @@ import (
 	"github.com/evcc-io/evcc/api"
 )
 
-// Load is a participant in the priority-based load management.
-// Both loadpoints and the home battery implement it.
+// Load is a participant in the priority-based load management, a loadpoint
 type Load interface {
 	GetTitle() string
 
-	// LmPriority is the shed priority, lower is shed first (loadpoint: its regular
-	// priority; battery: a value of its own on the same scale).
+	// LmPriority is the shed priority, lower is shed first: the loadpoint's regular priority
 	LmPriority() int
 
 	// what the load draws right now, i.e. what shedding it would free
@@ -34,11 +32,10 @@ const (
 	// outlast a loadpoint round-robin (interval x loadpoints).
 	DefaultTimeout = 10 * time.Minute
 
-	// DefaultHoldOff is how long battery grid charging stays off after load
-	// management denied it.
+	// DefaultHoldOff is how long battery grid charging stays off after a demand peak
 	DefaultHoldOff = 5 * time.Minute
 
-	// DefaultPhases is the assumed phase count for battery current accounting
+	// DefaultPhases is the assumed phase count of the battery
 	DefaultPhases = 3
 )
 
@@ -72,7 +69,6 @@ type Manager struct {
 	mu      sync.Mutex
 	reg     map[Load]*record
 	timeout time.Duration
-	lookup  func(Load) (int, bool)
 
 	guard
 	status
@@ -90,30 +86,6 @@ func New() *Manager {
 		follow:  follow{following: make(map[Load]*followState)},
 		starts:  starts{started: make(map[Load]*start)},
 	}
-}
-
-// SetPriorityLookup installs a lookup whose answer takes precedence over a
-// load's own LmPriority. The site uses it for the priorities set in the ui.
-func (m *Manager) SetPriorityLookup(f func(Load) (int, bool)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.lookup = f
-}
-
-// Priority returns the effective shed priority of a load
-func (m *Manager) Priority(l Load) int {
-	m.mu.Lock()
-	f := m.lookup
-	m.mu.Unlock()
-
-	// called without holding mu, the lookup may take locks of its own
-	if f != nil {
-		if prio, ok := f(l); ok {
-			return prio
-		}
-	}
-
-	return l.LmPriority()
 }
 
 // SetTimeout sets how long an unserved demand keeps reserving headroom
@@ -331,7 +303,7 @@ type Demand struct {
 
 	// Regulated marks a load that runs on any power from its minimum up, like a
 	// wallbox. Of its demand only Min is needed to get it going; without it the load
-	// needs the whole increase, like a heater or the battery.
+	// needs the whole increase, like a heater.
 	Regulated bool
 
 	// Min is the smallest increase that gets a regulated load going: its minimum
@@ -367,7 +339,7 @@ func (m *Manager) RequestPower(l Load, c api.Circuit, old, new float64, d Demand
 
 	capped := c.ValidatePower(old, new)
 	need := d.amount(unmet(old, new, capped))
-	m.remember(c, l, m.Priority(l), &need, nil)
+	m.remember(c, l, l.LmPriority(), &need, nil)
 
 	return m.peekPower(l, c, old, new, &capped)
 }
@@ -385,7 +357,7 @@ func (m *Manager) RequestCurrent(l Load, c api.Circuit, old, new float64, d Dema
 
 	capped := c.ValidateCurrent(old, new)
 	need := d.amount(unmet(old, new, capped))
-	m.remember(c, l, m.Priority(l), nil, &need)
+	m.remember(c, l, l.LmPriority(), nil, &need)
 
 	return m.peekCurrent(l, c, old, new, &capped)
 }
@@ -401,7 +373,7 @@ func (m *Manager) PeekPower(l Load, c api.Circuit, old, new float64) float64 {
 
 // peekPower is PeekPower reusing the circuit's answer when the caller has it.
 func (m *Manager) peekPower(l Load, c api.Circuit, old, new float64, capped *float64) float64 {
-	prio := m.Priority(l)
+	prio := l.LmPriority()
 	reserve, _ := m.reserved(c, l, prio, old, 0)
 
 	// Lowering old by the reserve caps at the budget minus the withheld headroom. The
@@ -434,7 +406,7 @@ func (m *Manager) PeekCurrent(l Load, c api.Circuit, old, new float64) float64 {
 
 // peekCurrent is PeekCurrent reusing the circuit's answer, see peekPower
 func (m *Manager) peekCurrent(l Load, c api.Circuit, old, new float64, capped *float64) float64 {
-	prio := m.Priority(l)
+	prio := l.LmPriority()
 	_, reserve := m.reserved(c, l, prio, 0, old)
 
 	var res float64

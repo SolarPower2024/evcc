@@ -133,7 +133,7 @@ export default defineComponent({
 		// asks for charging and is held back, see core/site_lm_grid_blocked.go
 		blocked(): GridChargeBlocked | null {
 			const blocked = store.state?.batteryGridChargeBlocked;
-			return this.enabled && !this.active && blocked?.soc && blocked.reason ? blocked : null;
+			return this.enabled && blocked?.soc && blocked.reason ? blocked : null;
 		},
 		// in the card, the subtitle is cut off on a phone; the optimizer has its own note
 		blockedText(): string {

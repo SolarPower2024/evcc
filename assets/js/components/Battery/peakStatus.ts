@@ -230,7 +230,7 @@ export function peakEvents(events: LmEvent[] = []): LmEvent[] {
   return events.filter((e) => PEAK_EVENTS.has(e.type));
 }
 
-/** The actions of the load management: shed, throttled, not following, grid charging denied. */
+/** The actions of the load management: shed, throttled, not following. */
 export function actionEvents(events: LmEvent[] = []): LmEvent[] {
   return events.filter((e) => !PEAK_EVENTS.has(e.type));
 }
@@ -250,13 +250,11 @@ export function eventText(e: LmEvent, t: Translate, f: Fmt): string {
       return k("throttled", { load: e.load, requested: f.bare(e.a), allowed: f.w(e.b) });
     case "gridChargePaused":
       return k("gridChargePaused", { demand: f.w(e.a), limit: f.w(e.b) });
-    case "gridChargeDenied":
-      return k("gridChargeDenied", { allowed: f.w(e.a), wanted: f.w(e.b) });
     case "peak":
       return k("peak", { demand: f.w(e.a), limit: f.w(e.b) });
     case "notFollowing":
       return k("notFollowing", {
-        load: e.load === "battery" ? t("lmoverview.battery") : e.load,
+        load: e.load,
         power: f.w(e.a),
         allowed: f.w(e.b),
       });

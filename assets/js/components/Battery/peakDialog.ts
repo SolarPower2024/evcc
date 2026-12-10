@@ -68,8 +68,9 @@ export function loadStateText(
     case "throttled":
       return d("throttled", { allowed: f.bare(l.allowed ?? 0), requested: f.w(l.requested ?? 0) });
     case "shed":
-      return l.battery ? d("blocked", { time }) : d("shed", { time });
+      return d("shed", { time });
     case "waiting":
+      if (l.battery) return d("waitingBattery");
       return d("waiting", {
         requested: f.w(l.requested ?? 0),
         allowed: f.w(Math.max(0, l.allowed ?? 0)),

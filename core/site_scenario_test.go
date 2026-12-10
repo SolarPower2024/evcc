@@ -6,7 +6,6 @@ package core
 // Home Assistant entities.
 
 import (
-	"math"
 	"testing"
 	"time"
 
@@ -14,11 +13,15 @@ import (
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/circuit"
 	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/core/loadpoint"
+	"github.com/evcc-io/evcc/core/settings"
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/config"
+	"github.com/evcc-io/evcc/util/grid"
 	"github.com/evcc-io/evcc/util/homeassistant"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
 
 // scenarioBattery is a controllable battery recording the modes it is set to
@@ -53,6 +56,7 @@ func (l *scenarioLoad) GetChargePower() float64     { return l.power }
 func (l *scenarioLoad) GetMaxPhaseCurrent() float64 { return l.current }
 
 type scenario struct {
+	skip    bool // result of updateBatteryModePeakAware: no loadpoint update in this cycle
 	t       *testing.T
 	site    *Site
 	circuit api.Circuit
@@ -103,36 +107,46 @@ func newScenario(t *testing.T) *scenario {
 	sc.values = make(chan util.Param, 1<<16)
 	site.valueChan = sc.values
 
-	site.lmm().SetPriorityLookup(site.lmPriorityLookup)
 	site.lmm().SetFollowCycles(func() int { return defaultFollowCycles })
 
 	return sc
 }
 
-// withCircuit puts the battery and a wallbox on a meterless circuit
-func (sc *scenario) withCircuit(maxPower float64, wallbox *scenarioLoad, batteryPrio int) {
-	sc.withCircuitLimits(0, maxPower, wallbox, batteryPrio)
+// scenarioMeter is the meter of the circuit: the loads and the charging battery
+type scenarioMeter struct{ sc *scenario }
+
+func (m *scenarioMeter) CurrentPower() (float64, error) {
+	res := max(0, -m.sc.site.battery.Power)
+	for _, l := range m.sc.loads {
+		res += l.GetChargePower()
+	}
+	return res, nil
+}
+
+func (m *scenarioMeter) Currents() (float64, float64, float64, error) {
+	res := grid.PowerToCurrent(max(0, -m.sc.site.battery.Power), m.sc.site.lmBatteryPhases())
+	for _, l := range m.sc.loads {
+		res += l.GetMaxPhaseCurrent()
+	}
+	return res, res, res, nil
+}
+
+// withCircuit puts the battery and the loads on a metered main circuit
+func (sc *scenario) withCircuit(maxPower float64, loads ...*scenarioLoad) {
+	sc.withCircuitLimits(0, maxPower, loads...)
 }
 
 // withCircuitLimits is withCircuit with a current limit as well
-func (sc *scenario) withCircuitLimits(maxCurrent, maxPower float64, wallbox *scenarioLoad, batteryPrio int) {
-	c, err := circuit.New(util.NewLogger("test"), "test", maxCurrent, maxPower, nil, 0)
+func (sc *scenario) withCircuitLimits(maxCurrent, maxPower float64, loads ...*scenarioLoad) {
+	c, err := circuit.New(util.NewLogger("test"), "test", maxCurrent, maxPower, &scenarioMeter{sc}, 0)
 	require.NoError(sc.t, err)
 
 	sc.circuit = c
-	wallbox.circuit = c
-	sc.loads = []api.CircuitLoad{wallbox}
-
-	sc.site.peak().circuit = "test"
-	lms := sc.site.lms()
-	lms.batteryCircuitRef = "test"
-	lms.batteryCircuit = c
-	if maxCurrent > 0 && lms.adv.Phases == nil {
-		// the phases are needed with a current limit, see batteryPhasesMissing (three unless a test set them)
-		phases := 3.0
-		lms.adv.Phases = &phases
+	sc.site.circuit = c
+	for _, l := range loads {
+		l.circuit = c
+		sc.loads = append(sc.loads, l)
 	}
-	lms.prios = map[string]int{lmBatteryName: batteryPrio}
 }
 
 // withDynamicCharge sets a charge power entity
@@ -140,7 +154,8 @@ func (sc *scenario) withDynamicCharge() {
 	sc.site.peak().chargeSet = func(v float64) error { sc.charge = &v; return nil }
 }
 
-// cycle runs one site cycle and returns whether grid charging is active
+// cycle runs one site cycle and returns whether a grid charge request passed the gate,
+// evcc's circuit check decides after it, see mode
 func (sc *scenario) cycle(soc, grid, battery float64) bool {
 	site := sc.site
 
@@ -149,13 +164,13 @@ func (sc *scenario) cycle(soc, grid, battery float64) bool {
 	site.gridPower = grid
 
 	if sc.circuit != nil {
-		require.NoError(sc.t, sc.circuit.Update(append(sc.loads, site.lmBattery())))
+		require.NoError(sc.t, sc.circuit.Update(sc.loads))
 	}
 
 	site.updatePeakShaving(site.state())
 	sc.drain()
 	charge := site.batteryGridChargeRequested(sc.rate)
-	site.updateBatteryModePeakAware(charge, false, sc.rate)
+	sc.skip = site.updateBatteryModePeakAware(charge, false, sc.rate)
 
 	return charge
 }
@@ -175,9 +190,8 @@ func (sc *scenario) drain() {
 	}
 }
 
-// clearHoldOffs lets time pass beyond both hold-offs
+// clearHoldOffs lets time pass beyond the hold-offs
 func (sc *scenario) clearHoldOffs() {
-	sc.site.lms().batteryShedUntil = time.Time{}
 	sc.site.peak().chargePause = time.Time{}
 	sc.site.peak().batteryNeeded = time.Time{}
 }
@@ -333,83 +347,68 @@ func TestScenarioPriceGridCharge(t *testing.T) {
 	assert.False(t, sc.cycle(50, 3000, 0), "expensive")
 }
 
+// TestScenarioCircuitOnOff: evcc's circuit check decides a battery that is switched on
+// and off, there is no hold-off and the wallbox does not give way
 func TestScenarioCircuitOnOff(t *testing.T) {
 	t.Run("fits", func(t *testing.T) {
 		sc := newScenario(t)
-		sc.withCircuit(22000, &scenarioLoad{title: "wallbox", power: 7000}, 0)
+		sc.withCircuit(22000, &scenarioLoad{title: "wallbox", power: 7000})
 		assert.True(t, sc.cycle(20, 3000, 0))
+		assert.Equal(t, api.BatteryCharge, sc.mode())
 	})
 
-	t.Run("does not fit, equal priority", func(t *testing.T) {
+	t.Run("does not fit", func(t *testing.T) {
 		sc := newScenario(t)
 		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
-		sc.withCircuit(12000, wallbox, 0)
+		sc.withCircuit(12000, wallbox)
 
-		// 7000 + 6250 > 12000: no charging, and the hold-off keeps it off
-		assert.False(t, sc.cycle(20, 3000, 0))
-		assert.False(t, sc.cycle(20, 3000, 0), "hold-off")
-
-		// same priority: the wallbox keeps its power
+		// 7000 + 6250 > 12000
+		assert.True(t, sc.cycle(20, 3000, 0), "the request passes the gate")
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 		assert.Equal(t, 7000.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000))
-	})
 
-	t.Run("does not fit, battery outranks wallbox", func(t *testing.T) {
-		sc := newScenario(t)
-		wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 7000}
-		sc.withCircuit(12000, wallbox, 5)
-
-		assert.False(t, sc.cycle(20, 3000, 0))
-
-		// the wallbox gives way by what the battery is missing: 1250 W
-		allowed := sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000)
-		assert.Equal(t, 5750.0, allowed)
-		wallbox.power = allowed
-
-		// after the hold-off the battery fits
-		sc.clearHoldOffs()
-		assert.True(t, sc.cycle(20, 3000, 0))
-
-		// charging stops at the stop soc and the wallbox gets everything back
-		sc.site.battery.Power = 0
-		assert.False(t, sc.cycle(80, 3000, 0))
-		assert.Equal(t, 7000.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 5750, 7000))
-	})
-
-	t.Run("reservation outlives a hold-off longer than its timeout", func(t *testing.T) {
-		sc := newScenario(t)
-		wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 7000}
-		sc.withCircuit(12000, wallbox, 5)
-		sc.site.lmm().SetTimeout(20 * time.Millisecond)
-
-		assert.False(t, sc.cycle(20, 3000, 0))
-		require.True(t, time.Now().Before(sc.site.lms().batteryShedUntil), "holding off")
-
-		// the reservation times out, the cycles within the hold-off renew it
-		time.Sleep(40 * time.Millisecond)
-		assert.False(t, sc.cycle(20, 3000, 0), "still holding off")
-		assert.Equal(t, 5750.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000))
+		// room again
+		wallbox.power = 5000
+		sc.cycle(20, 3000, 0)
+		assert.Equal(t, api.BatteryCharge, sc.mode())
 	})
 
 	t.Run("already charging is not re-checked against itself", func(t *testing.T) {
 		sc := newScenario(t)
-		sc.withCircuit(13250, &scenarioLoad{title: "wallbox", power: 7000}, 0)
+		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
+		sc.withCircuit(13250, wallbox)
 
 		// circuit exactly full with the battery drawing 6250
-		assert.True(t, sc.cycle(20, 3000, -6250))
-		assert.True(t, sc.cycle(21, 3000, -6250))
+		sc.cycle(20, 3000, 0)
+		sc.cycle(20, 3000, -6250)
+		assert.Equal(t, api.BatteryCharge, sc.mode())
+		sc.cycle(21, 3000, -6250)
+		assert.Equal(t, api.BatteryCharge, sc.mode())
+
+		// over the limit
+		wallbox.power = 7100
+		sc.cycle(21, 3000, -6250)
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 
-	t.Run("unknown charge power blocks", func(t *testing.T) {
+	t.Run("unknown charge power, only an overload holds", func(t *testing.T) {
 		sc := newScenario(t)
 		sc.site.peak().chargePower = 0 // nothing entered, meter reports no limits
-		sc.withCircuit(22000, &scenarioLoad{title: "wallbox", power: 0}, 0)
-		assert.False(t, sc.cycle(20, 3000, 0))
+		wallbox := &scenarioLoad{title: "wallbox", power: 21000}
+		sc.withCircuit(22000, wallbox)
+		sc.cycle(20, 3000, 0)
+		assert.Equal(t, api.BatteryCharge, sc.mode())
+
+		wallbox.power = 22100
+		sc.cycle(20, 3000, 0)
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 
 	t.Run("no circuit, unknown charge power does not block", func(t *testing.T) {
 		sc := newScenario(t)
 		sc.site.peak().chargePower = 0
 		assert.True(t, sc.cycle(20, 3000, 0))
+		assert.Equal(t, api.BatteryCharge, sc.mode())
 	})
 }
 
@@ -417,57 +416,31 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 // circuit's current limit when its power limit leaves room or is not set: a
 // 35 A fuse, the battery's 6250 W draw 9.06 A per phase on three phases
 func TestScenarioCircuitCurrent(t *testing.T) {
-	batteryCurrent := 6250.0 / (3 * 230)
-
 	t.Run("fits", func(t *testing.T) {
 		sc := newScenario(t)
-		sc.withCircuitLimits(35, 0, &scenarioLoad{title: "wallbox", power: 11000, current: 16}, 0)
-		assert.True(t, sc.cycle(20, 3000, 0))
+		sc.withCircuitLimits(35, 0, &scenarioLoad{title: "wallbox", power: 11000, current: 16})
+		sc.cycle(20, 3000, 0)
+		assert.Equal(t, api.BatteryCharge, sc.mode())
 	})
 
 	t.Run("current full, power free", func(t *testing.T) {
 		sc := newScenario(t)
-		sc.withCircuitLimits(35, 50000, &scenarioLoad{title: "wallbox", power: 20700, current: 30}, 0)
+		sc.withCircuitLimits(35, 50000, &scenarioLoad{title: "wallbox", power: 20700, current: 30})
 
-		// 30 A + 9.06 A > 35 A: no charging, and the hold-off keeps it off
-		assert.False(t, sc.cycle(20, 3000, 0))
-		assert.False(t, sc.cycle(20, 3000, 0), "hold-off")
-	})
-
-	t.Run("battery outranks wallbox", func(t *testing.T) {
-		sc := newScenario(t)
-		wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 20700, current: 30}
-		sc.withCircuitLimits(35, 0, wallbox, 5)
-
-		assert.False(t, sc.cycle(20, 3000, 0))
-
-		// the wallbox leaves the battery's whole current free
-		allowed := sc.site.lmm().ValidateCurrent(wallbox, sc.circuit, 30, 30)
-		assert.InDelta(t, 35-batteryCurrent, allowed, 1e-9)
-		wallbox.current = math.Floor(allowed) // wallboxes set whole amps
-
-		sc.clearHoldOffs()
-		assert.True(t, sc.cycle(20, 3000, 0))
+		// 30 A + 9.06 A > 35 A
+		sc.cycle(20, 3000, 0)
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 
 	t.Run("one phase battery", func(t *testing.T) {
 		sc := newScenario(t)
 		one := 1.0
 		sc.site.lms().adv.Phases = &one
-		sc.withCircuitLimits(35, 0, &scenarioLoad{title: "wallbox", power: 6900, current: 10}, 0)
+		sc.withCircuitLimits(35, 0, &scenarioLoad{title: "wallbox", power: 6900, current: 10})
 
 		// 10 A + 27.2 A on one phase > 35 A, on three phases it would fit
-		assert.False(t, sc.cycle(20, 3000, 0))
-	})
-
-	t.Run("charge power trimmed to the current", func(t *testing.T) {
-		sc := newScenario(t)
-		sc.withDynamicCharge()
-		sc.withCircuitLimits(35, 0, &scenarioLoad{title: "wallbox", power: 20700, current: 30}, 0)
-
-		// peak room 4000 W, 5 A left on three phases: 3450 W
-		assert.True(t, sc.cycle(20, 1000, 0))
-		assert.Equal(t, 3450.0, val(sc.charge))
+		sc.cycle(20, 3000, 0)
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 }
 
@@ -518,18 +491,134 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		assert.Equal(t, 6250.0, val(sc.charge))
 	})
 
-	t.Run("circuit is tighter than the peak limit", func(t *testing.T) {
+	t.Run("circuit full: setpoint 0, evcc holds", func(t *testing.T) {
 		sc := newScenario(t)
 		sc.withDynamicCharge()
-		sc.withCircuit(9000, &scenarioLoad{title: "wallbox", power: 7000}, 0)
+		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
+		sc.withCircuit(9000, wallbox)
 
-		// peak room 4000, circuit room 2000
+		// the 4000 W the peak limit leaves do not fit, the setpoint is not trimmed to the 2000 W left
 		assert.True(t, sc.cycle(20, 1000, 0))
-		assert.Equal(t, 2000.0, val(sc.charge))
+		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 
-		// charging at 2000, circuit full: holds, does not drop
-		assert.True(t, sc.cycle(20, 3000, -2000))
-		assert.Equal(t, 2000.0, val(sc.charge))
+		// room: only the peak limit trims
+		wallbox.power = 2000
+		assert.True(t, sc.cycle(20, 1000, 0))
+		assert.Equal(t, 4000.0, val(sc.charge))
+		assert.Equal(t, api.BatteryCharge, sc.mode())
+
+		// over the limit while charging
+		wallbox.power = 5200
+		assert.True(t, sc.cycle(20, 5000, -4000))
+		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
+	})
+
+	// the peak limit is a limit of evcc's circuit check too: the battery is trimmed to it,
+	// throttled before evcc stops it, and stopped when it does not follow
+	t.Run("peak limit at the circuit", func(t *testing.T) {
+		type step struct {
+			name             string
+			demand, charging float64
+			want             float64
+			mode             api.BatteryMode
+			skip             bool // the loadpoint is not updated in this cycle
+		}
+
+		for _, tc := range []struct {
+			name   string
+			off    bool // the fork's peak shaving
+			target float64
+			steps  []step
+		}{
+			{"same limit", false, 5000, []step{
+				{"starts trimmed", 1000, 0, 3900, api.BatteryCharge, true},
+				{"goes on at the limit", 1000, 3900, 3900, api.BatteryCharge, false},
+				{"throttled", 2000, 3900, 2900, api.BatteryCharge, true},
+				{"settled", 2000, 2900, 2900, api.BatteryCharge, false},
+				{"less than the minimum left", 4600, 2900, 0, api.BatteryNormal, true},
+			}},
+			{"does not follow", false, 5000, []step{
+				{"starts trimmed", 1000, 0, 3900, api.BatteryCharge, true},
+				{"throttled, not skipped twice in a row", 2000, 3900, 2900, api.BatteryCharge, false},
+				{"still at 3900 W", 2000, 3900, 0, api.BatteryHoldDischarge, true},
+				{"starts again", 2000, 0, 2900, api.BatteryCharge, true},
+				{"still at 3900 W again", 2000, 3900, 0, api.BatteryHoldDischarge, false},
+			}},
+			{"from discharging", true, 4500, []step{{"the discharge ends", 3000, -3000, 1400, api.BatteryCharge, true}}},
+			{"lower in evcc", false, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
+			{"peak shaving off", true, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				sc := newScenario(t)
+				sc.withDynamicCharge()
+				home := &scenarioLoad{title: "home"}
+				sc.withCircuit(0, home)
+				sc.circuit.SetPeakLimiter(gridPeakLimiter{sc.site})
+				sc.site.gridPeakTarget = tc.target
+				sc.site.peak().enabled = !tc.off
+
+				for _, st := range tc.steps {
+					home.power = st.demand + min(0, st.charging) // the circuit's meter sees a discharge
+					sc.cycle(20, st.demand+st.charging, -st.charging)
+					assert.Equal(t, st.want, val(sc.charge), st.name)
+					assert.Equal(t, st.mode, sc.mode(), st.name)
+					assert.Equal(t, st.skip, sc.skip, st.name)
+				}
+			})
+		}
+	})
+
+	// what the last setpoint was lowered by does not count once the entity is gone
+	t.Run("entity removed: evcc stops at the limit", func(t *testing.T) {
+		sc := newScenario(t)
+		sc.withDynamicCharge()
+		home := &scenarioLoad{title: "home", power: 1000}
+		sc.withCircuit(9000, home)
+
+		sc.cycle(20, 1000, 0)
+		home.power = 2000
+		sc.cycle(20, 2000+4000, -4000)
+		require.Equal(t, 3000.0, val(sc.charge))
+
+		sc.site.peak().chargeSet = nil
+		home.power = 5500
+		sc.site.peak().enabled = false
+		sc.cycle(20, 5500+4000, -4000)
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
+	})
+
+	t.Run("hems dimmed: setpoint 0", func(t *testing.T) {
+		sc := newScenario(t)
+		sc.withDynamicCharge()
+		h := api.NewMockHEMS(gomock.NewController(t))
+		h.EXPECT().MaxConsumptionPower().Return(new(4200.0)).AnyTimes()
+		h.EXPECT().CurtailedPercent().Return(nil).AnyTimes()
+		sc.site.hems = h
+
+		sc.cycle(20, 1000, 0)
+		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
+	})
+
+	// evcc holds the battery for another reason: no setpoint either
+	t.Run("held through the api: setpoint 0", func(t *testing.T) {
+		sc := newScenario(t)
+		sc.withDynamicCharge()
+		sc.site.batteryModeExternal = api.BatteryHoldDischarge
+
+		sc.cycle(20, 1000, 0)
+		assert.Equal(t, 0.0, val(sc.charge))
+	})
+
+	t.Run("unknown charge power: no charging", func(t *testing.T) {
+		sc := newScenario(t)
+		sc.withDynamicCharge()
+		sc.site.peak().chargePower = 0
+
+		assert.False(t, sc.cycle(20, 1000, 0))
+		assert.Equal(t, 0.0, val(sc.charge))
 	})
 
 	t.Run("stop writes zero", func(t *testing.T) {
@@ -583,13 +672,17 @@ func TestScenarioSettingsValidation(t *testing.T) {
 
 	assert.Error(t, site.SetPeakShavingChargeEntity("switch.battery"), "wrong domain")
 
-	assert.NoError(t, site.SetLmPriority(lmBatteryName, 0))
-	assert.NoError(t, site.SetLmPriority(lmBatteryName, 10))
-	assert.Error(t, site.SetLmPriority(lmBatteryName, 11))
-	assert.Error(t, site.SetLmPriority(lmBatteryName, -1))
-	assert.Error(t, site.SetLmPriority("no-such-loadpoint", 1))
+	config.Reset()
+	t.Cleanup(config.Reset)
+	lp := NewLoadpoint(util.NewLogger("lp"), settings.NewDatabaseSettingsAdapter("lp"))
+	require.NoError(t, config.Loadpoints().Add(config.NewStaticDevice(config.Named{Name: "lp"}, loadpoint.API(lp))))
 
-	assert.Error(t, site.SetPeakShavingCircuit("no-such-circuit"))
+	assert.NoError(t, site.SetLmPriority("lp", 0))
+	assert.NoError(t, site.SetLmPriority("lp", 10))
+	assert.Equal(t, 10, lp.GetPriority())
+	assert.Error(t, site.SetLmPriority("lp", 11))
+	assert.Error(t, site.SetLmPriority("lp", -1))
+	assert.Error(t, site.SetLmPriority("no-such-loadpoint", 1))
 
 	// switching on without the peak shaving entities is refused
 	site.peak().protSwitch = ""

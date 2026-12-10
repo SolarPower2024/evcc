@@ -54,16 +54,3 @@ func TestCircuitLimitsStayConfigured(t *testing.T) {
 	assert.Equal(t, 7000.0, sub.GetMaxPower())
 	assert.Equal(t, 32.0, main.GetMaxCurrent())
 }
-
-// The battery's circuit that is gone is removed with the next cycle: the circuits
-// that exist are not touched.
-func TestBatteryCircuitDeleted(t *testing.T) {
-	site, main, _ := lmSwitchCircuits(t, 3500)
-	require.NoError(t, site.SetPeakShavingCircuit("garage"))
-	require.NoError(t, config.Circuits().Delete("garage"))
-	assert.Equal(t, "garage", site.GetPeakShavingCircuit(), "the name stays until the cycle")
-
-	site.updateCustom(siteState{})
-	assert.Empty(t, site.GetPeakShavingCircuit())
-	assert.Equal(t, 10000.0, main.GetMaxPower())
-}

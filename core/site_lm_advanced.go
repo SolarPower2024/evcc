@@ -14,9 +14,9 @@ import (
 
 // lmAdvanced holds the values set in the ui, nil = not set
 type lmAdvanced struct {
-	HoldOff    *float64 `json:"holdOff,omitempty"`    // battery grid charge hold-off in minutes
+	HoldOff    *float64 `json:"holdOff,omitempty"`    // battery grid charge hold-off after a peak in minutes
 	Timeout    *float64 `json:"timeout,omitempty"`    // unserved demand expiry in minutes
-	Phases     *float64 `json:"phases,omitempty"`     // battery phases for current accounting
+	Phases     *float64 `json:"phases,omitempty"`     // battery phases, see lmBatteryPhases
 	PeakFreeze *float64 `json:"peakFreeze,omitempty"` // minute of the window from which the peak budget no longer grows
 	// hours the optimizer may take to reach the stop soc of soc-based grid charging
 	GridChargeWindow *float64 `json:"gridChargeWindow,omitempty"`
@@ -33,8 +33,6 @@ type lmAdvancedState struct {
 	PeakFreeze           float64 `json:"peakFreeze"`
 	GridChargeWindow     float64 `json:"gridChargeWindow"`
 	ExportForecastEntity string  `json:"exportForecastEntity"`
-	// PhasesMissing: the circuit has a current limit and the battery phases are not set, grid charging stays off
-	PhasesMissing bool `json:"phasesMissing"`
 }
 
 // lmAdvancedLimit is a setting's valid range
@@ -88,7 +86,6 @@ func (site *Site) publishLmAdvanced() {
 		PeakFreeze:           site.peakFreeze().Minutes(),
 		GridChargeWindow:     site.gridChargeWindow().Hours(),
 		ExportForecastEntity: site.exportForecastEntity(),
-		PhasesMissing:        site.batteryPhasesMissing(),
 	})
 }
 

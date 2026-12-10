@@ -367,7 +367,6 @@ describe("events", () => {
       "resumed",
       "throttled",
       "gridChargePaused",
-      "gridChargeDenied",
       "peak",
       "notFollowing",
       "peakEnd",
@@ -394,7 +393,6 @@ describe("events", () => {
       ev("throttled"),
       ev("meter"),
       ev("gridChargePaused"),
-      ev("gridChargeDenied"),
       ev("notFollowing"),
       ev("storage"),
     ];
@@ -404,12 +402,7 @@ describe("events", () => {
       "gridChargePaused",
       "storage",
     ]);
-    expect(actionEvents(list).map((e) => e.type)).toEqual([
-      "shed",
-      "throttled",
-      "gridChargeDenied",
-      "notFollowing",
-    ]);
+    expect(actionEvents(list).map((e) => e.type)).toEqual(["shed", "throttled", "notFollowing"]);
     expect(peakEvents(undefined)).toEqual([]);
     expect(actionEvents(undefined)).toEqual([]);
   });
