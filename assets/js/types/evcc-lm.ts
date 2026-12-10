@@ -4,24 +4,23 @@
 
 import type { GridChargeBlocked } from "@/utils/gridChargeMode";
 
-// a load taking part in load management, see core/site_lm.go
+// a loadpoint taking part in load management, see core/site_lm.go
 export interface LmPriority {
-  /** Config name, e.g. db:3, or "battery". */
+  /** Config name, e.g. db:3. */
   name: string;
-  /** Loadpoint title, empty for the battery. */
+  /** Loadpoint title. */
   title: string;
   /** Shed priority 0-10, lower is shed first. */
   priority: number;
-  battery?: boolean;
 }
 
 // advanced load management settings, see core/site_lm_advanced.go
 export interface LmAdvanced {
-  /** Battery grid charge hold-off in minutes. */
+  /** Battery grid charge hold-off after a peak in minutes. */
   holdOff: number;
   /** Unserved demand expiry in minutes. */
   timeout: number;
-  /** Battery phases for current accounting. */
+  /** Battery phases for evcc's circuit check. */
   phases: number;
   /** Minute of the quarter hour from which the peak budget no longer grows. */
   peakFreeze: number;
@@ -29,8 +28,6 @@ export interface LmAdvanced {
   gridChargeWindow: number;
   /** Home Assistant entity the optimizer's planned grid export is written to, empty = off. */
   exportForecastEntity?: string;
-  /** The battery's circuit has a current limit and the battery phases are not set: no grid charging. */
-  phasesMissing?: boolean;
 }
 
 // a battery profile, see core/lm/profile. Values left out are not changed.
@@ -123,7 +120,6 @@ export interface LmEvent {
     | "resumed"
     | "throttled"
     | "gridChargePaused"
-    | "gridChargeDenied"
     | "peak"
     | "notFollowing"
     | "peakEnd"
@@ -263,8 +259,6 @@ export interface LmState {
   peakShavingActive?: boolean;
   /** Battery power in W currently requested by peak shaving, or the free-discharge signal. */
   peakShavingPower?: number;
-  /** Circuit the battery draws from, links it into load management. */
-  peakShavingCircuit?: string;
   /** Battery type: marstek drives Omnibattery and switches it to manual control while grid charging, byd drives the integration evcc Peak Fronius. Its scripts of the battery modes set the request of the integration. */
   peakShavingBatteryType?: "byd" | "marstek";
   /** Home Assistant switch of the manual control (marstek). */

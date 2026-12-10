@@ -104,9 +104,10 @@ export default {
 	},
 	computed: {
 		loadpoints() {
-			return (store.state?.lmPriorities || [])
-				.filter((l) => !l.battery)
-				.map((l) => ({ name: l.name, title: l.title || l.name }));
+			return (store.state?.lmPriorities || []).map((l) => ({
+				name: l.name,
+				title: l.title || l.name,
+			}));
 		},
 		changedProtection() {
 			return this.loadpoints

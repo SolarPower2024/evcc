@@ -38,36 +38,34 @@ func TestSocChargeRunningSurvivesRestart(t *testing.T) {
 	assert.False(t, again.lms().socChargeRunning)
 }
 
-// TestBatteryNotFollowing replays the log of a battery that keeps grid-charging
-// at 6250W although it was given 3000W: the heater above it keeps its power at
-// first and is cut once the battery was ignored for the set cycles
-func TestBatteryNotFollowing(t *testing.T) {
+// TestLmNotFollowingEvent: a wallbox drawing more than it was allowed is no longer
+// counted on after the set cycles, the heater above it is cut, and the overview gets
+// an event
+func TestLmNotFollowingEvent(t *testing.T) {
 	noSettingsDB(t)
 	sc := newScenario(t)
-	sc.withDynamicCharge()
 
+	wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 6250}
 	heater := &scenarioLoad{title: "heater", prio: 5, power: 3000}
-	sc.withCircuit(9000, heater, 1) // 3000W heater + 6250W battery on 9000W
-	setPeakLimit(sc.site, 7000)     // leaves 3000W for charging at 4000W demand
+	sc.withCircuit(9000, wallbox, heater) // 9250 W on 9000 W
+	require.NoError(t, sc.circuit.Update(nil))
 
 	heaterAllowed := func() float64 { return sc.site.lmm().ValidatePower(heater, sc.circuit, 3000, 3000) }
 
-	for i := range 3 {
+	for i := range defaultFollowCycles {
+		sc.site.lmm().ValidatePower(wallbox, sc.circuit, 6250, 3000)
+		sc.site.lmm().Record(wallbox, 6250, 3000, true, time.Now())
 		sc.site.lmm().Record(heater, 3000, heaterAllowed(), true, time.Now())
-		assert.Equal(t, 3000.0, heaterAllowed(), "cycle %d: the battery is expected to give way", i+1)
+		assert.Equal(t, 3000.0, heaterAllowed(), "cycle %d: the wallbox is expected to give way", i+1)
 
-		sc.cycle(15, 10250, -6250)
-		assert.Equal(t, 3000.0, val(sc.charge))
-
-		d, _ := sc.site.lmm().LastDecision(sc.site.lmBattery())
-		assert.Equal(t, 3000.0, d.Allowed, "the battery's limit is recorded")
+		sc.cycle(50, 9250, 0)
 	}
 
-	assert.Equal(t, 2750.0, heaterAllowed(), "no longer counting on the battery")
+	assert.Equal(t, 2750.0, heaterAllowed(), "no longer counting on the wallbox")
 
 	var found bool
 	for _, e := range sc.site.lmm().Events() {
-		found = found || e.Type == lm.EventNotFollowing && e.A == 6250 && e.B == 3000
+		found = found || e.Type == lm.EventNotFollowing && e.Load == "wallbox" && e.A == 6250 && e.B == 3000
 	}
 	assert.True(t, found, "event for the overview")
 }
@@ -139,36 +137,6 @@ func TestPeakReserveUnknownSoc(t *testing.T) {
 	site.battery.Soc = 90
 	site.updatePeakShaving(site.state())
 	assert.True(t, site.peakShavingActive(), "state kept while the soc is not read")
-}
-
-// A battery assigned to a circuit that does not exist is not grid-charged
-// without a check, and the assignment is removed with the next cycle.
-func TestBatteryUnknownCircuitNoGridCharge(t *testing.T) {
-	site, _, _ := lmSwitchCircuits(t, 3500)
-	p := site.peak()
-	p.chargePower = 2500
-	p.circuit = "gone"
-	settings.SetString(keys.PeakShavingCircuit, "gone")
-
-	assert.False(t, site.batteryCircuitAllows(), "no grid charging on an unknown circuit")
-	assert.Zero(t, site.batteryChargeSetpoint())
-
-	// removed with the cycle: not in load management, charges as without a circuit
-	site.updateCustom(siteState{})
-	assert.Empty(t, site.GetPeakShavingCircuit())
-	v, err := settings.String(keys.PeakShavingCircuit)
-	require.NoError(t, err)
-	assert.Empty(t, v, "stored assignment emptied")
-	assert.True(t, site.batteryCircuitAllows())
-	assert.Equal(t, 2500.0, site.batteryChargeSetpoint())
-
-	// a circuit deleted at runtime is dropped with the next cycle as well
-	require.NoError(t, site.SetPeakShavingCircuit("garage"))
-	require.NotNil(t, site.lmBatteryCircuit())
-	require.NoError(t, config.Circuits().Delete("garage"))
-	site.updateCustom(siteState{})
-	assert.Empty(t, site.GetPeakShavingCircuit())
-	assert.Nil(t, site.lmBatteryCircuit())
 }
 
 // TestUpdateCustomCalls fails when updateCustom drops one of its parts

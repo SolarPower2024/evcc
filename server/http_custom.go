@@ -32,7 +32,7 @@ import (
 const namePattern = "[a-zA-Z0-9_.:-]+"
 
 // customConfigRoutes are the routes that change power limits, entities,
-// circuits, tariffs, profiles, files or priorities, or read them back: they
+// tariffs, profiles, files or priorities, or read them back: they
 // need a login or the api key, like evcc's own configuration. Without
 // authentication (--disable-auth) they are open.
 var customConfigRoutes = []string{
@@ -53,7 +53,6 @@ var customConfigRoutes = []string{
 	"peakshavingwindow", "peakshavingwindowswitch", "peakshavingwindowswitchdelete",
 	"peakshavingchargeentity", "peakshavingchargeentitydelete",
 	"peakshavingchargepower",
-	"peakshavingcircuit", "peakshavingcircuitdelete",
 	"batterygridchargemode",
 	"peakreset", "lmeventsclear", "lmguardcount", "lmguardrelease",
 	"gapfillauto",
@@ -262,8 +261,6 @@ func customSiteRoutes(site site.API) map[string]route {
 		"peakshavingchargeentity":             {"POST", "/peakshavingchargeentity/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetPeakShavingChargeEntity, site.GetPeakShavingChargeEntity)},
 		"peakshavingchargeentitydelete":       {"DELETE", "/peakshavingchargeentity", stringHandler(site.SetPeakShavingChargeEntity, site.GetPeakShavingChargeEntity)},
 		"peakshavingchargepower":              {"POST", "/peakshavingchargepower/{value:[0-9.]+}", floatHandler(site.SetPeakShavingChargePower, site.GetPeakShavingChargePower)},
-		"peakshavingcircuit":                  {"POST", "/peakshavingcircuit/{value:" + namePattern + "}", stringHandler(site.SetPeakShavingCircuit, site.GetPeakShavingCircuit)},
-		"peakshavingcircuitdelete":            {"DELETE", "/peakshavingcircuit", stringHandler(site.SetPeakShavingCircuit, site.GetPeakShavingCircuit)},
 	}
 }
 

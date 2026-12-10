@@ -198,7 +198,6 @@
       "active": "Netzladen läuft",
       "blocked": {
         "circuit": "Pausiert: zu wenig Leistung frei",
-        "circuitUntil": "Pausiert bis {time}: zu wenig Leistung frei",
         "meter": "Pausiert: keine Werte vom Netzzähler",
         "optimizer": "Der Optimizer plant das Laden",
         "peak": "Pausiert wegen Lastspitze",
@@ -648,10 +647,10 @@
     },
     "gridcharge": {
       "chargePowerEffective": "Verwendet wird:",
-      "chargePowerHelp": "Mit Entität die Obergrenze der Vorgabe, ohne muss sie beim Einschalten ganz in den Stromkreis passen. 0 = aus der Batteriekonfiguration.",
+      "chargePowerHelp": "Muss beim Start ganz in den Hauptstromkreis (mit Zähler) passen. Mit Entität auch die Obergrenze der Vorgabe. 0 = aus der Batteriekonfiguration.",
       "chargePowerLabel": "Erwartete Netzladeleistung",
       "chargePowerUnknown": "nicht ermittelbar, Netzladen bleibt gesperrt",
-      "description": "Mit Entität für die Ladeleistung regelt evcc sie laufend unter Peak-Grenze und Stromkreis, ohne wird nur ein- und ausgeschaltet.",
+      "description": "Mit Entität für die Ladeleistung regelt evcc sie laufend unter die Peak-Grenze, ohne wird nur ein- und ausgeschaltet. Bei vollem Hauptstromkreis wartet die Batterie.",
       "entityHelp": "Erhält die erlaubte Ladeleistung in W, 0 = nicht laden, passend zu Min, Max und Schritt der Entität. Leer = Ein/Aus.",
       "entityInvalid": "Entität konnte nicht gesetzt werden.",
       "entityLabel": "Entität für die Ladeleistung",
@@ -730,16 +729,15 @@
       "exportForecastHelp": "Nur im Add-on. Schreibt die geplante Einspeisung des Optimizers in diese Entität (wird angelegt), z. B. als PV-Prognose einer zweiten evcc-Instanz. Leer = aus.",
       "exportForecastInvalid": "Entität: sensor. gefolgt von a–z, 0–9 oder _",
       "exportForecastLabel": "Einspeise-Prognose an Home Assistant",
-      "holdOffHelp": "So lange bleibt das Batterie-Netzladen aus, nachdem eine Spitze oder der Stromkreis es gestoppt hat.",
-      "holdOffLabel": "Wartezeit nach Abbruch Batterie-Netzladen",
+      "holdOffHelp": "So lange bleibt das Batterie-Netzladen nach einer Lastspitze aus.",
+      "holdOffLabel": "Wartezeit Batterie-Netzladen nach Lastspitze",
       "invalid": "{label}: bitte einen Wert von {min} bis {max} eingeben.",
       "peakFreezeHelp": "Ab dieser Minute der Viertelstunde steigt das Peak-Shaving-Budget (erlaubter Netzbezug bis Ende der Viertelstunde) nicht mehr.",
       "peakFreezeLabel": "Peak-Shaving-Budget einfrieren ab Minute",
       "phases1": "1 Phase",
       "phases3": "3 Phasen",
-      "phasesHelp": "Einphasige Speicher: 1. Nötig bei Stromkreisen mit Max. Stromstärke, sonst kein Netzladen.",
+      "phasesHelp": "Einphasige Speicher: 1. Zählt für die Max. Stromstärke des Hauptstromkreises.",
       "phasesLabel": "Phasen der Batterie",
-      "phasesMissing": "Phasen der Batterie angeben, sonst kein Netzladen am Stromkreis.",
       "timeoutHelp": "So lange hält ein wartender Verbraucher höherer Priorität Leistung frei.",
       "timeoutLabel": "Ablaufzeit der Reservierung",
       "title": "Erweiterte Einstellungen",
@@ -828,11 +826,10 @@
       "valuePct": "Abzug"
     },
     "lmpriorities": {
-      "battery": "Batterie (Netzladen)",
-      "description": "Oben der wichtigste Verbraucher. Reicht die Leistung nicht, wird von unten her gedrosselt oder abgeschaltet, bei gleicher Priorität zählt, wer zuerst da ist. Bei Ladepunkten ist es ihre normale Priorität, sie gilt auch für PV-Überschuss und Planer. Die Batterie hat einen eigenen Wert.",
+      "description": "Oben der wichtigste Verbraucher. Reicht die Leistung nicht, wird von unten her gedrosselt oder abgeschaltet, bei gleicher Priorität zählt, wer zuerst da ist. Bei Ladepunkten ist es ihre normale Priorität, sie gilt auch für PV-Überschuss und Planer.",
       "entryLabel": "Prioritäten",
       "invalid": "Priorität konnte nicht gespeichert werden.",
-      "noLoads": "Keine Verbraucher im Lastmanagement. Ladepunkte erscheinen mit zugewiesenem Stromkreis, die Batterie über Batterie → Stromkreis.",
+      "noLoads": "Keine Verbraucher im Lastmanagement. Ladepunkte erscheinen mit zugewiesenem Stromkreis.",
       "title": "Lastmanagement-Prioritäten",
       "value": "Prio {priority}"
     },
@@ -1337,12 +1334,6 @@
     "peakshaving": {
       "batteryTypeHelp": "Marstek: Omnibattery. BYD: evcc Peak Fronius.",
       "batteryTypeLabel": "Batterietyp",
-      "circuitDescription": "Erst mit Stromkreis nimmt die Hausbatterie am Lastmanagement teil.",
-      "circuitHelp": "Netzladen und Abwurf der Batterie richten sich nach den Grenzen des Stromkreises.",
-      "circuitInvalid": "Stromkreis konnte nicht gesetzt werden.",
-      "circuitLabel": "Stromkreis der Batterie",
-      "circuitNone": "Keiner — Batterie nicht im Lastmanagement",
-      "circuitNoneConfigured": "Es sind keine Stromkreise konfiguriert.",
       "controlTitle": "Peak-Regelung in Home Assistant",
       "description": "Home Assistant regelt die Batterie, evcc gibt die Werte vor.",
       "entityInvalid": "Entität konnte nicht gesetzt werden.",
@@ -1668,7 +1659,6 @@
       "entryLabel": "Batterie",
       "title": "Batterie",
       "group": {
-        "circuit": "Stromkreis",
         "gridCharge": "Netzladen",
         "ident": "Vermessung"
       },
@@ -2078,7 +2068,6 @@
     "battery": "Batterie (Netzladen)",
     "event": {
       "batteryMode": "evcc: Modus {mode}",
-      "gridChargeDenied": "Netzladen gesperrt · Stromkreis erlaubt {allowed} von {wanted}",
       "gridChargePaused": "Netzladen pausiert · Bedarf {demand} über erlaubtem Netzbezug {limit}",
       "meterBack": "Messung wieder da",
       "meterLost": "Messausfall · Batterie frei",
@@ -2103,12 +2092,12 @@
       "running": "Läuft"
     },
     "stateDetail": {
-      "blocked": "Gesperrt · bis {time}",
       "charging": "Lädt",
       "paused": "Pausiert · Peak bis {time}",
       "shed": "Abgeworfen · gesperrt bis {time}",
       "throttled": "Gedrosselt · {allowed} von {requested}",
-      "waiting": "Wartet · braucht {requested}, {allowed} frei"
+      "waiting": "Wartet · braucht {requested}, {allowed} frei",
+      "waitingBattery": "Wartet · zu wenig Leistung frei"
     },
     "optimizer": "Optimizer",
     "optimizerHint": "Der Optimizer entscheidet, das Lastmanagement begrenzt."

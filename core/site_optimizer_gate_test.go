@@ -94,9 +94,8 @@ func TestLmGateOptimizerCharge(t *testing.T) {
 	assert.Equal(t, 6250.0, power)
 }
 
-// A charge request is refused during a running peak and without room on the
-// circuit, the setpoint is 0. During the peak the battery covers it (normal),
-// without room on the circuit it holds.
+// A charge request is refused during a running peak, the battery covers it (normal).
+// Without room on the circuit evcc holds it. The setpoint is 0 in both cases.
 func TestLmGateOptimizerChargeRefused(t *testing.T) {
 	t.Run("peak", func(t *testing.T) {
 		sc := gateScenario(t, api.BatteryCharge.String())
@@ -113,7 +112,7 @@ func TestLmGateOptimizerChargeRefused(t *testing.T) {
 
 	t.Run("circuit full", func(t *testing.T) {
 		sc := gateScenario(t, api.BatteryCharge.String())
-		sc.withCircuit(12000, &scenarioLoad{title: "wallbox", power: 7000}, 0)
+		sc.withCircuit(12000, &scenarioLoad{title: "wallbox", power: 7000})
 
 		sc.cycle(50, 3000, 0) // 7000 + 6250 > 12000
 
@@ -123,41 +122,13 @@ func TestLmGateOptimizerChargeRefused(t *testing.T) {
 
 	t.Run("circuit full, setpoint", func(t *testing.T) {
 		sc := gateScenario(t, api.BatteryCharge.String())
-		sc.withCircuit(7400, &scenarioLoad{title: "wallbox", power: 7000}, 0)
+		sc.withCircuit(8000, &scenarioLoad{title: "wallbox", power: 7000})
 		sc.withDynamicCharge()
 
 		sc.cycle(50, 3000, 0)
 
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-		assert.Less(t, val(sc.charge), 500.0, "less than the minimum worth charging with")
-	})
-
-	t.Run("circuit full, reservation kept while the plan holds", func(t *testing.T) {
-		sc := gateScenario(t, api.BatteryCharge.String())
-		wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 7000}
-		sc.withCircuit(12000, wallbox, 5) // the battery outranks the wallbox
-
-		sc.cycle(50, 3000, 0)
-		require.Equal(t, api.BatteryHoldDischarge, sc.mode())
-		assert.Equal(t, 5750.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000))
-
-		// the next plan is told grid charging is blocked and holds: the wallbox still gives way
-		require.True(t, sc.site.lmGridChargeBlocked())
-		sc.suggest(api.BatteryHoldDischarge.String())
-		sc.cycle(50, 3000, 0)
-		assert.Equal(t, 5750.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000))
-		wallbox.power = 5750
-
-		// after the hold-off the plan charges and the battery fits
-		sc.clearHoldOffs()
-		sc.suggest(api.BatteryCharge.String())
-		sc.cycle(50, 3000, 0)
-		assert.Equal(t, api.BatteryCharge, sc.mode())
-
-		// a hold without a hold-off running releases as before
-		sc.suggest(api.BatteryHoldDischarge.String())
-		sc.cycle(50, 3000, 0)
-		assert.Equal(t, 7000.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 5750, 7000))
+		assert.Equal(t, 0.0, val(sc.charge), "no setpoint")
 	})
 
 	t.Run("allowed again", func(t *testing.T) {
@@ -261,13 +232,10 @@ func TestLmGateReleaseGridCharge(t *testing.T) {
 	assert.Equal(t, 0.0, val(sc.charge))
 }
 
-// While the optimizer is in control the fork's own grid charging neither charges
-// nor reserves circuit power: the soc switch would start at 20 %, but the
-// optimizer holds.
+// While the optimizer is in control the fork's own grid charging does not charge: the
+// soc switch would start at 20 %, but the optimizer holds.
 func TestLmGateNoOwnGridCharge(t *testing.T) {
 	sc := gateScenario(t, api.BatteryHoldDischarge.String())
-	wallbox := &scenarioLoad{title: "wallbox", prio: 1, power: 7000}
-	sc.withCircuit(12000, wallbox, 5) // the battery outranks the wallbox
 	sc.withDynamicCharge()
 	sc.site.peak().reserve = 10 // the start soc is above the reserve
 
@@ -275,9 +243,6 @@ func TestLmGateNoOwnGridCharge(t *testing.T) {
 	assert.True(t, sc.site.batterySocChargeActive(), "the hysteresis keeps tracking")
 	assert.False(t, sc.site.batteryGridChargeRequested(api.Rate{}))
 	assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-
-	// the wallbox keeps its power: nothing is reserved for the battery
-	assert.Equal(t, 7000.0, sc.site.lmm().ValidatePower(wallbox, sc.circuit, 7000, 7000))
 	assert.Equal(t, 0.0, val(sc.charge))
 }
 

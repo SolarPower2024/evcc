@@ -88,8 +88,8 @@ describe("gridChargeBlockedKey", () => {
   test("the hold-off has a text of its own", () => {
     expect(gridChargeBlockedKey({ soc: true, reason: "peak" })).toBe(p + "peak");
     expect(gridChargeBlockedKey({ soc: true, reason: "peak", until: null })).toBe(p + "peak");
-    expect(
-      gridChargeBlockedKey({ soc: true, reason: "circuit", until: "2026-12-09T23:00:00Z" })
-    ).toBe(p + "circuitUntil");
+    expect(gridChargeBlockedKey({ soc: true, reason: "peak", until: "2026-12-09T23:00:00Z" })).toBe(
+      p + "peakUntil"
+    );
   });
 });

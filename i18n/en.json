@@ -198,7 +198,6 @@
       "active": "Grid charging is running",
       "blocked": {
         "circuit": "Paused: not enough power available",
-        "circuitUntil": "Paused until {time}: not enough power available",
         "meter": "Paused: no values from the grid meter",
         "optimizer": "The optimizer plans charging",
         "peak": "Paused because of a demand peak",
@@ -648,10 +647,10 @@
     },
     "gridcharge": {
       "chargePowerEffective": "In use:",
-      "chargePowerHelp": "With an entity the cap of the setpoint, without one it must fit the circuit completely when switched on. 0 = from the battery config.",
+      "chargePowerHelp": "Must fit the main circuit (with meter) completely when charging starts. With an entity also the cap of the setpoint. 0 = from the battery config.",
       "chargePowerLabel": "Expected grid charge power",
       "chargePowerUnknown": "unknown, grid charging stays blocked",
-      "description": "With a charge power entity, evcc keeps adjusting it below peak limit and circuit, without one charging is only switched on and off.",
+      "description": "With a charge power entity, evcc keeps adjusting it below the peak limit, without one charging is only switched on and off. On a full main circuit the battery waits.",
       "entityHelp": "Receives the allowed charge power in W, 0 = don't charge, fitted to the entity's min, max and step. Empty = on/off.",
       "entityInvalid": "Could not set the entity.",
       "entityLabel": "Charge power entity",
@@ -730,16 +729,15 @@
       "exportForecastHelp": "Add-on only. Writes the optimizer’s planned grid export to this entity (created), e.g. as solar forecast of a second evcc instance. Empty = off.",
       "exportForecastInvalid": "Entity: sensor. followed by a–z, 0–9 or _",
       "exportForecastLabel": "Export forecast to Home Assistant",
-      "holdOffHelp": "Battery grid charging stays off this long after a peak or the circuit stopped it.",
-      "holdOffLabel": "Hold-off after battery grid charging stopped",
+      "holdOffHelp": "How long battery grid charging stays off after a demand peak.",
+      "holdOffLabel": "Hold-off for battery grid charging after a peak",
       "invalid": "{label}: enter a value from {min} to {max}.",
       "peakFreezeHelp": "From this minute of the quarter hour on, the peak shaving budget (grid draw allowed until the quarter hour ends) no longer grows.",
       "peakFreezeLabel": "Freeze the peak shaving budget from minute",
       "phases1": "1 phase",
       "phases3": "3 phases",
-      "phasesHelp": "Single-phase storage: 1. Required for circuits with a max. current, otherwise no grid charging.",
+      "phasesHelp": "Single-phase storage: 1. Counts against the max. current of the main circuit.",
       "phasesLabel": "Battery phases",
-      "phasesMissing": "Set the battery phases, otherwise no grid charging on the circuit.",
       "timeoutHelp": "How long a waiting higher priority load keeps power reserved.",
       "timeoutLabel": "Reservation expiry",
       "title": "Advanced settings",
@@ -828,11 +826,10 @@
       "valuePct": "Reduction"
     },
     "lmpriorities": {
-      "battery": "Battery (grid charging)",
-      "description": "The most important load on top. If the power is not enough, loads are throttled or switched off from the bottom up; with equal priority, the first to arrive wins. For loadpoints it is their regular priority, which also applies to solar surplus and the planner. The battery has its own value.",
+      "description": "The most important load on top. If the power is not enough, loads are throttled or switched off from the bottom up; with equal priority, the first to arrive wins. For loadpoints it is their regular priority, which also applies to solar surplus and the planner.",
       "entryLabel": "Priorities",
       "invalid": "Could not save the priority.",
-      "noLoads": "No loads in load management. Loadpoints appear once assigned to a circuit, the battery via Battery → Circuit.",
+      "noLoads": "No loads in load management. Loadpoints appear once assigned to a circuit.",
       "title": "Load management priorities",
       "value": "Prio {priority}"
     },
@@ -1337,12 +1334,6 @@
     "peakshaving": {
       "batteryTypeHelp": "Marstek: Omnibattery. BYD: evcc Peak Fronius.",
       "batteryTypeLabel": "Battery type",
-      "circuitDescription": "Only with a circuit does the home battery take part in load management.",
-      "circuitHelp": "Grid charging and shedding of the battery follow the limits of the circuit.",
-      "circuitInvalid": "Could not set the circuit.",
-      "circuitLabel": "Battery circuit",
-      "circuitNone": "None — battery outside load management",
-      "circuitNoneConfigured": "No circuits are configured.",
       "controlTitle": "Peak control in Home Assistant",
       "description": "Home Assistant regulates the battery, evcc sets the values.",
       "entityInvalid": "Could not set the entity.",
@@ -1668,7 +1659,6 @@
       "entryLabel": "Battery",
       "title": "Battery",
       "group": {
-        "circuit": "Circuit",
         "gridCharge": "Grid charging",
         "ident": "Identification"
       },
@@ -2078,7 +2068,6 @@
     "battery": "Battery (grid charging)",
     "event": {
       "batteryMode": "evcc: mode {mode}",
-      "gridChargeDenied": "Grid charging blocked · circuit allows {allowed} of {wanted}",
       "gridChargePaused": "Grid charging paused · demand {demand} above allowed grid draw {limit}",
       "meterBack": "Meter back",
       "meterLost": "Meter outage · battery free",
@@ -2103,12 +2092,12 @@
       "running": "Running"
     },
     "stateDetail": {
-      "blocked": "Blocked · until {time}",
       "charging": "Charging",
       "paused": "Paused · peak until {time}",
       "shed": "Shed · held off until {time}",
       "throttled": "Throttled · {allowed} of {requested}",
-      "waiting": "Waiting · needs {requested}, {allowed} free"
+      "waiting": "Waiting · needs {requested}, {allowed} free",
+      "waitingBattery": "Waiting · not enough power available"
     },
     "optimizer": "Optimizer",
     "optimizerHint": "The optimizer decides, load management limits."

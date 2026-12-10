@@ -35,7 +35,6 @@ func TestRestoreUnreadableJson(t *testing.T) {
 		keys.PeakMonths:            (*Site).restorePeakMonths,
 		keys.PeakTariff:            (*Site).restorePeakTariff,
 		keys.LmShedProtected:       (*Site).restoreLmGuard,
-		keys.LmPriorities:          (*Site).restoreLmSettings,
 		keys.BatteryGridChargeOnce: (*Site).restoreGridChargeOnce,
 	}
 
@@ -52,10 +51,8 @@ func TestRestoreUnreadableJson(t *testing.T) {
 			assert.Equal(t, raw, kept)
 
 			// the value stays as it was, only a new valid value replaces the key
-			if key != keys.LmPriorities {
-				stored, _ := settings.String(key)
-				assert.Equal(t, raw, stored)
-			}
+			stored, _ := settings.String(key)
+			assert.Equal(t, raw, stored)
 		})
 	}
 }

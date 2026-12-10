@@ -53,12 +53,11 @@ order on that: **lower is shed first**. With all loads on the same priority
 (the default) nothing changes compared to evcc.
 
 One priority ranks everything: a loadpoint's regular priority decides pv
-surplus and shedding alike. The battery has no evcc priority and keeps a value
-of its own on the same 0-10 scale. All are set under *Lastmanagement-Details →
+surplus and shedding alike. It is set under *Lastmanagement-Details →
 Prioritäten* by drag, top = highest; a drag renumbers the loads from the bottom
-0, 1, 2 and so on, at most 10 (`assets/js/utils/lmPriorityOrder.ts`). A
-loadpoint's value is its regular priority, also editable in the loadpoint
-settings; the battery's is stored in `lmPriorities` (`core/site_lm_priority.go`).
+0, 1, 2 and so on, at most 10 (`assets/js/utils/lmPriorityOrder.ts`). It is also
+editable in the loadpoint settings. The home battery has no priority, see
+[2](#2-battery-in-load-management).
 
 How it works (`core/lm/lm.go`): a load whose request the circuit denies records
 the denied amount as unserved demand. Loads with a lower priority get that
@@ -85,8 +84,8 @@ in the next, over and over (`TestIdleLoadpointDoesNotMakeLowerOneOscillate`).
 A reservation counts when the headroom plus what the loads below draw covers
 the demand. For a loadpoint it is enough to cover its minimum power less what
 it draws: the lower loads then leave all there is, and the loadpoint starts on
-that. Only a load that runs in full or not at all, a heater or the battery,
-needs its whole demand (`TestRegulatedLoadGetsItsMinimum`,
+that. Only a load that runs in full or not at all, like a heater, needs its
+whole demand (`TestRegulatedLoadGetsItsMinimum`,
 `TestHigherLoadpointStartsOnWhatCanBeFreed`). So does a loadpoint that draws
 more than 1 A less than it is offered, like a car in its taper: part of the
 increase would not make it draw more, so the loads below are only shed for it
@@ -103,58 +102,41 @@ the priorities, switch devices and the shed guard.
 
 ## 2. Battery in load management
 
-The home battery's grid charging takes part in load management once it is on a
-circuit:
+Grid charging of the home battery is checked by evcc itself
+(`batteryChargeExceedsCircuit` in `core/site_battery.go`, evcc PR 34401): it
+starts when the expected charge power fits the main circuit and holds
+(`BatteryHoldDischarge`) once the circuit is over its limit. This takes a meter on
+the main circuit. The battery is no load of the fork's load management: no
+priority, no shedding, nothing reserved for it.
+
+The fork adds two settings to that check:
 
 | Setting | Where | Default |
 | --- | --- | --- |
-| circuit the battery draws from | Lastmanagement-Details → Batterie → Stromkreis | none = not managed |
-| priority | Lastmanagement-Details → Prioritäten | 0 |
-| expected grid charge power | Lastmanagement-Details → Batterie → Netzladen | sum of the battery meters' max charge power |
-| entity for the charge power | Lastmanagement-Details → Batterie → Netzladen | none = on/off charging |
-| phases | Lastmanagement-Details → Batterie → Stromkreis | none (3 for accounting) |
-| wait after a shed, reservation expiry | Lastmanagement-Details → Erweitert | 5 min, 10 min |
+| expected grid charge power (`batteryMaxChargePower`) | Lastmanagement-Details → Batterie → Netzladen | the battery meters' max charge power, as evcc |
+| phases, 1 or 3 (`lmBatteryPhases`) | Lastmanagement-Details → Batterie → Netzladen | 3, as evcc |
 
-The home battery has one card, *Batterie* (config, *Lastmanagement-Details*),
-whose dialog has three closed groups, each saving on its own: *Stromkreis*
-(circuit and battery phases), *Netzladen* (*Netzladen nach*, charge power
-entity and expected charge power) and *Vermessung* (see
-[14](#14-battery-identification)). The card shows the circuit and what grid
-charging goes by, red while the charge power or the phases are missing. The
-forms are `BatteryCircuitForm`, `BatteryGridChargeForm` and `BatteryIdentForm`.
+With an entity for the charge power (same dialog, default none = on/off) evcc
+writes the grid charge power: the expected power, trimmed to what fits into the
+rest budget of the running 15 minute window (at most below the peak limit), at
+least 500 W. The peak limit is also a limit of evcc's check (`GridPeakTarget`). With a
+meter on the main circuit the setpoint stays 100 W below it (`peakChargeMargin`), the
+check gets the trimmed power (`batteryStartPower`), and while charging it counts the
+circuit without what this cycle's setpoint lowers (`batteryGiveWay`). So the battery is
+throttled before it is stopped; one that does not follow is stopped a cycle later. The
+loadpoint of a cycle in which the battery gives way is not updated, as at the start,
+but never twice in a row
+(`batteryCircuitOver`, `TestScenarioDynamicCharge`). It is not trimmed to the circuit: while evcc's check refuses, the
+setpoint is 0 and evcc holds the battery, so a Marstek gets no charge request
+either (`gridChargeGate` in `core/site_lm.go`, `TestCircuitHoldsMarstek`). Without
+a known charge power grid charging through the entity stays off and a warning is
+logged once; without an entity evcc then only checks for an overload.
 
-A battery switched through mode scripts is on or off, so the whole expected
-charge power has to fit into the circuit, against its power and its current
-limit (the current spread over the phases set under *Batterie → Stromkreis*). Without a
-known charge power, grid charging on a circuit stays off and a warning is
-logged once. With a charge power entity, evcc writes the grid charge power
-instead: the expected power, trimmed to what fits into the rest budget of the
-running 15 minute window (at most below the peak limit) and into the circuit,
-at least 500 W.
-A circuit that is deleted after it was chosen takes the battery out of load
-management with a warning (at the start and with the next cycle,
-`core/site_lm_orphan.go`); until then grid charging stays off, so it does not run
-without a circuit check.
-
-The phases must be set when the battery's circuit or one above it has a current
-limit (A): without them the accounting would assume three phases and let a
-single-phase battery charge with more current than checked. Until they are set,
-grid charging stays off, a warning is logged once, `lmAdvanced.phasesMissing`
-turns the grid charge tile red and the dialog shows the choice empty with a hint
-(`core/site_lm_phases.go`). A circuit with a power limit only needs nothing. The
-accounting of a charge already running keeps three phases.
-
-After a shed, grid charging waits for the hold-off, as stopping it frees exactly
-the power that would let it start again. The battery keeps its reservation
-during the hold-off, also with a hold-off longer than the reservation timeout and
-while the optimizer in control stops asking for the charge (it is told that grid
-charging is blocked): loads below keep giving way, so the next try fits
-(`TestScenarioCircuitOnOff`, `TestLmGateOptimizerChargeRefused`). See `core/site_lm.go`.
-
-evcc PR 34401 (open) adds a grid charge gate of its own on the root circuit
-(`batteryChargeExceedsCircuit`, wallboxes first). Once it is in a release, the
-fork drops what that gate covers and keeps only its inputs and extras (charge
-power entity, peak shaving, loads in the dialog).
+The card *Batterie* (config, *Lastmanagement-Details*) opens a dialog with two
+closed groups, each saving on its own: *Netzladen* (*Netzladen nach*, charge power
+entity, expected charge power and phases, `BatteryGridChargeForm`) and
+*Vermessung* (see [14](#14-battery-identification), `BatteryIdentForm`). The card
+is red while the entity has no known charge power.
 
 ## 3. Switch devices
 
@@ -264,9 +246,8 @@ The three routes need a login like the configuration routes.
 ## 6. Loads not following their limit
 
 Shedding from the bottom relies on the lower loads giving way. Each cycle
-compares what every load draws with what it was last allowed (the battery: its
-grid charge limit). A load above it (tolerance 300 W or 10 %) on an overloaded
-circuit counts a cycle; after 3 cycles (fixed, `defaultFollowCycles`)
+compares what every load draws with what it was last allowed. A load above it
+(tolerance 300 W or 10 %) on an overloaded circuit counts a cycle; after 3 cycles (fixed, `defaultFollowCycles`)
 it is no longer counted on and the next load up is cut. It is counted on again
 once it follows. See `core/lm/follow.go`, `core/site_lm_follow.go`.
 
@@ -281,10 +262,6 @@ the circuit. Fuse current limits, a HEMS limit (§14a), the grid import peak
 To limit loads to the peak, set evcc's *Netzbezugsspitze*
 (*Konfiguration → Externe Limits*).
 
-The circuit chosen for the battery stays (§2). One that is deleted afterwards is
-not followed: the name is removed with a warning at the start and with the next
-cycle (`core/site_lm_orphan.go`, `TestBatteryCircuitDeleted`).
-
 **Starting loads.** What load management grants a load, it often draws only
 seconds later (a car up to a minute after the start). Until then the circuit
 measures the old value, and the next load would be granted the same gap. So a
@@ -296,8 +273,7 @@ a meter takes a load drawing under 300 W as drawing no current, whatever its
 charger reports (`TestStartReserveMeteredWithoutPhaseCurrents`). The load notes
 its final grant (`Manager.NoteStart`, from `lmCircuit.done` after the current
 and the power check, 0 below the minimum, `TestLmStartNotedWhenOn`); requests
-alone note nothing, so the battery's probes reserve nothing
-(`TestStartReserveRequestDoesNotNote`). It ends when the load draws (a remainder
+alone note nothing (`TestStartReserveRequestDoesNotNote`). It ends when the load draws (a remainder
 below 1 A or 300 W counts as drawn), when it is switched off, or when the minute
 is over. Only a grant more than 1 A or 300 W above the highest since the load
 went on starts the minute anew: the same grant again or an offer swinging with
@@ -314,12 +290,11 @@ unchanged. Tests: `core/lm/start_test.go`.
 *Mehr → Peak Shaving* (without peak shaving but with loads in load management:
 *Mehr → Lastmanagement*, the same dialog) shows below the month's peak, when a
 circuit has a power or current limit and there are loads, the section *Verbraucher*: every load
-including battery grid charging with its power and state (running, throttled, shed and held off
-until, waiting with what it needs and what is free, paused), the shed guard lock and the
+with its power and state (running, throttled, shed and held off
+until, waiting with what it needs and what is free), battery grid charging while evcc checks its circuit (running, paused for a peak, waiting for the circuit; `TestLmStatusBattery`), the shed guard lock and the
 *Optimizer* badge (`PeakStatusLoads.vue`, `peakDialog.ts`, `peakDialog.test.ts`). *Zuletzt* lists
 the peak events (`peakEvents()` in `peakStatus.ts`, the list of `lm.PeakEvent`,
-`TestPeakEventListsMatch`), *Letzte Eingriffe* the others (shed, switched on again after a shed, throttled, not following,
-grid charging denied; `actionEvents()`, `PeakStatusEventList.vue`), the newest 5 and *Mehr*;
+`TestPeakEventListsMatch`), *Letzte Eingriffe* the others (shed, switched on again after a shed, throttled, not following; `actionEvents()`, `PeakStatusEventList.vue`), the newest 5 and *Mehr*;
 it shows below the loads, or as a section of its own without them. A shed load that runs again logs `resumed` once (`lm.EventResumed`, "switched on again · after N min"; `Manager.Resumed` in `core/lm/guard.go`, whatever the shed guard; only after a shed, not at every start; the mark lives in memory, so a restart forgets an open shed; the mark is dropped once the load wants nothing (nothing requested, vehicle unplugged, mode off: `ForgetShed`) and by clearing the list, so a start days later is no "switched on again" (`TestNoResumedAfterUnplugging`, `TestForgetShed`); `TestResumed`, `TestResumedEvent`). There is
 no view of its own and no circuit tile any more; circuits are set in their configuration.
 The status is published as `lmStatus` at the end of every cycle
@@ -407,14 +382,14 @@ The soc card also stays for `price` while the soc switch is on (set through the 
 `assets/js/utils/gridChargeMode.ts` holds the rules, `BatteryGridChargeOnceCard`
 the card.
 
-Both pass the same gate as price-based grid charging: the circuit
-([2](#2-battery-in-load-management)) and a running peak
-([11](#11-peak-shaving)).
+Both pass the same gate as price-based grid charging: a running peak
+([11](#11-peak-shaving)), then evcc's circuit check
+([2](#2-battery-in-load-management)).
 
-While one of them asks for charging and the gate refuses, the cards say why
+While one of them asks for charging and is held back, the cards say why
 instead of "waiting" or "charging" (`batteryGridChargeBlocked`,
 `core/site_lm_grid_blocked.go`): a peak (with the end of the hold-off once it is
-over), not enough power on the circuit, missing battery settings, no meter
+over), not enough power on the circuit, an entity without a known charge power, no meter
 values, or the optimizer in automatic mode.
 
 All of this acts only from the first soc read: until a battery returned one
@@ -1150,8 +1125,8 @@ matches what the fork will do (`core/site_optimizer_lm.go`):
 - a goal is set for step 1 at the earliest, the optimizer ignores one in step 0
   (a goal reached within the current step, an order past its time). The rule is
   pinned by `TestLmOptimizerScenarios/goal_soc_binds_from_step_1`.
-- grid charging refused right now (shed hold-off, unknown charge power on a
-  circuit) is not offered (`charge_from_grid`).
+- grid charging through an entity without a known charge power is not offered
+  (`charge_from_grid`). The home battery keeps evcc's `c_priority`.
 - load management: a loadpoint plans with at most its circuits' power and current,
   priorities 0-3/4-6/7-10 become `c_priority` 0/1/2.
 - snow on pv: the solar series is 0 while the switch is on, see [19](#19-snow-on-pv).
@@ -1186,13 +1161,13 @@ With a current result (a battery suggestion younger than `suggestionMaxAge`,
 30 minutes):
 
 - **charge** passes the same gate as the fork's own grid charging
-  (`gridChargeGate`): a running peak pauses it, the circuit needs room, and the
-  charge power setpoint is written (the battery type Marstek is told through it
-  as with the fork's own charging, `omniWant`). A refused request becomes
-  **hold**, during a peak **normal**, the battery covers it
+  (`gridChargeGate`): a running peak pauses it and the charge power setpoint is
+  written (the battery type Marstek is told through it as with the fork's own
+  charging, `omniWant`). A refused request becomes **hold**, during a peak
+  **normal**, the battery covers it; on a full circuit evcc holds
   (`TestLmGateOptimizerCharge`, `TestLmGateOptimizerChargeRefused`).
-- **hold** releases the fork's grid charging (setpoint 0, circuit reservation
-  gone, `releaseGridCharge`). While the demand is above the grid power allowed
+- **hold** releases the fork's grid charging (setpoint 0,
+  `releaseGridCharge`). While the demand is above the grid power allowed
   in the running window, and for the hold-off after it (`peakNeedsBattery`, so
   a demand around the limit does not switch the mode every cycle; without meter
   values as well), the mode becomes **normal**, the battery covers the peak and
@@ -1206,8 +1181,7 @@ With a current result (a battery suggestion younger than `suggestionMaxAge`,
 - Soc-based and one-time grid charging do not switch the battery themselves,
   they are inputs of the optimizer (start soc as minimum, stop soc as goal,
   one-time target and time). `batteryGridChargeRequested` is false, so nothing
-  is charged twice and no circuit power is reserved for charging the optimizer
-  does not do (`TestLmGateNoOwnGridCharge`). The price limit is ignored by evcc
+  is charged twice (`TestLmGateNoOwnGridCharge`). The price limit is ignored by evcc
   in automatic mode and applies again after it.
 - evcc's own cases stay: charging an unmodelled loadpoint holds, §14a dimming
   turns charge into hold (checked after the gate, `TestLmGateHemsDimmed`), a mode
@@ -1336,9 +1310,9 @@ values are not stored, so a changed default applies.
 
 | Name | Setting | Default | Range |
 | --- | --- | --- | --- |
-| `holdOff` | wait after battery grid charging was stopped | 5 min | 1-60 |
+| `holdOff` | wait before battery grid charging after a demand peak | 5 min | 1-60 |
 | `timeout` | expiry of unserved demand | 10 min | 1-60 |
-| `phases` | battery phases for current accounting, set under *Batterie → Stromkreis* (same key) | not set, accounting uses 3; required with a current limit, see [2](#2-battery-in-load-management) | 1-3 |
+| `phases` | battery phases for evcc's circuit check, set under *Batterie → Netzladen*, see [2](#2-battery-in-load-management) | 3 | 1 or 3 |
 | `peakFreeze` | minute from which the peak budget no longer grows | 12 | 1-14 |
 | `gridChargeWindow` | hours to reach the stop soc in the plan; it only moves the stop soc forward without peak shaving and only if the fork's charge time is longer than the window, otherwise it has no effect (no harm done) | 3 | 1-24 |
 | `exportForecastEntity` | text, not a number: entity for the export forecast, see [16](#export-forecast) | empty = off | `sensor.<name>` |
@@ -1869,7 +1843,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 | List | Routes |
 |---|---|
 | `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge`, `trips`, `tripsset`, `tripskip`, `tripskipclear`, `tripsource` (absences and trips of a vehicle, [section 25](#25-absences-and-trips)) |
-| `customConfigRoutes` (login or api key): limits, entities, circuits, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `peakshavingcircuit(delete)`, `gapfillauto`, `peakshavingwindow` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, windowswitch, charge, energy, each with delete) |
+| `customConfigRoutes` (login or api key): limits, entities, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingchargepower`, `peakshavingbatterytype`, `gapfillauto`, `peakshavingwindow` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, windowswitch, charge, energy, each with delete) |
 
 ## Upstream touch points
 
@@ -1878,8 +1852,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | File | Hook | Section |
 | --- | --- | --- |
 | `core/site.go` | `restoreCustom` (deferred), `updateCustom` after `updatePower`, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
-| `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` | [16](#16-optimizer-inputs) |
-| `core/site_circuits.go` | `circuitLoads()` for `loadpointsAsCircuitDevices()` | [7](#7-circuit-limits) |
+| `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryStartPower` in `batteryMaxChargePower`, `lmBatteryPhases` and `batteryGiveWay` in `batteryChargeExceedsCircuit` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
@@ -1927,14 +1900,14 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `assets/js/components/ChargingPlans/PlansSettings.vue`, `assets/js/components/ChargingPlans/Preview.vue`, `assets/js/components/Tariff/TariffChart.vue` | `TripsSummary`, `TariffAbsences`, `absent` | [25](#25-absences-and-trips) |
 | `assets/js/components/Vehicles/SettingsModal.vue` | `LmVehicleTripFields` | [25](#25-absences-and-trips) |
 | `assets/js/components/Optimize/SocChart.vue`, `assets/js/components/Optimize/BatteryConfigurationTable.vue`, `assets/js/views/Optimize.vue` | trips in `SocChart`, `TripRaisedHint` | [25](#25-absences-and-trips) |
-| `core/circuit/circuit_test.go`, `core/loadpoint_circuit_test.go`, `core/site_circuits_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them (peak limit column, circuit calls of `core/lm`, battery among the circuit loads, month peak, tag with a v) | [Tests](#tests) |
+| `core/circuit/circuit_test.go`, `core/loadpoint_circuit_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them (peak limit column, circuit calls of `core/lm`, month peak, tag with a v) | [Tests](#tests) |
 | `i18n/de.json`, `i18n/en.json` | added texts only | |
 
 ## Own files
 
 | Area | Files |
 | --- | --- |
-| load management | `core/lm/` (`lm.go`, `guard.go`, `status.go`, `follow.go`, `start.go`), `core/loadpoint_lm.go`, `core/site_lm.go`, `core/site_lm_priority.go`, `core/site_lm_guard.go`, `core/site_lm_follow.go`, `core/site_lm_status.go`, `core/site_lm_orphan.go`, `core/site_lm_phases.go`, `core/site_lm_advanced.go`, `core/site_restore.go`, `core/circuit/circuit_custom.go` |
+| load management | `core/lm/` (`lm.go`, `guard.go`, `status.go`, `follow.go`, `start.go`), `core/loadpoint_lm.go`, `core/site_lm.go`, `core/site_lm_guard.go`, `core/site_lm_follow.go`, `core/site_lm_status.go`, `core/site_lm_advanced.go`, `core/site_restore.go`, `core/circuit/circuit_custom.go` |
 | switch devices, stages | `charger/switchsocket_lm.go`, `charger/switchstages.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
 | grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go`, `core/site_lm_grid_blocked.go` (soc-based in `core/site_lm.go`) |
@@ -1953,7 +1926,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | optimizer | `core/site_optimizer_lm.go`, `core/site_optimizer_gate.go`, `core/site_optimizer_reserve_pass.go`, `core/site_optimizer_soc_pass.go`, `core/site_lm_export_forecast.go`, `tariff/homeassistant_forecast.go`, `templates/definition/tariff/homeassistant-forecast.yaml` |
 | api, keys | `core/site/api_custom.go`, `server/http_custom.go`, `core/keys/site_custom.go` |
 | chart colors | `ui/colors_chart.go`, `server/http_custom_chartcolors.go`, `core/site_chartcolors.go`, `assets/js/chartColors.ts`, `assets/js/mixins/chartColorLegend.ts` |
-| ui | `assets/js/types/evcc-lm.ts`, `assets/js/utils/lmPriorityOrder.ts`, `assets/js/utils/socSteps.ts`, `assets/js/utils/gridChargeMode.ts`, `assets/js/utils/optimizerAutomatic.ts`, `assets/js/components/LoadManagement/`, the battery cards in `assets/js/components/Battery/` (`PeakStatusModal`, `PeakStatusHero`, `PeakStatusLoads`, `peakStatus.ts`, `peakDialog.ts`, `BatterySocGridChargeCard`, `BatteryGridChargeOnce`, `BatteryGridChargeOnceCard`, `BatteryPeakShavingCard`, `BatteryProfileCard`, `ProfileIcon`), `components/Optimize/EegFeedInNote`, the config components in `assets/js/components/Config/` (`PeakShavingConfig`, `LmConfigModals` and its dialogs, `BatteryConfigModal` with `BatteryCircuitForm`, `BatteryGridChargeForm`, `BatteryIdentForm`, `EegCard`, `EegModal`, `PhaseSwitchFields`, `DebugModal`) |
+| ui | `assets/js/types/evcc-lm.ts`, `assets/js/utils/lmPriorityOrder.ts`, `assets/js/utils/socSteps.ts`, `assets/js/utils/gridChargeMode.ts`, `assets/js/utils/optimizerAutomatic.ts`, `assets/js/components/LoadManagement/`, the battery cards in `assets/js/components/Battery/` (`PeakStatusModal`, `PeakStatusHero`, `PeakStatusLoads`, `peakStatus.ts`, `peakDialog.ts`, `BatterySocGridChargeCard`, `BatteryGridChargeOnce`, `BatteryGridChargeOnceCard`, `BatteryPeakShavingCard`, `BatteryProfileCard`, `ProfileIcon`), `components/Optimize/EegFeedInNote`, the config components in `assets/js/components/Config/` (`PeakShavingConfig`, `LmConfigModals` and its dialogs, `BatteryConfigModal` with `BatteryGridChargeForm`, `BatteryIdentForm`, `EegCard`, `EegModal`, `PhaseSwitchFields`, `DebugModal`) |
 | build | `.github/workflows/custom-image.yml` |
 | start page | `.github/README.md` (GitHub shows it instead of the evcc `README.md`; its feature list follows part 1) |
 
@@ -1967,16 +1940,16 @@ evcc version: check the second table, a change there brings no merge conflict.
 
 | Feature | Builds on | What it takes |
 |---|---|---|
-| 2 battery in load management | 1, 7, 17 | priority and circuit like a load; phases for current accounting (`lmBatteryPhases`), hold-off |
+| 2 battery in load management | 17 | phases for evcc's circuit check (`lmBatteryPhases`) |
 | 3, 4 switch devices, stages | 1 | loads of the priority order; the assumed heater power stays in the home consumption (`meteredPower`), so also in 13 |
 | 5, 6 shed guard, not following | 1 | act on the loads of the priority order |
 | 9 phase switching | 7 | the per phase limits are what the circuit checks and 16 (`circuitPower`) count with |
-| 10 grid charging | 2, 11, 14 | every request passes `gridChargeGate`: circuit headroom (2), paused during a peak (11); one-time uses the identified charge power (14) |
+| 10 grid charging | 2, 11, 14 | every request passes `gridChargeGate`: paused during a peak (11), setpoint 0 while evcc's circuit check refuses (2); one-time uses the identified charge power (14) |
 | 11 peak shaving | 7, 8, 16 | peak from the root circuit's meter (`site_peak_circuit.go`); events in the dialog; Marstek and BYD hold for the optimizer (`site_peak_omni_hold.go`) |
 | 12 profiles | 10 | set the soc thresholds of 10 and evcc's priority and buffer soc |
-| 16 optimizer inputs | 1, 2, 7, 10, 11, 13, 14, 17, 19 | priorities, battery circuit (`lmGridChargeBlocked`), circuit power of the loadpoints, goals of 10, import limit and reserve of 11, the forecast of 13 (through evcc's `homeProfile`), battery identification, grid charge window, solar series 0 with snow |
+| 16 optimizer inputs | 1, 2, 7, 10, 11, 13, 14, 17, 19 | priorities, known charge power (`lmGridChargeBlocked`), circuit power of the loadpoints, goals of 10, import limit and reserve of 11, the forecast of 13 (through evcc's `homeProfile`), battery identification, grid charge window, solar series 0 with snow |
 | 16 automatic mode | 2, 10, 11 | `lmGateBatteryMode`: the optimizer's charge passes `gridChargeGate`, a peak (`peakNeedsBattery`) turns hold into normal, without a result the fork's grid charging of 10 applies |
-| 17 advanced settings | – | read by 2 (phases, hold-off), 11 (`PeakFreeze`), 13, 16 (window, export forecast entity) |
+| 17 advanced settings | – | read by 2 (phases), 11 (`PeakFreeze`, hold-off), 13, 16 (window, export forecast entity) |
 
 Not used by other features: 15 EEG, 18 log file, 20 split grid tariff (a
 tariff template; 16 plans with it only when it is the planner tariff).
@@ -1988,6 +1961,7 @@ tariff template; 16 plans with it only when it is the planner tariff).
 | `attribute`, `sinkSlots`, `flowSlot` (`core/metrics/db_flow.go`) | 15 | `QueryEegSummary` reads the slots like evcc's flow calculation and splits pv with `attribute`, without a hook | `TestQueryEegSummaryExample`, `TestQueryEegSummaryCapAndOrder` |
 | order in `Site.update` (meters, `updatePower`, battery) | 2, 10, 11 | the fork's cycle after the power values, battery calls in order | `TestForkUpdateOrder` |
 | `requiredBatteryMode`, `batterySuggestionMode` | 11, 16 | evcc's own decision on hold and the optimizer's mode for the first battery | `TestLmGate*`, peak reserve tests, `TestBatterySuggestionModeContract` |
+| `batteryChargeExceedsCircuit`, `batteryCircuitManaged` | 2, 8, 10 | the same answer in one cycle for the setpoint, the reason on the cards and the overview as for evcc's battery mode | `TestScenarioCircuit*`, `TestGridChargeBlockedCircuit`, `TestLmStatusBattery` |
 | `GetGridPeakBaseline` (Externe Begrenzung → Netzbezugsspitze) | 11 | is the peak limit, 0 is off | `site_peak_limit_test.go` |
 | `optimizerRequest`: `Ft` per slot, `PMaxImp` of the circuit, batteries moved in after the hook | 16, 19 | the series the fork changes are built before it | `TestForkOptimizerRequestOrder`, `TestSnowCoverOptimizerInput` |
 | optimizer: a goal binds from step 1 | 10, 16 | goals are set from step 1 | `TestLmOptimizerScenarios` (only with optimizer) |
@@ -2073,7 +2047,7 @@ unused:
   `TestFastChargingPhasesNoScaleUpWith1pMinOnly`, `TestBoostPowerBridgesWith3pMin`,
   `TestPvMaxCurrentUsesLimitsOfNewPhases`. The two lines in `fastChargingPhases`
   shield each other (either one holds the result), only the count tells one lost.
-- Hooks with a name test only until now: `TestUpdateCircuitsIncludesBattery` (`circuitLoads`),
+- Hooks with a name test only until now:
   `TestPreparePublishesPhaseSwitch` (`publishPhaseSwitch`),
   `TestGetLoadpointDynamicConfigPhaseSwitch` (`getLoadpointDynamicConfig`),
   the min and max power
@@ -2091,6 +2065,9 @@ unused:
   `updateBatteryMode` changes nothing without automatic mode and leaves evcc's
   checks after it in place; `TestLmGateOptimizerChargeRefused` shows a refused
   charge arriving as hold at the battery.
+- `TestBatteryMaxChargePowerSetting`, `TestBatteryChargeCircuitPhases`: the two inputs
+  of evcc's circuit check, the expected charge power and the phases; `TestScenarioCircuit*`
+  and `TestCircuitHoldsMarstek` show evcc holding the battery with the setpoint at 0.
 - `TestBatterySuggestionModeContract`: evcc's `batterySuggestionMode`, read by
   the gate without a hook, is not ok without a result and after it expired,
   returns each action of a result as its mode (an unknown one as normal) and

@@ -218,6 +218,7 @@ func (site *Site) batteryChargeExceedsCircuit() bool {
 
 	maxPower, power := site.circuit.EffectiveMaxPower(), site.circuit.GetChargePower()
 	maxCurrent, current := site.circuit.GetMaxCurrent(), site.circuit.GetMaxPhaseCurrent()
+	power, current = site.batteryGiveWay(power, current) // custom: a lower setpoint before a stop, see core/site_lm.go
 	if maxPower > 0 && power > maxPower || maxCurrent > 0 && current > maxCurrent {
 		site.log.DEBUG.Printf("battery mode: circuit over limit (%.0fW/%.0fW, %.3gA/%.3gA), no charging", power, maxPower, current, maxCurrent)
 		return true
@@ -238,7 +239,7 @@ func (site *Site) batteryChargeExceedsCircuit() bool {
 	}
 
 	// assumes three-phase charging, battery phases are unknown
-	chargeCurrent := grid.PowerToCurrent(chargePower, 3)
+	chargeCurrent := grid.PowerToCurrent(chargePower, site.lmBatteryPhases()) // custom: see core/site_lm.go
 	if available := site.circuit.ValidateCurrent(0, chargeCurrent); available < chargeCurrent {
 		site.log.DEBUG.Printf("battery mode: circuit headroom %.3gA < %.3gA, don't start charging", available, chargeCurrent)
 		return true
@@ -254,6 +255,10 @@ func (site *Site) batteryCircuitManaged() bool {
 
 // batteryMaxChargePower returns the summed charge power limit of the controllable batteries, 0 if any is unknown
 func (site *Site) batteryMaxChargePower() float64 {
+	if p := site.batteryStartPower(); p > 0 { // custom: expected grid charge power, see core/site_lm.go
+		return p
+	}
+
 	var res float64
 	for _, dev := range site.batteryMeters {
 		meter := dev.Instance()
