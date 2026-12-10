@@ -950,49 +950,52 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   the window (the power of the pv system it is set up as is the available one)
 - a counter or the battery entity that could not be resolved at the start (Home
   Assistant not reachable) is resolved again in a later cycle, once a minute at most
-- the home battery has a price of its own, independent of the pairs: the Home
-  Assistant entity `batteryPriceEntity` (sensor or input_number, unit ct/kWh or
-  the plant's currency per kWh as code or sign such as EUR/kWh or €/kWh; Rp. or another currency is refused) with the mixed price of the stored energy
-  (`POST /api/eeg` takes it with the pairs, checked against Home Assistant when
-  it changes, 400 for another unit; the state `eeg` carries it and the current
-  value `batteryPrice` in the currency per kWh). It is read every cycle
-  (`core/site_battery_price.go`); with no value (unavailable, not a number,
-  negative) there is no price and evcc values the battery's energy at the
-  feed-in tariff as before. The first value of each slot is stored once in
-  `tariffs_eeg.battery`, so a price entered or changed later does not change
-  past slots (`kind=battery` for the fix routes below)
+- the price of the stored energy is evcc's `battery.price` (evcc PR 36938): charging
+  adds energy at the price of its source, a discharge takes it out at the average.
+  evcc counts the energy community as own pv, so the fork adds what the EEG import
+  that charged the battery costs more than the feed-in price (`eegStockPrice` in
+  `sinkSlots`, added in `batStock.charge`; only slots with a grid price and a
+  stored import price)
+- optional, independent of the pairs: the Home Assistant entity `batteryPriceEntity`
+  with the mixed price of the stored energy (sensor or input_number, unit ct/kWh or
+  the plant's currency per kWh as code or sign; another unit is refused). Where it has
+  a value, it replaces evcc's price for what the battery gives, in the charging
+  sessions and the costs of the energy page; evcc's `battery.price` stays as it is.
+  `POST /api/eeg` takes it with the pairs, the state `eeg` carries it and its value
+  `batteryPrice`. It is read every cycle (`core/site_battery_price.go`); the first
+  value of each slot is stored once in `tariffs_eeg.battery` (`kind=battery` for the
+  fix routes below) and handed to `batStock.discharge` as `batEntity`. Empty, without
+  a value or in slots without a stored one evcc's price counts
 - charging sessions: evcc prices what the loadpoints draw per cycle as grid share
   × grid tariff + green share × feed-in tariff (`effectivePrice`, which gives the
   price and the average price of a session). With a complete import pair or a
   battery price the green part is split (`core/site_eeg_price.go`,
   `eegEffectivePrice`): the EEG import that reaches the loadpoints (home first,
   then loadpoints, the rest charges the battery; the power is `importEegPower`)
-  at the EEG import price, the discharge of the home battery at the battery
-  price (without a value: feed-in tariff), the rest (own pv) at the feed-in
+  at the EEG import price, the discharge of the home battery at the
+  entity's price, else evcc's `battery.price` (without either: feed-in tariff), the rest (own pv) at the feed-in
   tariff. pv and discharge split the green power as the energy page attributes it
   (`metrics.LoadpointSources`: pv goes to the export and the home first, the battery
   covers the rest), so the session and the costs per consumer agree. Without a pair and without a battery price it is evcc's price; the
-  solar share of a session and sessions already stored are not touched
+  solar share of a session and sessions already stored are not touched, the live price of
+  the energy flow (`tariffPriceLoadpoints`) stays evcc's
 - the prices of a complete pair are stored per slot in `tariffs_eeg` (`price` the
   export, `import` the import), once per slot: a price entered later does not
   change past slots, one that is missing in the row of the running slot is added
 - `GET /api/feedinsplit?from&to&aggregate` returns per bucket: export, EEG,
   regular = export − EEG (the EEG part never exceeds the export of the slot), the revenue of both and the EEG import
-- costs per consumer: evcc values every own energy at the feed-in tariff of the
-  slot. For the consumers and loadpoints of the energy page
+- costs per consumer: evcc values pv at the feed-in tariff of the slot. For the consumers and loadpoints of the energy page
   (`core/metrics/eeg_flow_custom.go`, `eegFlowPrice`, called at the end of evcc's
   `accumulate`) a slot with a row of EEG prices adds the difference to evcc's
   cost (price − feed-in price, 0 without one, only slots with a grid price):
   the EEG import that reached home and loadpoints at the EEG import price (the
   split of the summary below, so the corrections of all consumers add up to its
-  `costDelta`; each consumer gets its part of the pv of its sink), the energy
-  from the battery to home and loadpoints at the battery price of the slot
-  (`tariffs_eeg.battery`, slots without one stay at the feed-in tariff). The
-  EEG part stays out of the flows of the whole site, because the savings of the
-  summary correct them with `costDelta`; the battery part is in both. Rolled up
-  days hold these costs: `PUT`/`DELETE` on the prices drop the rolled up days of
-  the range, and the first start with the battery column drops the whole
-  rollup once if the table has rows (it is rebuilt)
+  `costDelta`; each consumer gets its part of the pv of its sink). It stays out
+  of the flows of the whole site, because the savings of the summary correct them
+  with `costDelta`. The energy from the battery is priced in evcc's flow
+  calculation, see above. Rolled up days
+  hold these costs: `PUT`/`DELETE` on the prices drop the rolled up days of the
+  range and the later ones
 - optimizer (`core/site_optimizer_eeg.go`): the optimizer gets a feed-in price per
   slot (`PE`). With a complete export pair it is the blend of the EEG share of the
   export of that hour of the day over the last 28 days (`QueryFeedInSplit` per
@@ -1008,7 +1011,7 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   battery's energy for the optimizer and the end of horizon value are not changed
 - `GET /api/eegsummary?from&to` returns the part of the energy community of a
   period for the summary of the energy page (`core/metrics/eeg_summary_custom.go`;
-  evcc's flow calculation is not changed, the slots are read the same way and
+  the slots are read the same way as in evcc's flow calculation and
   attributed with evcc's `attribute`):
   - import: the energy community feeds the plant as a pv system. Per slot the
     counter, capped at the pv energy that reached home, loadpoints and battery
@@ -1069,10 +1072,9 @@ the rows *EEG-Bezug* and *EEG-Einspeisung*, each "x,x ct", "nicht festgelegt" or
 below the feed-in tariff opens the dialog with a section per pair (counter,
 checked against Home Assistant, and price in ct/kWh); it saves only when each
 section has both or none (`EegCard.vue`, `EegModal.vue`, `utils/eeg.ts`). A
-third section *Hausakku* (en *Home battery*) holds the entity of the battery's
-mixed price (field *Mischpreis*, empty = off, it needs no pair); the card shows
-a third row *Hausakku* with the current price ("4,8 ct"), "nicht festgelegt" or
-"kein Wert", and the card is there as soon as a pair or the entity is entered.
+third section *Hausakku* (en *Home battery*) holds the optional entity of the
+battery's mixed price; the card row *Hausakku* (with a home battery or an entity) shows its price, "kein Wert" or, without
+an entity, "von evcc".
 The import needs to be set up in evcc as a pv system (the grid meter is the
 supplier only).
 
@@ -1877,14 +1879,14 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 
 | File | Hook | Section |
 | --- | --- | --- |
-| `core/site.go` | `restoreCustom` (deferred), `updateCustom` after `updatePower`, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
+| `core/site.go` | `restoreCustom` (deferred), `updateCustom` after `updateMeters`, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` | [16](#16-optimizer-inputs) |
 | `core/site_circuits.go` | `circuitLoads()` for `loadpointsAsCircuitDevices()` | [7](#7-circuit-limits) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
 | `core/metrics/daily.go` | `deleteEegDaily` in `deleteDaily` (`TestEegSummaryDaily`, `watch.json`) | [15](#15-energy-community-eeg) |
-| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulate` (`TestEegFlowPrice*`, `watch.json`) | [15](#15-energy-community-eeg) |
+| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulate` (`TestEegFlowPrice*`, `watch.json`); `eegStockPrice` in `sinkSlots`, `eegCharge` and `batEntity` in `flowSlot`, `batStock.charge` and `batStock.discharge` (`TestEegStockPrice*`, `TestEegFlowPriceBattery`) | [15](#15-energy-community-eeg) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental`, `peakLimitAvailable` also on the static tab | [11](#11-peak-shaving) |
 | `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff`, `eegFeedInRates`, `applyLmOptimizerInputs`, `lmOptimizerResult`, `lmForecastLowest`; field `Trips` of `batteryDetail` (`TestEegFeedInRatesHookBeforePE`, `TestTripOptimizerHookRuns`, `watch.json`) | [15](#15-energy-community-eeg), [16](#16-optimizer-inputs), [25](#25-absences-and-trips) |
 | `core/site/api.go` | embeds `CustomAPI` | [Rules](#rules) |
@@ -1985,8 +1987,8 @@ tariff template; 16 plans with it only when it is the planner tariff).
 
 | evcc part | Fork feature | Relies on | Test |
 |---|---|---|---|
-| `attribute`, `sinkSlots`, `flowSlot` (`core/metrics/db_flow.go`) | 15 | `QueryEegSummary` reads the slots like evcc's flow calculation and splits pv with `attribute`, without a hook | `TestQueryEegSummaryExample`, `TestQueryEegSummaryCapAndOrder` |
-| order in `Site.update` (meters, `updatePower`, battery) | 2, 10, 11 | the fork's cycle after the power values, battery calls in order | `TestForkUpdateOrder` |
+| `attribute` and the slots of `sinkSlots` (`core/metrics/db_flow.go`) | 15 | `QueryEegSummary` reads the slots like evcc's flow calculation and splits pv with `attribute`, without a hook | `TestQueryEegSummaryExample`, `TestQueryEegSummaryCapAndOrder` |
+| order in `Site.update` (meters, battery, `updatePower`) | 2, 10, 11 | the fork's cycle after the meters, battery calls in order, then the loadpoint | `TestForkUpdateOrder` |
 | `requiredBatteryMode`, `batterySuggestionMode` | 11, 16 | evcc's own decision on hold and the optimizer's mode for the first battery | `TestLmGate*`, peak reserve tests, `TestBatterySuggestionModeContract` |
 | `GetGridPeakBaseline` (Externe Begrenzung → Netzbezugsspitze) | 11 | is the peak limit, 0 is off | `site_peak_limit_test.go` |
 | `optimizerRequest`: `Ft` per slot, `PMaxImp` of the circuit, batteries moved in after the hook | 16, 19 | the series the fork changes are built before it | `TestForkOptimizerRequestOrder`, `TestSnowCoverOptimizerInput` |
@@ -2048,12 +2050,13 @@ unused:
   `eegSummary.test.ts` (the same example for rings and savings, without a pair nothing changes).
   Headless: `testtools/steps_eegsum.mjs` (scenario `eegsum`).
   EEG in the bills: `TestImportEegPower*` (power from the counter: steady, window,
-  reset, stale), `TestBatteryPrice*` (units ct/kWh and EUR/kWh, wrong unit,
-  unavailable, restart, once per slot), `TestEegEffectivePrice*`/`TestEegBlend`
+  reset, stale), `TestEegStockPrice*` (the EEG import in the battery stock),
+  `TestBatteryPrice*` (units, wrong unit, unavailable, restart, once per slot),
+  `TestEegEffectivePrice*`/`TestEegBlend`
   (charging price, evcc's without a pair and battery price),
   `TestEegChargingPriceScenario` (only EEG 11 ct, only battery 4.8 ct, own pv 0),
   `TestEegFlowPrice*` (corrections of the consumers add up to `costDelta`, battery
-  at the slot's price, rollup), `TestMigrateEegPrices*`, `TestEegFeedInRates*`
+  at the slot's price, rollup), `TestEegFeedInRates*`
   (blend per hour, fewer than 7 days, cached), scenario
   `TestLmOptimizerScenarios/export_at_the_EEG_price`; ui: `utils/eeg.test.ts`;
   headless `testtools/steps_eegbill_setup.mjs` once, then `steps_eegbill.mjs`
@@ -2064,9 +2067,8 @@ unused:
   settings (`restoreSettings` does nothing in tests, so only the syntax tree can
   tell).
 - `TestForkUpdateOrder`, `TestUpdateCustomCalls`: in `Site.update` `updateCustom` stands in the
-  else block of the meter read after `updatePower`, the error branch does not
-  return, the two battery calls of the fork are statements of the function level
-  in order and evcc's originals are not called any more; `updateCustom` calls its
+  else block of the meter read, the error branch does not return, the two battery
+  calls of the fork are in order on the function level before `updatePower` and evcc's originals are not called any more; `updateCustom` calls its
   four parts. Peak shaving's safeguard for a failing grid meter hangs on this.
 - `TestForkHookCounts`: hooks placed at two lines of one function (the 3p limits in
   `fastChargingPhases` and `boostPower`) are counted, not only named. Behaviour:

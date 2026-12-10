@@ -38,33 +38,8 @@ func (eegPrice) TableName() string {
 
 func init() {
 	db.Register(func(_ *gorm.DB) error {
-		return migrateEegPrices()
+		return db.Instance.AutoMigrate(new(eegPrice))
 	})
-}
-
-// migrateEegPrices creates the table. The costs per consumer take the prices of
-// it (eeg_flow_custom.go): days rolled up before the column of the battery price
-// existed were summed without them, so a table with rows and without that column
-// drops the rollup, which is rebuilt.
-func migrateEegPrices() error {
-	m := db.Instance.Migrator()
-	rebuild := false
-	if m.HasTable(new(eegPrice)) && !m.HasColumn(new(eegPrice), "battery") {
-		var n int64
-		if err := db.Instance.Model(new(eegPrice)).Count(&n).Error; err != nil {
-			return err
-		}
-		rebuild = n > 0
-	}
-
-	if err := db.Instance.AutoMigrate(new(eegPrice)); err != nil {
-		return err
-	}
-
-	if rebuild {
-		return ResetRollup()
-	}
-	return nil
 }
 
 // PersistEegPrices stores the EEG feed-in and import price of the slot starting at

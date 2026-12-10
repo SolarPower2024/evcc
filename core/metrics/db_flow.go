@@ -68,7 +68,9 @@ type flowSlot struct {
 	Ts                                                  int64
 	PV, GridIn, GridOut, BatIn, BatOut, Home, Loadpoint float64
 	Grid, FeedIn, Co2                                   *float64
-	batCost, batPriced, batCo2, batPv                   float64 // per kWh discharged, see batStock.discharge
+	batCost, batPriced, batCo2, batPv                   float64  // per kWh discharged, see batStock.discharge
+	eegCharge                                           float64  // custom: extra cost per kWh pv into the battery, see eeg_flow_custom.go
+	batEntity                                           *float64 // custom: battery price of the Home Assistant entity, see eeg_flow_custom.go
 }
 
 // price of energy from a source in this slot: grid at the grid price, battery
@@ -134,6 +136,7 @@ func (b *batStock) charge(s flowSlot, from string, energy float64) {
 
 	if from == PV {
 		b.Pv += stored
+		b.Cost += energy * s.eegCharge // custom: the energy community's part of the pv, see eeg_flow_custom.go
 	}
 }
 
@@ -177,6 +180,9 @@ func (b *batStock) discharge(s *flowSlot) {
 		priced += p
 	}
 	s.batCost, s.batPriced, s.batCo2, s.batPv = cost/x, priced/x, co2/x, pv/x
+	if s.batEntity != nil && s.Grid != nil {
+		s.batCost, s.batPriced = *s.batEntity, 1 // custom: the entity's price comes first
+	}
 }
 
 // flowSum accumulates one flow over the period
@@ -374,7 +380,11 @@ func sinkSlots(from, to time.Time) ([]flowSlot, error) {
 		res = append(res, s)
 	}
 
-	return res, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return res, eegStockPrice(res, from, to) // custom: EEG import in the battery, battery price entity, see eeg_flow_custom.go
 }
 
 // stockAt returns the battery stock at ts: the end of the last rolled up day
@@ -555,9 +565,7 @@ func accumulate(from, to time.Time, stock batStock) (*flowAcc, error) {
 		}
 	}
 
-	eegFlowPrice(acc, slots, perSlot, from, to) // custom: EEG import and battery priced, see eeg_flow_custom.go
-
-	return acc, nil
+	return acc, eegFlowPrice(acc, slots, perSlot, from, to) // custom: EEG import priced, see eeg_flow_custom.go
 }
 
 // result rounds the attribution and names its entities
