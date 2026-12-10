@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestFeedInToolsDropRollup: recalculating the feed-in of completed days drops their
-// rolled up rows, so month and year views read the changed slots
+// TestFeedInToolsDropRollup: recalculating the feed-in of completed days drops the
+// rolled up rows from there on, so month and year views read the changed slots
 func TestFeedInToolsDropRollup(t *testing.T) {
 	for name, change := range map[string]func(from, to time.Time) (int64, error){
 		"recalc": RecalcFeedIn,
@@ -27,7 +27,7 @@ func TestFeedInToolsDropRollup(t *testing.T) {
 			require.NoError(t, err)
 
 			day := func(d, h int) time.Time { return time.Date(2026, 9, d, h, 0, 0, 0, time.UTC) }
-			for _, d := range []int{10, 11, 12} {
+			for _, d := range []int{9, 10, 11, 12} {
 				require.NoError(t, persist(grid, day(d, 12), 2, 3, nil, false))
 				require.NoError(t, persist(home, day(d, 12), 1, 0, nil, false))
 				require.NoError(t, db.Instance.Create(&energySum{Start: day(d, 0).Unix(), Meter: grid.Id, Energy: 2, ReturnEnergy: 3}).Error)
@@ -39,13 +39,13 @@ func TestFeedInToolsDropRollup(t *testing.T) {
 
 			var sums []energySum
 			require.NoError(t, db.Instance.Find(&sums).Error)
-			require.Len(t, sums, 1, "only the day outside the range stays rolled up")
-			require.Equal(t, day(12, 0).Unix(), sums[0].Start)
+			require.Len(t, sums, 1, "only the day before the range stays rolled up")
+			require.Equal(t, day(9, 0).Unix(), sums[0].Start)
 
 			var flows []flowDay
 			require.NoError(t, db.Instance.Find(&flows).Error)
 			require.Len(t, flows, 1)
-			require.Equal(t, day(12, 0).Unix(), flows[0].Day)
+			require.Equal(t, day(9, 0).Unix(), flows[0].Day)
 		})
 	}
 }
