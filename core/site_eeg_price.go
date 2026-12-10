@@ -3,12 +3,14 @@ package core
 // Custom extension: the price of the charging sessions with the energy community
 // (EEG) and the battery price. evcc prices the loadpoints as grid share × grid
 // tariff + green share × feed-in tariff (effectivePrice); the green part is
-// split here into EEG import (EEG import price), battery discharge (battery
-// price) and own pv (feed-in tariff). Without a complete EEG import pair and
-// without a battery price this is evcc's effectivePrice.
+// split here into EEG import (EEG import price), battery discharge (price of the
+// entity in site_battery_price.go, else evcc's price of the stored energy) and own
+// pv (feed-in tariff). Without a complete EEG import pair and without a battery
+// price this is evcc's effectivePrice.
 // Why: wiki fork/eeg-feedin.md, „EEG-Preise in allen Rechnungen (Fork-PR 148, 2026-11-29)“.
 
 import (
+	"cmp"
 	"math"
 
 	"github.com/evcc-io/evcc/api"
@@ -78,7 +80,7 @@ func (site *Site) eegEffectivePrice(greenShare, homePower, totalChargePower floa
 
 	in := eegPriceInput{
 		eegImport: eegPairPrice(site.importEeg()),
-		battery:   site.GetBatteryPrice(),
+		battery:   cmp.Or(site.GetBatteryPrice(), state.battery.Price),
 	}
 	if in.eegImport != nil {
 		in.eegPower = site.importEegPower()
