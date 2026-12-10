@@ -143,10 +143,6 @@ func (site *Site) applyLmOptimizerInputs(req *optimizer.OptimizationInput, batte
 			}
 			site.applyLmBatteryInputs(&b.cfg, req, peakOn, limit, reserve, share)
 
-			if lmActive && site.lmBatteryCircuit() != nil {
-				b.cfg.CPriority = optimizerPriority(site.lmm().Priority(site.lmBattery()))
-			}
-
 		case batteryTypeLoadpoint, batteryTypeVehicle:
 			if !lmActive || b.detail.loadpoint == nil || *b.detail.loadpoint >= len(site.loadpoints) {
 				continue
@@ -173,7 +169,7 @@ func (site *Site) applyLmOptimizerInputs(req *optimizer.OptimizationInput, batte
 				}
 			}
 
-			b.cfg.CPriority = optimizerPriority(site.lmm().Priority(lp))
+			b.cfg.CPriority = optimizerPriority(lp.LmPriority())
 		}
 	}
 }
@@ -385,28 +381,9 @@ func (site *Site) peakShavingConfigured() (bool, float64, float64) {
 	return s.enabled && s.configured(), s.limit, s.effectiveReserve()
 }
 
-// lmGridChargeBlocked reports without side effects whether grid charging is
-// currently refused: held off after a shed, without a known charge power on a
-// circuit, without the phases a current limit needs, or on a circuit that is gone.
-// A peak pausing it is not (the import limit already plans that).
+// lmGridChargeBlocked reports whether grid charging is refused until the user sets the
+// charge power the entity needs. A peak is not (the import limit already plans that).
 func (site *Site) lmGridChargeBlocked() bool {
-	// refused every cycle until the user sets the phases or the name is removed
-	if site.circuitOrphan() || site.phasesMissing() {
-		return true
-	}
-
-	if site.lmBatteryCircuit() == nil {
-		return false
-	}
-
-	if power, _ := site.lmBatteryChargePower(); power <= 0 {
-		return true
-	}
-
-	s := site.lms()
-	s.mu.Lock()
-	shedUntil := s.batteryShedUntil
-	s.mu.Unlock()
-
-	return time.Now().Before(shedUntil)
+	power, _ := site.lmBatteryChargePower()
+	return site.chargePowerControlled() && power <= 0
 }

@@ -45,7 +45,11 @@
 						v-if="(chargeSupported || socGridChargeEnabled) && socCardShown"
 						class="box-pull-out mt-4"
 						:enabled="socGridChargeEnabled"
-						:active="socGridChargeEnabled && !!state.batteryGridChargeActive"
+						:active="
+							socGridChargeEnabled &&
+							!!state.batteryGridChargeActive &&
+							state.batteryMode === 'charge'
+						"
 						:start-soc="state.batterySocGridChargeStart ?? 20"
 						:stop-soc="state.batterySocGridChargeStop ?? 80"
 					/>

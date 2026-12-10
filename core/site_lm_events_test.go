@@ -121,7 +121,7 @@ func TestPeakEventListsMatch(t *testing.T) {
 
 	// every event type there is
 	for _, typ := range []string{
-		lm.EventShed, lm.EventThrottled, lm.EventGridChargePaused, lm.EventGridChargeDenied, lm.EventPeak,
+		lm.EventShed, lm.EventThrottled, lm.EventGridChargePaused, lm.EventPeak,
 		lm.EventNotFollowing, lm.EventPeakEnd, lm.EventReserveBelow, lm.EventReserveAbove, lm.EventBatteryMode,
 		lm.EventPeakSwitch, lm.EventMeter, lm.EventStorage,
 	} {

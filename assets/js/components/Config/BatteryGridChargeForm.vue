@@ -65,8 +65,25 @@
 			</div>
 		</FormRow>
 
+		<!-- evcc's circuit check counts the battery on them, see core/site_lm.go -->
+		<FormRow
+			id="lmAdvanced-phases"
+			:label="$t('config.lmadvanced.phasesLabel')"
+			:help="$t('config.lmadvanced.phasesHelp')"
+		>
+			<select
+				id="lmAdvanced-phases"
+				v-model.number="phases"
+				class="form-select"
+				data-testid="lmadvanced-phases"
+			>
+				<option :value="1">{{ $t("config.lmadvanced.phases1") }}</option>
+				<option :value="3">{{ $t("config.lmadvanced.phases3") }}</option>
+			</select>
+		</FormRow>
+
 		<!-- the values the grid charge logic actually works with -->
-		<p class="mb-1" :class="chargeUnknown ? 'text-danger' : 'text-muted'">
+		<p class="mb-1" :class="dynamic && chargeUnknown ? 'text-danger' : 'text-muted'">
 			<strong>{{ $t("config.gridcharge.chargePowerEffective") }}</strong>
 			{{ effectiveText }}
 		</p>
@@ -103,9 +120,9 @@ import { gridChargeMode, gridChargeModeOptions } from "@/utils/gridChargeMode";
 import { priceLimitIgnored } from "@/utils/optimizerAutomatic";
 
 // How the home battery charges from the grid: with a charge power entity evcc
-// sizes the power to the peak limit and the circuit, without one charging is
-// switched on and off at the expected charge power. The mode decides whether it
-// goes by soc, by price or both.
+// sizes the power to the peak limit, without one charging is switched on and off.
+// evcc checks the expected charge power against the main circuit before it starts.
+// The mode decides whether it goes by soc, by price or both.
 export default {
 	name: "BatteryGridChargeForm",
 	components: { FormRow },
@@ -117,9 +134,11 @@ export default {
 			error: "",
 			entity: "",
 			chargePower: 0,
+			phases: 3,
 			mode: "both",
 			initialEntity: "",
 			initialChargePower: 0,
+			initialPhases: 3,
 			initialMode: "both",
 		};
 	},
@@ -128,6 +147,7 @@ export default {
 			return (
 				this.entity.trim() !== this.initialEntity ||
 				this.normalizedChargePower !== this.initialChargePower ||
+				this.phases !== this.initialPhases ||
 				this.mode !== this.initialMode
 			);
 		},
@@ -153,7 +173,11 @@ export default {
 		},
 		effectiveText() {
 			if (this.chargeUnknown) {
-				return this.$t("config.gridcharge.chargePowerUnknown");
+				return this.$t(
+					this.dynamic
+						? "config.gridcharge.chargePowerUnknown"
+						: "config.gridcharge.source.unknown"
+				);
 			}
 			const watt = this.fmtW(
 				store.state?.peakShavingChargePowerEffective ?? 0,
@@ -172,6 +196,7 @@ export default {
 		reset() {
 			const entity = store?.state?.peakShavingChargeEntity || "";
 			const power = store?.state?.peakShavingChargePower || 0;
+			const phases = store?.state?.lmAdvanced?.phases ?? 3;
 			const mode = gridChargeMode(store?.state?.batteryGridChargeMode);
 			this.saving = false;
 			this.error = "";
@@ -179,6 +204,8 @@ export default {
 			this.initialEntity = entity;
 			this.chargePower = power;
 			this.initialChargePower = power;
+			this.phases = phases;
+			this.initialPhases = phases;
 			this.mode = mode;
 			this.initialMode = mode;
 		},
@@ -199,6 +226,11 @@ export default {
 						`peakshavingchargepower/${encodeURIComponent(this.normalizedChargePower)}`
 					);
 					this.initialChargePower = this.normalizedChargePower;
+				}
+
+				if (this.phases !== this.initialPhases) {
+					await api.post(`lmadvanced/phases/${this.phases}`);
+					this.initialPhases = this.phases;
 				}
 
 				const entity = this.entity.trim();

@@ -2,7 +2,7 @@ package core
 
 // Custom extension: the load management overview in the ui (Mehr → Lastmanagement),
 // published once per cycle: every load on a circuit with what it is doing and why,
-// the battery grid charging state and the event log of package lm.
+// battery grid charging and the event log of package lm.
 
 import (
 	"time"
@@ -13,12 +13,15 @@ import (
 	"github.com/evcc-io/evcc/util/config"
 )
 
+// lmBatteryName is the battery's name in the overview
+const lmBatteryName = "battery"
+
 // load states
 const (
 	lmStateRunning   = "running"   // drawing what it asks for
 	lmStateThrottled = "throttled" // drawing less than it asks for
 	lmStateShed      = "shed"      // switched off by load management, held off until
-	lmStateWaiting   = "waiting"   // wants to start, not enough room
+	lmStateWaiting   = "waiting"   // wants to start, not enough room on the circuit
 	lmStatePaused    = "paused"    // battery grid charging paused for a peak
 	lmStateOff       = "off"       // not asking for anything
 )
@@ -55,7 +58,7 @@ func (site *Site) publishLmStatus(gridCharge bool) {
 	now := time.Now()
 	res := lmStatus{Loads: make([]lmLoadStatus, 0), Events: site.lmm().Events()}
 
-	if site.lmBatteryCircuit() != nil {
+	if site.batteryCircuitManaged() {
 		res.Loads = append(res.Loads, site.lmBatteryStatus(now, gridCharge))
 	}
 
@@ -80,7 +83,7 @@ func (site *Site) publishLmStatus(gridCharge bool) {
 		st := lmLoadStatus{
 			Name:      name,
 			Title:     lp.GetTitle(),
-			Priority:  site.lmm().Priority(lp),
+			Priority:  lp.LmPriority(),
 			Protected: protected,
 			Power:     lp.GetChargePower(),
 		}
@@ -117,40 +120,30 @@ func lmLoadpointState(m *lm.Manager, lp lm.Load, power float64, now time.Time) (
 // lmBatteryStatus returns what battery grid charging is doing. Charging from pv
 // is not load management's business and shows as off.
 func (site *Site) lmBatteryStatus(now time.Time, gridCharge bool) lmLoadStatus {
-	bat := site.lmBattery()
-
 	st := lmLoadStatus{
-		Name:     lmBatteryName,
-		Battery:  true,
-		Priority: site.lmm().Priority(bat),
-		State:    lmStateOff,
+		Name:    lmBatteryName,
+		Battery: true,
+		State:   lmStateOff,
 		// the optimizer decides the battery, its charge request passes the gate, see site_optimizer_gate.go
 		Optimizer: site.optimizerInControl(),
 	}
 
-	// a charge request that passed the gate is grid charging, though the fork's own flag is off
-	if st.Optimizer && site.GetBatteryMode() == api.BatteryCharge {
-		gridCharge = true
-	}
+	// the fork's own flag is off while the optimizer asks
+	requested := gridCharge || site.optimizerCharges()
 
 	p := site.peak()
 	p.mu.Lock()
 	pause, setpoint := p.chargePause, p.chargeSetpoint
 	p.mu.Unlock()
 
-	s := site.lms()
-	s.mu.Lock()
-	shedUntil := s.batteryShedUntil
-	s.mu.Unlock()
-
 	switch {
-	case gridCharge:
+	case requested && site.GetBatteryMode() == api.BatteryCharge:
 		// the setpoint of dynamic charging, 0 when switched on or off
-		st.State, st.Power, st.Allowed = lmStateRunning, bat.GetChargePower(), setpoint
+		st.State, st.Power, st.Allowed = lmStateRunning, max(0, -site.state().battery.Power), setpoint
 	case now.Before(pause):
 		st.State, st.Until = lmStatePaused, &pause
-	case now.Before(shedUntil):
-		st.State, st.Until = lmStateShed, &shedUntil
+	case requested && site.batteryChargeExceedsCircuit():
+		st.State = lmStateWaiting
 	}
 
 	return st

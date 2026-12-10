@@ -66,8 +66,7 @@ import store from "@/store";
 import api from "@/api";
 import { orderPriorities } from "@/utils/lmPriorityOrder";
 
-// Shed priorities of all loads in load management: the loadpoints on a circuit
-// and the home battery once it is assigned to one. Sorted by drag, the lowest is
+// Shed priorities of the loadpoints on a circuit. Sorted by drag, the lowest is
 // shed first. Unlike the loadpoints' own settings, these take effect immediately.
 export default {
 	name: "LmPrioritiesModal",
@@ -88,7 +87,7 @@ export default {
 			return (store.state?.lmPriorities || []).map((l) => ({
 				name: l.name,
 				priority: l.priority,
-				label: l.battery ? this.$t("config.lmpriorities.battery") : l.title || l.name,
+				label: l.title || l.name,
 			}));
 		},
 		changed() {

@@ -33,8 +33,7 @@ func (site *Site) updateCircuits() {
 		return
 	}
 
-	// custom: circuitLoads adds the home battery, see core/site_lm.go
-	if err := site.circuit.Update(site.circuitLoads()); err != nil {
+	if err := site.circuit.Update(site.loadpointsAsCircuitDevices()); err != nil {
 		site.log.ERROR.Println(err)
 	}
 

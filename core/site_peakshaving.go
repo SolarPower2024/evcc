@@ -27,7 +27,6 @@ import (
 	"github.com/evcc-io/evcc/core/peak"
 	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/util"
-	"github.com/evcc-io/evcc/util/config"
 	"github.com/evcc-io/evcc/util/homeassistant"
 	"github.com/evcc-io/evcc/util/request"
 )
@@ -50,7 +49,6 @@ type peakState struct {
 	limit       float64 // grid peak limit in W
 	reserve     float64 // soc below which the battery is reserved for peaks
 	chargePower float64 // assumed grid charge power in W, 0 = derive it
-	circuit     string  // circuit the battery draws from, empty = not managed
 
 	resetAt        time.Time        // the month's peak was reset then, see site_peak_reset.go
 	resetPeak      float64          // the highest quarter hour since then in W, what the battery's limit takes
@@ -117,10 +115,12 @@ type peakState struct {
 	tariff peakTariff // capacity tariff, see site_peak_tariff.go
 
 	// grid charge power control: the battery charges at a power evcc writes to
-	// this entity, sized to stay below the peak limit and within the circuit
+	// this entity, sized to stay below the peak limit
 	chargeEntity   string
 	chargeSet      func(float64) error
 	chargeSetpoint float64 // last computed setpoint in W, 0 = not charging
+	lpSkipped      bool    // the last cycle had no loadpoint update, only used by the control loop
+	chargeGiveWay  float64 // what this cycle's setpoint is below the last one, see batteryGiveWay
 
 	meter  peak.Meter // the running 15 minute window
 	window peak.State // its state after the last sample
@@ -167,11 +167,6 @@ func (site *Site) restorePeakSettings() {
 	if v, ok := restoreFloat(site.log, keys.PeakShavingChargePower, validPeakChargePower); ok {
 		s.mu.Lock()
 		s.chargePower = v
-		s.mu.Unlock()
-	}
-	if v, err := settings.String(keys.PeakShavingCircuit); err == nil {
-		s.mu.Lock()
-		s.circuit = v
 		s.mu.Unlock()
 	}
 	if v, err := settings.String(keys.PeakShavingChargeEntity); err == nil {
@@ -246,7 +241,6 @@ func (site *Site) restorePeakSettings() {
 	site.fillPeakBaselines()
 	site.restorePeakTariff()
 	site.publishPeakSettings()
-	site.publishLmPriorities()
 
 	site.registerPeakShutdown() // hands the battery back on stopping, see site_peak_shutdown.go
 }
@@ -386,7 +380,7 @@ func (site *Site) publishPeakSettings() {
 	s := site.peak()
 
 	s.mu.Lock()
-	enabled, limit, reserve, charge, circuit := s.enabled, s.limit, s.effectiveReserve(), s.chargePower, s.circuit
+	enabled, limit, reserve, charge := s.enabled, s.limit, s.effectiveReserve(), s.chargePower
 	chargeEntity := s.chargeEntity
 	s.mu.Unlock()
 
@@ -394,7 +388,6 @@ func (site *Site) publishPeakSettings() {
 	site.publish(keys.PeakShavingLimit, limit)
 	site.publish(keys.PeakShavingReserve, reserve)
 	site.publish(keys.PeakShavingChargePower, charge)
-	site.publish(keys.PeakShavingCircuit, circuit)
 	site.publish(keys.PeakShavingChargeEntity, chargeEntity)
 
 	site.publishOmniSettings()
@@ -402,7 +395,7 @@ func (site *Site) publishPeakSettings() {
 }
 
 // publishChargePower reports the charge power actually in use and where it came
-// from, so the assumption the grid charge gate makes is visible in the ui
+// from, so the assumption evcc's circuit check makes is visible in the ui
 func (site *Site) publishChargePower() {
 	effective, source := site.lmBatteryChargePower()
 
@@ -788,7 +781,7 @@ func (site *Site) updatePeakWindow(gridPower, batteryPower float64) {
 // peakPausesGridCharge reports whether grid charging has to give way to peak shaving: while
 // the demand without the battery is above the peak limit, charging would only add to the
 // peak. The charge power itself is not counted against the limit, that is the circuit's call
-// (batteryCircuitAllows). After a peak charging stays off for the hold-off.
+// (batteryChargeExceedsCircuit). After a peak charging stays off for the hold-off.
 func (site *Site) peakPausesGridCharge() bool {
 	s := site.peak()
 
@@ -883,7 +876,7 @@ func (site *Site) peakChargeHeadroom() (headroom float64, ok bool) {
 // updateBatteryModePeakAware keeps the battery in normal mode while the reserve is held for
 // peaks. This is the one place the fork overrides upstream's battery mode, and only below
 // the reserve; grid charging, a mode set through the api and upstream's hold stay as they are.
-func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rate api.Rate) bool {
+func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rate api.Rate) (skip bool) {
 	// the last hook of the cycle: the calls to Home Assistant are done
 	defer site.haCycleEnd()
 
@@ -896,8 +889,14 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 
 	site.peakCheckMeters()
 
+	// a charging battery takes the circuit's overload on itself, no loadpoint update this
+	// cycle; not twice in a row, else a battery switching on and off starves the loadpoints
+	s := site.peak()
+	givesWay := !s.lpSkipped && site.GetBatteryMode() == api.BatteryCharge && site.batteryCircuitOver()
+	defer func() { s.lpSkipped = skip }()
+
 	if gridCharge || site.optimizerCharges() || !site.peakShavingActive() || site.GetBatteryModeExternal() != api.BatteryUnknown || site.upstreamHoldsBattery(gridDischarge, rate) {
-		return site.updateBatteryMode(gridCharge, gridDischarge, rate)
+		return site.updateBatteryMode(gridCharge, gridDischarge, rate) || givesWay
 	}
 
 	// the optimizer's requests pass the gate only on the path above
@@ -918,7 +917,7 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 	}
 
 	site.SetBatteryMode(api.BatteryNormal)
-	return false
+	return givesWay
 }
 
 // upstreamHoldsBattery reports whether upstream holds the battery (fast, plan, min soc or
@@ -1093,46 +1092,6 @@ func (site *Site) SetPeakShavingChargePower(power float64) error {
 		settings.SetFloat(keys.PeakShavingChargePower, power)
 		site.publish(keys.PeakShavingChargePower, power)
 		site.publishChargePower()
-	}
-
-	return nil
-}
-
-// GetPeakShavingCircuit returns the circuit the battery draws from
-func (site *Site) GetPeakShavingCircuit() string {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.circuit
-}
-
-// SetPeakShavingCircuit assigns the battery to a circuit. That link is what
-// makes the battery take part in load management and what the grid charge gate
-// checks against; empty takes it out of load management.
-func (site *Site) SetPeakShavingCircuit(name string) error {
-	if name != "" {
-		if _, err := config.Circuits().ByName(name); err != nil {
-			return fmt.Errorf("unknown circuit: %s", name)
-		}
-	}
-
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := s.circuit != name
-	s.circuit = name
-	s.mu.Unlock()
-
-	if changed {
-		site.log.DEBUG.Println("set peak shaving circuit:", name)
-		settings.SetString(keys.PeakShavingCircuit, name)
-		site.publish(keys.PeakShavingCircuit, name)
-
-		// the battery only appears among the priorities once it is on a circuit
-		site.publishLmPriorities()
-		site.publishLmAdvanced() // phasesMissing depends on the circuit
 	}
 
 	return nil

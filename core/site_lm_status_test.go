@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/core/circuit"
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/loadpoint"
 	"github.com/evcc-io/evcc/db/settings"
@@ -42,7 +43,7 @@ func TestLmStatusOptimizer(t *testing.T) {
 	sc := newScenario(t)
 	site := sc.site
 	wallbox := &scenarioLoad{title: "wallbox", power: 0}
-	sc.withCircuit(22000, wallbox, 0)
+	sc.withCircuit(22000, wallbox)
 
 	ctrl := gomock.NewController(t)
 	lp := NewLoadpoint(util.NewLogger("lp"), nil)
@@ -105,6 +106,51 @@ func TestLmStatusOptimizer(t *testing.T) {
 		assert.False(t, find(res, true).Optimizer)
 		assert.True(t, find(res, false).Optimizer)
 	})
+}
+
+// TestLmStatusBattery: the battery stands in the overview while evcc checks its circuit,
+// which takes a meter, and waits while that check holds it
+func TestLmStatusBattery(t *testing.T) {
+	config.Reset()
+	t.Cleanup(config.Reset)
+
+	sc := newScenario(t)
+	wallbox := &scenarioLoad{title: "wallbox", power: 7000}
+	sc.withCircuit(12000, wallbox)
+	require.NoError(t, config.Circuits().Add(config.NewStaticDevice(config.Named{Name: "test"}, sc.circuit)))
+
+	status := func(gridCharge bool) lmLoadStatus {
+		t.Helper()
+		return sc.site.lmBatteryStatus(sc.site.peak().clock.Now(), gridCharge)
+	}
+
+	assert.Len(t, lmStatusOf(t, sc.site).Loads, 1)
+	assert.Equal(t, lmStateOff, status(sc.cycle(50, 3000, 0)).State, "nothing asked for")
+
+	st := status(sc.cycle(20, 3000, 0)) // 7000 + 6250 > 12000
+	assert.Equal(t, lmStateWaiting, st.State)
+	assert.Nil(t, st.Until)
+
+	wallbox.power = 4000
+	assert.Equal(t, lmStateRunning, status(sc.cycle(20, 3000, 0)).State)
+
+	st = status(sc.cycle(20, 9000, 0))
+	assert.Equal(t, lmStatePaused, st.State, "a peak")
+	assert.NotNil(t, st.Until)
+
+	// the optimizer's request waits as well
+	holdOptimizer(t, sc.site)
+	enableAutomatic(t)
+	sc.suggest(api.BatteryCharge.String())
+	sc.clearHoldOffs()
+	wallbox.power = 7000
+	assert.Equal(t, lmStateWaiting, status(sc.cycle(50, 3000, 0)).State)
+
+	// without a meter evcc does not see the battery on the circuit
+	c, err := circuit.New(util.NewLogger("test"), "test", 0, 12000, nil, 0)
+	require.NoError(t, err)
+	sc.site.circuit = c
+	assert.Empty(t, lmStatusOf(t, sc.site).Loads)
 }
 
 // TestLmStatusBatteryOptimizerCharge: an optimizer charge request that passed the

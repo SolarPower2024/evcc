@@ -181,34 +181,6 @@ func TestCurrentReserveIsSeparate(t *testing.T) {
 	assert.Equal(t, 11000.0, m.ValidatePower(wallbox, c, 11000, 11000))
 }
 
-// TestPriorityLookupOverrides verifies that a priority set via the lookup wins
-// over the load's own, and that loads the lookup does not know keep theirs
-func TestPriorityLookupOverrides(t *testing.T) {
-	m := lm.New()
-
-	wallbox := &testLoad{title: "wallbox", prio: 5}
-	heater := &testLoad{title: "heater", prio: 3}
-
-	m.SetPriorityLookup(func(l lm.Load) (int, bool) {
-		if l == lm.Load(wallbox) {
-			return 1, true
-		}
-		return 0, false
-	})
-
-	assert.Equal(t, 1, m.Priority(wallbox))
-	assert.Equal(t, 3, m.Priority(heater))
-
-	// the overridden priority is what shedding acts on: the heater now outranks
-	// the wallbox, although by their own priorities it would be the other way round
-	wallbox.power = 11000
-	c := newCircuit(t, 11000, wallbox)
-	heater.circuit = c
-
-	assert.Equal(t, 0.0, m.ValidatePower(heater, c, 0, 2000))
-	assert.Equal(t, 9000.0, m.ValidatePower(wallbox, c, 11000, 11000))
-}
-
 // TestForgetReleasesReservation verifies that a load which stopped asking for
 // power no longer throttles loads below it
 func TestForgetReleasesReservation(t *testing.T) {

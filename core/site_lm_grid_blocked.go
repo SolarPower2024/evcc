@@ -2,7 +2,7 @@ package core
 
 // Custom extension: why the fork's grid charging (soc-based or one-time) asks to charge
 // and does not, shown on its cards on the battery page. Display only, derived after the
-// decision of batteryGridChargeRequested.
+// decision of batteryGridChargeRequested and before evcc applies it.
 // Why: wiki fork/grid-charging.md.
 
 import (
@@ -15,7 +15,7 @@ const (
 	gridBlockedOptimizer = "optimizer" // the optimizer in automatic mode decides
 	gridBlockedMeter     = "meter"     // no grid meter values, the demand is unknown
 	gridBlockedPeak      = "peak"      // a demand peak, without until while it lasts
-	gridBlockedSetup     = "setup"     // circuit, phases or charge power not configured
+	gridBlockedSetup     = "setup"     // charge power entity without a known charge power
 	gridBlockedCircuit   = "circuit"   // not enough power left on the circuit or below the peak limit
 )
 
@@ -26,10 +26,11 @@ type gridChargeBlocked struct {
 	Until  *time.Time `json:"until"` // end of the hold-off, nil if unknown
 }
 
-// publishGridChargeBlocked publishes why the request of this cycle does not charge
-func (site *Site) publishGridChargeBlocked(soc, once, charging bool) {
+// publishGridChargeBlocked publishes why the request of this cycle does not charge. One
+// that passed the gate is still held by evcc's circuit check.
+func (site *Site) publishGridChargeBlocked(soc, once, passed bool) {
 	var res gridChargeBlocked
-	if (soc || once) && !charging {
+	if (soc || once) && (!passed || site.batteryChargeExceedsCircuit()) {
 		res = site.gridChargeBlockedBy()
 		res.Soc = soc
 	}
@@ -59,20 +60,9 @@ func (site *Site) gridChargeBlockedBy() gridChargeBlocked {
 		return gridChargeBlocked{Reason: gridBlockedPeak, Until: &pause}
 	}
 
-	if want, _ := site.lmBatteryChargePower(); want <= 0 || site.circuitOrphan() || site.phasesMissing() {
+	if site.lmGridChargeBlocked() {
 		return gridChargeBlocked{Reason: gridBlockedSetup}
 	}
 
-	s := site.lms()
-
-	s.mu.Lock()
-	shed := s.batteryShedUntil
-	s.mu.Unlock()
-
-	res := gridChargeBlocked{Reason: gridBlockedCircuit}
-	// charging through a setpoint knows no hold-off
-	if !site.chargePowerControlled() && time.Now().Before(shed) {
-		res.Until = &shed
-	}
-	return res
+	return gridChargeBlocked{Reason: gridBlockedCircuit}
 }

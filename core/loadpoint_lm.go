@@ -40,7 +40,7 @@ func (lp *Loadpoint) lmm() *lm.Manager {
 }
 
 // LmPriority returns the loadpoint's load management shed priority: its upstream
-// priority, which also ranks pv surplus, see core/site_lm_priority.go. Lower is
+// priority, which also ranks pv surplus. Lower is
 // shed first, equal priorities are upstream's first come, first served
 // behaviour.
 func (lp *Loadpoint) LmPriority() int {
