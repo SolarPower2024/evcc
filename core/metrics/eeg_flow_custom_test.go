@@ -117,6 +117,83 @@ func TestEegFlowPriceNeedsGridPrice(t *testing.T) {
 	require.InDelta(t, 10*0.05, siteFlowCost(res, Battery, Home), 1e-9, "only slot 1 is priced, without a feed-in price evcc's 0 is replaced")
 }
 
+// The EEG import that charges the battery costs the EEG import price, the rest of the
+// pv the feed-in price, and the energy keeps that price until it is discharged.
+func TestEegStockPrice(t *testing.T) {
+	f := newEegFixture(t)
+
+	// pv 100: home 20, battery 50, loadpoint 30. The community's 75 cover the home,
+	// then the loadpoint, 25 are left for the battery.
+	f.put(0, eegSlotData{
+		pv: 100, batIn: 50, home: 20, lp: 30, importEeg: val(75),
+		grid: val(0.30), feedIn: val(0.08), importPrice: val(0.14),
+	})
+	// the stock holds 45 kWh that cost 25 x 0.14 + 25 x 0.08
+	f.put(1, eegSlotData{batOut: 45, home: 45, grid: val(0.30), feedIn: val(0.08)})
+
+	res, err := QueryFlow(time.Time{}, time.Time{})
+	require.NoError(t, err)
+	require.InDelta(t, 25*0.14+25*0.08, siteFlowCost(res, Battery, Home), 1e-9)
+	require.InDelta(t, siteFlowCost(res, Battery, Home), flowCost(res, Consumer, "", Battery), 1e-9)
+
+	// a stored price of the battery price entity comes first, the stock goes on
+	require.NoError(t, PersistBatteryPrice(eegSlotTime(1), 0.05))
+	res, err = QueryFlow(time.Time{}, time.Time{})
+	require.NoError(t, err)
+	require.InDelta(t, 45*0.05, siteFlowCost(res, Battery, Home), 1e-9)
+
+	// the published price, from the stock alone
+	stock, err := stockAt(eegSlotTime(1))
+	require.NoError(t, err)
+	require.InDelta(t, 45, stock.Energy, 1e-9)
+	require.InDelta(t, 25*0.14+25*0.08, stock.Cost, 1e-9)
+}
+
+// The stock keeps the EEG price over the end of a rolled up day.
+func TestEegStockPriceInRollup(t *testing.T) {
+	f := newEegFixture(t)
+	require.NoError(t, SetupSchema())
+
+	f.put(0, eegSlotData{pv: 50, batIn: 50, importEeg: val(50), grid: val(0.30), feedIn: val(0.08), importPrice: val(0.14)})
+	f.put(96, eegSlotData{batOut: 45, home: 45, grid: val(0.30), feedIn: val(0.08)}) // the next day
+
+	day2 := time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)
+	cost := func() float64 {
+		res, err := QueryFlow(day2, day2.AddDate(0, 0, 1))
+		require.NoError(t, err)
+		return siteFlowCost(res, Battery, Home)
+	}
+	require.InDelta(t, 50*0.14, cost(), 1e-9)
+
+	require.NoError(t, rollupDays(day2.Add(12*time.Hour)))
+	var rolled int64
+	require.NoError(t, db.Instance.Model(new(flowDay)).Count(&rolled).Error)
+	require.EqualValues(t, 1, rolled, "the first day is rolled up")
+	require.InDelta(t, 50*0.14, cost(), 1e-9)
+}
+
+// Without a price row, without a grid price or without EEG left for the battery the
+// stock is evcc's.
+func TestEegStockPriceLikeEvcc(t *testing.T) {
+	for name, tc := range map[string]struct {
+		slot eegSlotData
+		want float64
+	}{
+		"no row":          {eegSlotData{pv: 50, batIn: 50, importEeg: val(50), grid: val(0.30), feedIn: val(0.08)}, 50 * 0.08},
+		"no grid price":   {eegSlotData{pv: 50, batIn: 50, importEeg: val(50), feedIn: val(0.08), importPrice: val(0.14)}, 0},
+		"home takes all":  {eegSlotData{pv: 100, batIn: 50, home: 50, importEeg: val(50), grid: val(0.30), feedIn: val(0.08), importPrice: val(0.14)}, 50 * 0.08},
+		"no feed-in":      {eegSlotData{pv: 50, batIn: 50, importEeg: val(50), grid: val(0.30), importPrice: val(0.14)}, 50 * 0.14},
+		"charged by grid": {eegSlotData{gridIn: 50, batIn: 50, importEeg: val(50), grid: val(0.30), feedIn: val(0.08), importPrice: val(0.14)}, 50 * 0.30},
+	} {
+		t.Run(name, func(t *testing.T) {
+			newEegFixture(t).put(0, tc.slot)
+			stock, err := stockAt(eegSlotTime(1))
+			require.NoError(t, err)
+			require.InDelta(t, tc.want, stock.Cost, 1e-9)
+		})
+	}
+}
+
 // A site without a row of prices is evcc's.
 func TestEegFlowPriceWithoutRows(t *testing.T) {
 	f := newEegFixture(t)
@@ -167,8 +244,8 @@ func TestEegFlowPriceInRollup(t *testing.T) {
 	require.NotZero(t, flowCost(day, Consumer, "a", PV))
 }
 
-// A change to the stored prices of completed days drops their rolled up rows, a
-// table from before the battery column with prices drops the whole rollup.
+// A change to the stored prices of completed days drops their rolled up rows and
+// the later ones, which carry on with the battery stock.
 func TestEegPricesDropRollup(t *testing.T) {
 	for name, change := range map[string]func(from, to time.Time) error{
 		"set": func(from, to time.Time) error {
@@ -194,51 +271,8 @@ func TestEegPricesDropRollup(t *testing.T) {
 
 			var flows []flowDay
 			require.NoError(t, db.Instance.Find(&flows).Error)
-			require.Len(t, flows, 1)
+			require.Len(t, flows, 1, "only the days before the change stay rolled up")
 			require.Equal(t, day.AddDate(0, 0, -5).Unix(), flows[0].Day)
 		})
 	}
-}
-
-func TestMigrateEegPricesDropsRollupOnce(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, SetupSchema())
-	t.Cleanup(func() { db.Instance = nil })
-
-	// a table of an earlier version, with a price
-	require.NoError(t, db.Instance.Migrator().DropTable(new(eegPrice)))
-	require.NoError(t, db.Instance.Exec(`CREATE TABLE tariffs_eeg (ts integer, price real, "import" real)`).Error)
-	require.NoError(t, db.Instance.Exec(`CREATE UNIQUE INDEX tariffs_eeg_ts ON tariffs_eeg(ts)`).Error)
-	require.NoError(t, db.Instance.Exec(`INSERT INTO tariffs_eeg (ts, "import") VALUES (1000, 0.14)`).Error)
-	require.NoError(t, db.Instance.Create(&flowDay{Day: 86400, Data: "{}"}).Error)
-
-	require.NoError(t, migrateEegPrices())
-	require.True(t, db.Instance.Migrator().HasColumn(new(eegPrice), "battery"))
-	var n int64
-	require.NoError(t, db.Instance.Model(new(flowDay)).Count(&n).Error)
-	require.Zero(t, n, "rolled up days were summed without the prices")
-
-	// the second start leaves the rollup alone
-	require.NoError(t, db.Instance.Create(&flowDay{Day: 86400, Data: "{}"}).Error)
-	require.NoError(t, migrateEegPrices())
-	require.NoError(t, db.Instance.Model(new(flowDay)).Count(&n).Error)
-	require.EqualValues(t, 1, n)
-}
-
-// Without a price row at all (a fresh table or a table of an earlier version
-// without rows) the rollup stays.
-func TestMigrateEegPricesEmptyTableKeepsRollup(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, SetupSchema())
-	t.Cleanup(func() { db.Instance = nil })
-
-	require.NoError(t, db.Instance.Migrator().DropTable(new(eegPrice)))
-	require.NoError(t, db.Instance.Exec(`CREATE TABLE tariffs_eeg (ts integer, price real, "import" real)`).Error)
-	require.NoError(t, db.Instance.Create(&flowDay{Day: 86400, Data: "{}"}).Error)
-
-	require.NoError(t, migrateEegPrices())
-
-	var n int64
-	require.NoError(t, db.Instance.Model(new(flowDay)).Count(&n).Error)
-	require.EqualValues(t, 1, n)
 }

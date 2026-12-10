@@ -4,8 +4,8 @@ package core
 // entity with the mixed price per kWh. With it set, the charging sessions
 // (core/site_eeg_price.go) and the costs per consumer
 // (core/metrics/eeg_flow_custom.go) value the battery's energy at this price
-// instead of the feed-in tariff; the price of each slot is stored in tariffs_eeg
-// (column battery). Without an entity or a valid value evcc's calculation stays.
+// instead of the one evcc calculates; the price of each slot is stored in tariffs_eeg
+// (column battery). Without an entity or a valid value evcc's price counts.
 
 import (
 	"errors"
@@ -213,7 +213,7 @@ func (site *Site) applyBatteryPriceEntity(entity string) error {
 
 // updateBatteryPrice reads the price and stores it for the slot, once per slot
 // and as soon as there is a value. Called every cycle, does nothing without an
-// entity. A read that fails leaves no price (the feed-in tariff counts then).
+// entity. A read that fails leaves no price (evcc's counts then).
 func (site *Site) updateBatteryPrice() {
 	s := site.batteryPrice()
 

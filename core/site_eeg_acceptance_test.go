@@ -23,7 +23,7 @@ func TestEegChargingPriceScenario(t *testing.T) {
 	t.Cleanup(func() { db.Instance = nil })
 
 	// the community delivers watt for 10 minutes, a reading every 30 s
-	site := func(eegWatt float64, batteryPrice bool) *Site {
+	site := func(eegWatt float64) *Site {
 		s := eegPriceSite(t, grid, 0)
 		c, err := metrics.NewCollector(metrics.Home, "home", "home")
 		require.NoError(t, err)
@@ -37,9 +37,6 @@ func TestEegChargingPriceScenario(t *testing.T) {
 			s.importEeg().readings = addEegReading(s.importEeg().readings, clk.Now(), kwh)
 			kwh += eegWatt / 1000 * 30 / 3600
 			clk.Add(30 * time.Second)
-		}
-		if batteryPrice {
-			s.batteryPrice().price = sitePricePtr(battery)
 		}
 		return s
 	}
@@ -58,23 +55,27 @@ func TestEegChargingPriceScenario(t *testing.T) {
 	}
 
 	// only from the community: 11 ct, within the window's 5 %
-	s := site(6000, false)
+	s := site(6000)
 	require.InDelta(t, 6000, s.importEegPower(), 6000*0.05)
 	assert.InDelta(t, eegPrice, price(s, siteState{pvPower: 6000}, 0, 6000), eegPrice*0.05)
 
 	// only from the battery: 4.8 ct
-	s = site(0, true)
-	assert.InDelta(t, battery, price(s, siteState{battery: types.BatteryState{Power: 6000}}, 0, 6000), 1e-9)
+	s = site(0)
+	assert.InDelta(t, battery, price(s, siteState{battery: types.BatteryState{Power: 6000, Price: sitePricePtr(battery)}}, 0, 6000), 1e-9)
+
+	// the entity's price comes before evcc's
+	s.batteryPrice().price = sitePricePtr(battery)
+	assert.InDelta(t, battery, price(s, siteState{battery: types.BatteryState{Power: 6000, Price: sitePricePtr(0.2)}}, 0, 6000), 1e-9)
 
 	// own pv, the feed-in tariff is 0: 0 ct
-	s = site(0, true)
+	s = site(0)
 	assert.InDelta(t, 0, price(s, siteState{pvPower: 6000}, 0, 6000), 1e-9)
 
-	// the battery entity without a value: the feed-in tariff, as evcc
-	s = site(0, false)
+	// evcc knows no price of the stored energy: the feed-in tariff, as evcc
+	s = site(0)
 	assert.InDelta(t, 0, price(s, siteState{battery: types.BatteryState{Power: 6000}}, 0, 6000), 1e-9)
 
 	// the example: 6 kW, home 0.5 kW, 4 kW from the community, the rest grid
-	s = site(4000, true)
+	s = site(4000)
 	assert.InDelta(t, (2500*grid+3500*eegPrice)/6000, price(s, siteState{pvPower: 4000}, 500, 6000), eegPrice*0.05)
 }

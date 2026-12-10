@@ -1,105 +1,65 @@
 package core
 
 // Custom extension: the price of the charging sessions with the energy community
-// (EEG) and the battery price. evcc prices the loadpoints as grid share × grid
-// tariff + green share × feed-in tariff (effectivePrice); the green part is
-// split here into EEG import (EEG import price), battery discharge (battery
-// price) and own pv (feed-in tariff). Without a complete EEG import pair and
-// without a battery price this is evcc's effectivePrice.
+// (EEG) and the battery price. evcc prices the loadpoints from its pv and battery
+// shares (effectivePrice): pv at the feed-in tariff, the battery at the price of
+// the stored energy. The fork puts the price of the Home Assistant entity
+// (site_battery_price.go) before evcc's battery price and prices the part of the
+// pv share that the energy community delivers at the EEG import price. Without
+// both this is evcc's effectivePrice.
 // Why: wiki fork/eeg-feedin.md, „EEG-Preise in allen Rechnungen (Fork-PR 148, 2026-11-29)“.
 
 import (
+	"cmp"
 	"math"
 
 	"github.com/evcc-io/evcc/api"
-	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/tariff"
 )
 
-// eegPriceInput is what the split of the loadpoints' price needs
+// eegPriceInput is what the EEG part of the loadpoints' price needs
 type eegPriceInput struct {
-	grid, feedIn float64  // tariffs now
-	eegImport    *float64 // EEG import price, nil = no complete pair
-	battery      *float64 // battery price, nil = none
-	eegPower     float64  // power from the energy community, W
+	feedIn    float64  // feed-in tariff now
+	eegImport *float64 // EEG import price, nil = no complete pair
+	eegPower  float64  // power from the energy community, W
 }
 
-// eegBlend is the price of the energy of the loadpoints. greenShare is evcc's
-// share of the loadpoints' power that is green, homePower what the home draws,
-// pvPower, batteryPower (discharge positive) and gridPower (import positive) what the
-// sources deliver.
-func eegBlend(greenShare, homePower, totalChargePower, pvPower, batteryPower, gridPower float64, in eegPriceInput) float64 {
-	evcc := in.grid*(1-greenShare) + in.feedIn*greenShare
-
-	pv, discharge := math.Max(0, pvPower), math.Max(0, batteryPower)
-	if totalChargePower <= 0 || greenShare <= 0 || pv+discharge <= 0 {
-		return evcc
+// eegBlend moves the community's part of the pv share from the feed-in tariff to
+// the EEG import price. price is evcc's price of the loadpoints, pvShare evcc's pv
+// share of their power. The community covers the home first, then the loadpoints,
+// never more than the pv.
+func eegBlend(price, pvShare, homePower, totalChargePower, pvPower float64, in eegPriceInput) float64 {
+	if in.eegImport == nil || totalChargePower <= 0 {
+		return price
 	}
 
-	// evcc's green share says how much is green, the energy page how it splits: pv
-	// goes to the home first, the battery covers what is left
-	green := greenShare * totalChargePower
-	fromPv, fromBattery := metrics.LoadpointSources(
-		pv, discharge, math.Max(0, gridPower), math.Max(0, -gridPower),
-		math.Max(0, -batteryPower), homePower, totalChargePower)
-	batPart := green * fromBattery / (fromPv + fromBattery)
-	if fromPv+fromBattery <= 0 {
-		batPart = green * discharge / (pv + discharge)
-	}
-	pvPart := green - batPart
+	eegPart := math.Max(0, math.Min(in.eegPower, math.Max(0, pvPower))-homePower)
+	eegPart = math.Min(eegPart, pvShare*totalChargePower)
 
-	// the community covers the home first, then the loadpoints
-	var eegPart float64
-	if in.eegImport != nil {
-		eegPart = math.Max(0, math.Min(in.eegPower, pv)-homePower)
-		eegPart = math.Min(eegPart, pvPart)
-	}
-
-	batPrice := in.feedIn
-	if in.battery != nil {
-		batPrice = *in.battery
-	}
-	var eegPrice float64
-	if in.eegImport != nil {
-		eegPrice = *in.eegImport
-	}
-
-	cost := in.grid*(totalChargePower-green) + eegPart*eegPrice + batPart*batPrice + (pvPart-eegPart)*in.feedIn
-	return cost / totalChargePower
+	return price + eegPart/totalChargePower*(*in.eegImport-in.feedIn)
 }
 
-// eegEffectivePrice is evcc's effectivePrice for the loadpoints with the EEG
-// import and the battery priced as described above. Without them it is evcc's.
+// eegEffectivePrice is evcc's effectivePrice for the loadpoints with the battery
+// price of the entity and the EEG import priced as described above.
 func (site *Site) eegEffectivePrice(pvShare, batteryShare, homePower, totalChargePower float64, state siteState) *float64 {
-	res := site.effectivePrice(pvShare, batteryShare, state.battery.Price)
+	res := site.effectivePrice(pvShare, batteryShare, cmp.Or(site.GetBatteryPrice(), state.battery.Price))
 	if res == nil {
 		return nil
 	}
 
-	in := eegPriceInput{
-		eegImport: eegPairPrice(site.importEeg()),
-		battery:   site.GetBatteryPrice(),
-	}
-	if in.eegImport != nil {
-		in.eegPower = site.importEegPower()
-	}
-
-	if (in.eegImport == nil || in.eegPower <= 0) && in.battery == nil {
+	in := eegPriceInput{eegImport: eegPairPrice(site.importEeg())}
+	if in.eegImport == nil {
 		return res
 	}
-
-	grid, err := tariff.Now(site.GetTariff(api.TariffUsageGrid))
-	if err != nil {
+	if in.eegPower = site.importEegPower(); in.eegPower <= 0 {
 		return res
 	}
-	in.grid = grid
 
 	// as evcc: no feed-in tariff is no feed-in revenue
 	if feedIn, err := tariff.Now(site.GetTariff(api.TariffUsageFeedIn)); err == nil {
 		in.feedIn = feedIn
 	}
 
-	greenShare := pvShare + batteryShare
-	price := eegBlend(greenShare, homePower, totalChargePower, state.pvPower, state.battery.Power, state.gridPower, in)
+	price := eegBlend(*res, pvShare, homePower, totalChargePower, state.pvPower, in)
 	return &price
 }

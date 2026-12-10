@@ -22,7 +22,7 @@ export function eegPairStatus(eeg: EegState | undefined, side: EegSide): EegPair
   return "incomplete";
 }
 
-/** Entity and current price of the home battery, price null = no value (feed-in tariff counts). */
+/** Entity and current price of the home battery, price null = no value (evcc's price counts). */
 export function eegBattery(eeg: EegState | undefined) {
   return { entity: eeg?.batteryPriceEntity || "", price: eeg?.batteryPrice ?? null };
 }

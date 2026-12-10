@@ -6,7 +6,6 @@ import (
 
 	"github.com/benbjohnson/clock"
 	"github.com/evcc-io/evcc/api"
-	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/core/types"
 	"github.com/evcc-io/evcc/tariff"
 	"github.com/evcc-io/evcc/util"
@@ -98,45 +97,28 @@ func TestEegEffectivePriceExample(t *testing.T) {
 }
 
 func TestEegBlend(t *testing.T) {
-	const grid, feedIn, eeg, bat = 0.30, 0.0, 0.11, 0.048
-	in := func(eegPower float64, withEeg, withBat bool) eegPriceInput {
-		res := eegPriceInput{grid: grid, feedIn: feedIn, eegPower: eegPower}
-		if withEeg {
-			res.eegImport = sitePricePtr(eeg)
-		}
-		if withBat {
-			res.battery = sitePricePtr(bat)
-		}
-		return res
+	const eeg = 0.11
+	in := func(feedIn, eegPower float64) eegPriceInput {
+		return eegPriceInput{feedIn: feedIn, eegImport: sitePricePtr(eeg), eegPower: eegPower}
 	}
 
 	for _, tc := range []struct {
-		name                     string
-		greenShare, home, charge float64
-		pv, discharge            float64
-		in                       eegPriceInput
-		want                     float64
+		name                             string
+		price, pvShare, home, charge, pv float64
+		in                               eegPriceInput
+		want                             float64
 	}{
-		{"own pv only, feed-in 0", 1, 500, 3000, 3500, 0, in(0, true, false), 0},
-		{"own pv only, feed-in tariff", 1, 500, 3000, 3500, 0, eegPriceInput{grid: grid, feedIn: 0.08}, 0.08},
-		{"EEG covers the loadpoints", 1, 500, 3000, 3500, 0, in(3500, true, false), eeg},
-		{"EEG covers the home first", 1, 2500, 2000, 4000, 0, in(3000, true, false), (500*eeg + 1500*feedIn) / 2000},
-		{"EEG 0", 0.5, 500, 6000, 3500, 0, in(0, true, true), (3000*grid + 3000*feedIn) / 6000},
-		{"EEG more than home and loadpoints", 1, 500, 6000, 8000, 0, in(8000, true, false), eeg},
-		{"EEG more than the pv", 1, 0, 2000, 2000, 0, in(9000, true, false), eeg},
-		{"battery discharges into the loadpoint", 1, 500, 2000, 0, 2500, in(0, false, true), bat},
-		{"battery, no price: feed-in tariff", 1, 500, 2000, 0, 2500, in(0, false, false), feedIn},
-		{"battery and grid", 0.5, 0, 4000, 0, 2000, in(0, false, true), (2000*grid + 2000*bat) / 4000},
-		// the energy page: pv goes to the export and the home first, the battery covers the rest
-		{"pv exported first, battery in the loadpoint", 1, 0, 3000, 2000, 2000, in(2000, true, true), (1000*eeg + 2000*bat) / 3000},
-		{"pv to the home, the battery to the loadpoint", 1, 1000, 3000, 1000, 3000, in(0, false, true), bat},
-		{"pair without a pair price", 1, 0, 3000, 3000, 0, in(3000, false, false), feedIn},
-		{"no loadpoint power", 0, 500, 0, 3000, 0, in(3000, true, true), grid},
+		{"no pair: evcc's price", 0.2, 1, 500, 3000, 3500, eegPriceInput{eegPower: 3500}, 0.2},
+		{"EEG covers the loadpoints", 0, 1, 500, 3000, 3500, in(0, 3500), eeg},
+		{"EEG covers the home first", 0, 1, 2500, 2000, 4000, in(0, 3000), 500 * eeg / 2000},
+		{"EEG 0", 0.15, 0.5, 500, 6000, 3500, in(0, 0), 0.15},
+		{"EEG more than the pv", 0, 1, 0, 2000, 2000, in(0, 9000), eeg},
+		{"at most evcc's pv share", 0.15, 0.5, 0, 4000, 4000, in(0, 4000), 0.15 + 0.5*eeg},
+		{"replaces the feed-in tariff", 0.08, 1, 0, 3000, 3000, in(0.08, 3000), eeg},
+		{"no loadpoint power", 0.30, 0, 500, 0, 3000, in(0, 3000), 0.30},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// the grid power the plant would measure: what home and loadpoints draw beyond pv and battery
-			gridPower := tc.home + tc.charge - tc.pv - tc.discharge
-			got := eegBlend(tc.greenShare, tc.home, tc.charge, tc.pv, tc.discharge, gridPower, tc.in)
+			got := eegBlend(tc.price, tc.pvShare, tc.home, tc.charge, tc.pv, tc.in)
 			assert.InDelta(t, tc.want, got, 1e-9)
 		})
 	}
@@ -176,15 +158,4 @@ func TestEegEffectivePriceHookInUpdatePower(t *testing.T) {
 	withEeg := eegPriceSite(t, 0.30, 0)
 	withEegImport(withEeg, 0.11, 4000)
 	assert.InDelta(t, (2000*0.30+4000*0.11)/6000, run(withEeg), 1e-9)
-}
-
-// The session and the energy page split the battery the same way: with pv 1 kW,
-// battery 3 kW, home 1 kW and a car of 3 kW the car runs on the battery alone.
-func TestEegBlendSplitLikeEnergyPage(t *testing.T) {
-	fromPv, fromBattery := metrics.LoadpointSources(1000, 3000, 0, 0, 0, 1000, 3000)
-	assert.InDelta(t, 0, fromPv, 1e-9)
-	assert.InDelta(t, 3000, fromBattery, 1e-9)
-
-	got := eegBlend(1, 1000, 3000, 1000, 3000, 0, eegPriceInput{grid: 0.30, feedIn: 0.08, battery: sitePricePtr(0.05)})
-	assert.InDelta(t, 0.05, got, 1e-9, "3 kW battery in the car")
 }

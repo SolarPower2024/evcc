@@ -31,7 +31,11 @@
 					{{ statusText(side) }}
 				</button>
 			</div>
-			<div class="eeg-row mt-2 d-flex gap-2 align-items-baseline" data-testid="eeg-battery">
+			<div
+				v-if="showBattery"
+				class="eeg-row mt-2 d-flex gap-2 align-items-baseline"
+				data-testid="eeg-battery"
+			>
 				<div class="label flex-grow-1 text-truncate">
 					{{ $t("config.eeg.batteryTitle") }}
 				</div>
@@ -96,6 +100,9 @@ export default defineComponent({
 		battery() {
 			return eegBattery(store.state?.eeg);
 		},
+		showBattery(): boolean {
+			return !!this.battery.entity || !!store.state?.battery?.devices?.length;
+		},
 		// the mixed price of the home battery, no pair needed
 		batteryText(): string {
 			switch (eegBatteryStatus(store.state?.eeg)) {
@@ -104,7 +111,7 @@ export default defineComponent({
 				case "noValue":
 					return this.$t("config.eeg.batteryNoValue");
 				default:
-					return this.$t("config.eeg.none");
+					return this.$t("config.eeg.batteryAuto");
 			}
 		},
 	},
