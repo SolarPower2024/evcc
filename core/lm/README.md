@@ -1876,7 +1876,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 
 | File | Hook | Section |
 | --- | --- | --- |
-| `core/site.go` | `restoreCustom` (deferred), `updateCustom` after `updatePower`, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
+| `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` | [16](#16-optimizer-inputs) |
 | `core/site_circuits.go` | `circuitLoads()` for `loadpointsAsCircuitDevices()` | [7](#7-circuit-limits) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
@@ -2063,9 +2063,9 @@ unused:
   settings (`restoreSettings` does nothing in tests, so only the syntax tree can
   tell).
 - `TestForkUpdateOrder`, `TestUpdateCustomCalls`: in `Site.update` `updateCustom` stands in the
-  else block of the meter read after `updatePower`, the error branch does not
-  return, the two battery calls of the fork are statements of the function level
-  in order and evcc's originals are not called any more; `updateCustom` calls its
+  else block of the meter read, the error branch does not return, the two battery
+  calls of the fork come in order and `updatePower` after them (as in evcc since
+  0.321), and evcc's originals are not called any more; `updateCustom` calls its
   four parts. Peak shaving's safeguard for a failing grid meter hangs on this.
 - `TestForkHookCounts`: hooks placed at two lines of one function (the 3p limits in
   `fastChargingPhases` and `boostPower`) are counted, not only named. Behaviour:
