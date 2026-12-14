@@ -906,6 +906,7 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 	}
 
 	if site.GetBatteryMode() == api.BatteryNormal {
+		site.clearExternalBatteryTimer()
 		return false
 	}
 
@@ -931,6 +932,18 @@ func (site *Site) upstreamHoldsBattery(gridDischarge bool, rate api.Rate) bool {
 
 	// grid charging takes the path to upstream before this is asked
 	return site.fromTo(site.requiredBatteryMode(false, gridDischarge, rate), api.BatteryHoldDischarge)
+}
+
+// clearExternalBatteryTimer ends the external control left through the api while the reserve
+// holds the battery in normal mode, as SetBatteryMode does. Otherwise evcc keeps requiring
+// normal mode and its hold is not seen. SetBatteryMode itself logs on every cycle.
+func (site *Site) clearExternalBatteryTimer() {
+	site.Lock()
+	defer site.Unlock()
+
+	if site.batteryModeExternal == api.BatteryUnknown {
+		site.batteryModeExternalTimer = time.Time{}
+	}
 }
 
 //

@@ -628,6 +628,26 @@ func TestPeakReserveExternalModeLapses(t *testing.T) {
 	}
 }
 
+// TestPeakReserveExternalModeCleared: an external mode cleared through the api while the
+// battery is already normal leaves evcc's timer. The reserve clears it, otherwise evcc
+// keeps requiring normal mode and does not see its own hold.
+func TestPeakReserveExternalModeCleared(t *testing.T) {
+	sc := newScenario(t)
+	site := sc.site
+	site.lms().socChargeEnabled = false
+
+	require.NoError(t, site.SetBatteryModeExternal(api.BatteryNormal))
+	sc.cycle(25, 3000, 0)
+	require.Equal(t, api.BatteryNormal, sc.mode())
+
+	require.NoError(t, site.SetBatteryModeExternal(api.BatteryUnknown))
+	sc.cycle(25, 3000, 0)
+
+	site.RLock()
+	defer site.RUnlock()
+	assert.True(t, site.batteryModeExternalTimer.IsZero(), "external control ended")
+}
+
 // TestPeakLimitChangeSameCycle: a changed limit counts for the window in the
 // cycle it is changed in, not one cycle later. With the old limit of 20 kW the
 // window would allow 40 kW after 10 quiet minutes, more than the 2 x 13.5 kW
