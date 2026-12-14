@@ -428,7 +428,6 @@ export interface LmTrip {
   occasion: LmTripOccasion;
   active: boolean;
   weekdays?: number[];
-  tz?: string;
   time?: string;
   endTime?: string;
   start?: string;

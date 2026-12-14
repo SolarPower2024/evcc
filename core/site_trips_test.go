@@ -11,7 +11,7 @@ import (
 )
 
 func weeklyTrip(km float64) lm.Trip {
-	return lm.Trip{Occasion: lm.OccasionWork, Active: true, Weekdays: []int{1, 2, 3, 4, 5}, Tz: "Europe/Vienna",
+	return lm.Trip{Occasion: lm.OccasionWork, Active: true, Weekdays: []int{1, 2, 3, 4, 5},
 		Time: "07:30", EndTime: "17:30", Km: km, RoundTrip: true}
 }
 
@@ -20,7 +20,7 @@ func TestSetTripsAssignsIdsAndStores(t *testing.T) {
 	site := NewSite()
 
 	res, err := site.SetTrips(tripVehicleName, []lm.Trip{weeklyTrip(25), {Id: 5, Occasion: lm.OccasionShopping, Active: true,
-		Weekdays: []int{6}, Tz: "Europe/Vienna", Time: "10:00", EndTime: "12:00"}, weeklyTrip(10)})
+		Weekdays: []int{6}, Time: "10:00", EndTime: "12:00"}, weeklyTrip(10)})
 	require.NoError(t, err)
 	require.Len(t, res.Trips, 3)
 	assert.Equal(t, []int{6, 5, 7}, []int{res.Trips[0].Id, res.Trips[1].Id, res.Trips[2].Id}, "new entries are numbered after the highest")

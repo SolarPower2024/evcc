@@ -221,7 +221,6 @@ function copyTrip(t: LmTripView): LmTrip {
 		occasion: t.occasion,
 		active: t.active,
 		weekdays: t.weekdays,
-		tz: t.tz,
 		time: t.time,
 		endTime: t.endTime,
 		start: t.start,

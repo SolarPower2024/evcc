@@ -42,6 +42,7 @@ import api from "@/api";
 import formatter from "@/mixins/formatter";
 import { distanceUnit, distanceValue } from "@/units";
 import { openTripsModal } from "@/utils/lmTripsModal";
+import { dayKey } from "@/utils/time";
 import type { LmTripView, LmTripWindow, LmTripsState } from "@/types/evcc-lm";
 
 // the absences and trips of the vehicle in the charging plan window, in short: they are edited in
@@ -87,7 +88,7 @@ export default defineComponent({
 			if (!t.start || !t.end) return "";
 			const start = new Date(t.start);
 			const end = new Date(t.end);
-			const sameDay = start.toDateString() === end.toDateString();
+			const sameDay = dayKey(start) === dayKey(end);
 			const until = sameDay ? this.fmtHourMinute(end) : this.fmtWeekdayDayTime(end);
 			return `${this.fmtWeekdayDayTime(start)} – ${until}`;
 		},

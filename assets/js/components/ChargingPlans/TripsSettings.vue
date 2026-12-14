@@ -43,7 +43,6 @@ import { defineComponent } from "vue";
 import api from "@/api";
 import formatter from "@/mixins/formatter";
 import { newTrip } from "@/utils/lmTrips";
-import { browserTimeZone, timeZone } from "@/utils/time";
 import TripEntry from "./TripEntry.vue";
 import type { LmTrip, LmTripView, LmTripWindow, LmTripsState } from "@/types/evcc-lm";
 
@@ -121,7 +120,7 @@ export default defineComponent({
 			await this.save([
 				...this.plain(this.state.trips),
 				// the time zone of the instance, as evcc's plans
-				newTrip(new Date(), timeZone() || browserTimeZone() || "UTC"),
+				newTrip(new Date()),
 			]);
 		},
 		async updateTrip(index: number, trip: LmTrip): Promise<void> {

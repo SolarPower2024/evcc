@@ -1716,8 +1716,9 @@ distance is the fork's addition.
 An entry has an occasion (work, shopping, leisure, trip, other), a departure and
 a return in steps of 15 minutes, on, off, and optionally a distance, a reserve on
 arrival and the switch *round trip* (on by default: the distance counts twice).
-A repeating entry has weekdays and times in its time zone (the return is the next
-time after the departure, after midnight if it is not later); a single entry has
+A repeating entry has weekdays and times in the time zone of the instance, as evcc's
+repeating plans (the return is the next time after the departure, after midnight if it is
+not later); a single entry has
 a date and time for both and may last days. A single entry that has returned is
 dropped at the next save and at the start. *Skip next time* skips only the next
 departure of a repeating entry (`skipDate`, the day of that departure), the

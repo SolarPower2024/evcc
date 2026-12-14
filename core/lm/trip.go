@@ -61,11 +61,10 @@ type Trip struct {
 	Occasion   string    `json:"occasion"`
 	Active     bool      `json:"active"`
 	Weekdays   []int     `json:"weekdays,omitempty"` // time.Weekday, empty = once
-	Tz         string    `json:"tz,omitempty"`
-	Time       string    `json:"time,omitempty"`    // departure "15:04"
-	EndTime    string    `json:"endTime,omitempty"` // return "15:04"
-	Start      time.Time `json:"start,omitzero"`    // departure of a single entry
-	End        time.Time `json:"end,omitzero"`      // return of a single entry
+	Time       string    `json:"time,omitempty"`     // departure "15:04"
+	EndTime    string    `json:"endTime,omitempty"`  // return "15:04"
+	Start      time.Time `json:"start,omitzero"`     // departure of a single entry
+	End        time.Time `json:"end,omitzero"`       // return of a single entry
 	Km         float64   `json:"km,omitempty"`
 	RoundTrip  bool      `json:"roundTrip"`            // the distance counts twice
 	Percent    int       `json:"percent,omitempty"`    // percent entered directly, used without km
@@ -118,9 +117,6 @@ func (t Trip) Validate() error {
 			return fmt.Errorf("weekday out of range: %d", d)
 		}
 	}
-	if _, err := t.location(); err != nil {
-		return fmt.Errorf("invalid timezone: %w", err)
-	}
 	from, err := time.Parse(timeLayout, t.Time)
 	if err != nil {
 		return fmt.Errorf("invalid departure time: %w", err)
@@ -140,13 +136,6 @@ func gridCheck(ts ...time.Time) error {
 		}
 	}
 	return nil
-}
-
-func (t Trip) location() (*time.Location, error) {
-	if t.Tz == "" {
-		return time.Local, nil
-	}
-	return time.LoadLocation(t.Tz)
 }
 
 // Occurrence is one departure and return of an entry
@@ -183,12 +172,9 @@ func (t Trip) NextDepart(now time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// SkipDay returns the date of a departure as the entry counts it, in its time zone
+// SkipDay returns the date of a departure in the time zone of the instance
 func (t Trip) SkipDay(depart time.Time) string {
-	if loc, err := t.location(); err == nil {
-		depart = depart.In(loc)
-	}
-	return depart.Format(dateLayout)
+	return depart.In(time.Local).Format(dateLayout)
 }
 
 func (t Trip) occurrences(now time.Time, horizon time.Duration, ignoreSkip bool) []Occurrence {
@@ -201,10 +187,7 @@ func (t Trip) occurrences(now time.Time, horizon time.Duration, ignoreSkip bool)
 		return []Occurrence{{Trip: t, Depart: t.Start, Return: t.End}}
 	}
 
-	loc, err := t.location()
-	if err != nil {
-		return nil
-	}
+	loc := time.Local
 	from, err1 := time.Parse(timeLayout, t.Time)
 	to, err2 := time.Parse(timeLayout, t.EndTime)
 	if err1 != nil || err2 != nil {

@@ -2,6 +2,7 @@
 // and core/lm/README.md (absences and trips).
 
 import type { LmTrip, LmTripSource, LmTripWindow } from "@/types/evcc-lm";
+import { dateParts, dayKey, fromKeys, fromParts, timeKey } from "@/utils/time";
 
 export const OCCASIONS = ["work", "shopping", "leisure", "trip", "other"] as const;
 export const SOURCES: LmTripSource[] = ["sessions", "range", "fixed"];
@@ -36,14 +37,15 @@ function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** The value of a datetime-local input, in local time. */
+/** The value of a datetime-local input, in the time zone of the instance. */
 export function toLocalInput(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${dayKey(date)}T${timeKey(date)}`;
 }
 
 /** The date of a datetime-local input, null if it is empty or wrong. */
 export function fromLocalInput(value: string): Date | null {
-  const d = new Date(value);
+  const [day = "", time] = value.split("T");
+  const d = fromKeys(day, time);
   return value && !Number.isNaN(d.getTime()) ? d : null;
 }
 
@@ -56,14 +58,14 @@ export function unitToKm(value: number, factor: number): number {
 }
 
 /** A new entry: once, tomorrow 07:30 to 17:30, a round trip. */
-export function newTrip(now: Date, tz: string): LmTrip {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 7, 30);
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 17, 30);
+export function newTrip(now: Date): LmTrip {
+  const { year, month, day } = dateParts(now);
+  const start = fromParts(year, month, day + 1, 7, 30);
+  const end = fromParts(year, month, day + 1, 17, 30);
   return {
     id: 0,
     occasion: "work",
     active: true,
-    tz,
     start: start.toISOString(),
     end: end.toISOString(),
     roundTrip: true,
@@ -73,7 +75,7 @@ export function newTrip(now: Date, tz: string): LmTrip {
 /** The entry as it becomes repeating (weekdays chosen) or single (none). */
 export function withWeekdays(trip: LmTrip, weekdays: number[], now: Date): LmTrip {
   if (weekdays.length === 0) {
-    const fresh = newTrip(now, trip.tz || "UTC");
+    const fresh = newTrip(now);
     return {
       ...trip,
       weekdays: [],

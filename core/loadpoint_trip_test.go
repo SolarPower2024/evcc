@@ -36,6 +36,11 @@ func newTripFixture(t *testing.T) tripFixture {
 	loc, err := time.LoadLocation("Europe/Vienna")
 	require.NoError(t, err)
 
+	// the entries are read in the time zone of the instance
+	local := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = local })
+
 	ctrl := gomock.NewController(t)
 	v := api.NewMockVehicle(ctrl)
 	v.EXPECT().Capacity().Return(84.0).AnyTimes()
@@ -65,7 +70,7 @@ func newTripFixture(t *testing.T) tripFixture {
 
 // workdays is a repeating entry Mo-Fr 07:30 - 17:30
 func (f tripFixture) workdays(km float64, roundTrip bool) lm.Trip {
-	return lm.Trip{Id: 1, Occasion: lm.OccasionWork, Active: true, Weekdays: []int{1, 2, 3, 4, 5}, Tz: "Europe/Vienna",
+	return lm.Trip{Id: 1, Occasion: lm.OccasionWork, Active: true, Weekdays: []int{1, 2, 3, 4, 5},
 		Time: "07:30", EndTime: "17:30", Km: km, RoundTrip: roundTrip}
 }
 

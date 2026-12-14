@@ -12,11 +12,17 @@ func vienna(t *testing.T) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation("Europe/Vienna")
 	require.NoError(t, err)
+
+	// the entries are read in the time zone of the instance
+	local := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = local })
+
 	return loc
 }
 
 func weekly(days ...int) Trip {
-	return Trip{Id: 1, Occasion: OccasionWork, Active: true, Weekdays: days, Tz: "Europe/Vienna", Time: "07:30", EndTime: "17:30"}
+	return Trip{Id: 1, Occasion: OccasionWork, Active: true, Weekdays: days, Time: "07:30", EndTime: "17:30"}
 }
 
 func TestTripSoc(t *testing.T) {
@@ -198,7 +204,6 @@ func TestValidate(t *testing.T) {
 		"weekday":    func(t *Trip) { t.Weekdays = []int{7} },
 		"time":       func(t *Trip) { t.Time = "7:3x" },
 		"grid":       func(t *Trip) { t.Time = "07:10" },
-		"timezone":   func(t *Trip) { t.Tz = "Mars/Base" },
 		"km":         func(t *Trip) { t.Km = -1 },
 		"percent":    func(t *Trip) { t.Percent = 101 },
 		"skip":       func(t *Trip) { t.SkipDate = "nope" },

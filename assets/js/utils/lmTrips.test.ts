@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { dateParts, fromParts, setTimeZone, timeKey } from "@/utils/time";
 import {
   absenceBrackets,
   arrivalOptions,
@@ -28,12 +29,16 @@ describe("plan labels", () => {
 });
 
 describe("time inputs", () => {
-  test("round trip through the local input", () => {
-    const d = new Date(2026, 11, 7, 7, 30);
+  test("round trip through the local input, in the time zone of the instance", () => {
+    setTimeZone("Europe/Vienna");
+    const d = fromParts(2026, 11, 7, 7, 30);
     expect(toLocalInput(d)).toBe("2026-12-07T07:30");
     expect(fromLocalInput("2026-12-07T07:30")?.getTime()).toBe(d.getTime());
     expect(fromLocalInput("")).toBeNull();
     expect(fromLocalInput("nope")).toBeNull();
+    // 06:30 UTC is 07:30 in Vienna
+    expect(toLocalInput(new Date(Date.UTC(2026, 11, 7, 6, 30)))).toBe("2026-12-07T07:30");
+    setTimeZone(undefined);
   });
 
   test("times of a repeating entry on the quarter hour", () => {
@@ -62,20 +67,22 @@ describe("distance", () => {
 });
 
 describe("entries", () => {
-  const now = new Date(2026, 11, 5, 12, 0);
+  beforeEach(() => setTimeZone("Europe/Vienna"));
+  afterEach(() => setTimeZone(undefined));
+  const now = new Date(Date.UTC(2026, 11, 5, 11, 0));
 
   test("a new one is single, tomorrow, a round trip", () => {
-    const t = newTrip(now, "Europe/Vienna");
+    const t = newTrip(now);
     expect(t.weekdays).toBeUndefined();
     expect(t.active).toBe(true);
     expect(t.roundTrip).toBe(true);
-    expect(new Date(t.start!).getDate()).toBe(6);
-    expect(new Date(t.start!).getHours()).toBe(7);
-    expect(new Date(t.end!).getHours()).toBe(17);
+    expect(dateParts(new Date(t.start!)).day).toBe(6);
+    expect(timeKey(new Date(t.start!))).toBe("07:30");
+    expect(timeKey(new Date(t.end!))).toBe("17:30");
   });
 
   test("weekdays make it repeating and none make it single again", () => {
-    const single = newTrip(now, "Europe/Vienna");
+    const single = newTrip(now);
     const weekly = withWeekdays(single, [1, 2, 3], now);
     expect(weekly.weekdays).toEqual([1, 2, 3]);
     expect(weekly.time).toBe("07:30");
@@ -85,8 +92,7 @@ describe("entries", () => {
     const back = withWeekdays(weekly, [], now);
     expect(back.weekdays).toEqual([]);
     expect(back.time).toBeUndefined();
-    expect(new Date(back.start!).getDate()).toBe(6);
-    expect(back.tz).toBe("Europe/Vienna");
+    expect(dateParts(new Date(back.start!)).day).toBe(6);
   });
 
   test("arrival options start at the default", () => {
