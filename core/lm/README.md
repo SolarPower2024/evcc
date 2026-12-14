@@ -1883,7 +1883,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
 | `core/metrics/daily.go` | `deleteEegDaily` in `deleteDaily` (`TestEegSummaryDaily`, `watch.json`) | [15](#15-energy-community-eeg) |
-| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulate` (`TestEegFlowPrice*`, `watch.json`) | [15](#15-energy-community-eeg) |
+| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulateSlots` (`TestEegFlowPrice*`, `watch.json`) | [15](#15-energy-community-eeg) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental`, `peakLimitAvailable` also on the static tab | [11](#11-peak-shaving) |
 | `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff`, `eegFeedInRates`, `applyLmOptimizerInputs`, `lmOptimizerResult`, `lmForecastLowest`; field `Trips` of `batteryDetail` (`TestEegFeedInRatesHookBeforePE`, `TestTripOptimizerHookRuns`, `watch.json`) | [15](#15-energy-community-eeg), [16](#16-optimizer-inputs), [25](#25-absences-and-trips) |
 | `core/site/api.go` | embeds `CustomAPI` | [Rules](#rules) |

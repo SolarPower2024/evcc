@@ -560,7 +560,7 @@ func TestGapFillApply(t *testing.T) {
 	grid := gapFixture(t, one, one)
 	require.NoError(t, db.Instance.Create(&energySum{Start: gapTime(10, 0, 0).Unix(), Meter: grid.Id, Energy: 9}).Error)
 	require.NoError(t, db.Instance.Create(&flowDay{Day: gapTime(10, 0, 0).Unix(), Data: "{}"}).Error)
-	require.NoError(t, db.Instance.Create(&energySum{Start: gapTime(12, 0, 0).Unix(), Meter: grid.Id, Energy: 9}).Error)
+	require.NoError(t, db.Instance.Create(&energySum{Start: gapTime(9, 0, 0).Unix(), Meter: grid.Id, Energy: 9}).Error)
 
 	sums, err := GapFillSummary(gapTime(10, 0, 0), gapTime(11, 0, 0))
 	require.NoError(t, err)
@@ -583,8 +583,8 @@ func TestGapFillApply(t *testing.T) {
 
 	var sumsLeft []energySum
 	require.NoError(t, db.Instance.Find(&sumsLeft).Error)
-	require.Len(t, sumsLeft, 1, "only the day outside the gap stays rolled up")
-	assert.Equal(t, gapTime(12, 0, 0).Unix(), sumsLeft[0].Start)
+	require.Len(t, sumsLeft, 1, "only the day before the gap stays rolled up")
+	assert.Equal(t, gapTime(9, 0, 0).Unix(), sumsLeft[0].Start)
 	var flows int64
 	require.NoError(t, db.Instance.Model(new(flowDay)).Count(&flows).Error)
 	assert.Zero(t, flows)
