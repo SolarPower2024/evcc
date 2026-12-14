@@ -883,7 +883,7 @@ func (site *Site) peakChargeHeadroom() (headroom float64, ok bool) {
 // updateBatteryModePeakAware keeps the battery in normal mode while the reserve is held for
 // peaks. This is the one place the fork overrides upstream's battery mode, and only below
 // the reserve; grid charging, a mode set through the api and upstream's hold stay as they are.
-func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rate api.Rate) {
+func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rate api.Rate) bool {
 	// the last hook of the cycle: the calls to Home Assistant are done
 	defer site.haCycleEnd()
 
@@ -897,8 +897,7 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 	site.peakCheckMeters()
 
 	if gridCharge || site.optimizerCharges() || !site.peakShavingActive() || site.GetBatteryModeExternal() != api.BatteryUnknown || site.upstreamHoldsBattery(gridDischarge, rate) {
-		site.updateBatteryMode(gridCharge, gridDischarge, rate)
-		return
+		return site.updateBatteryMode(gridCharge, gridDischarge, rate)
 	}
 
 	// the optimizer's requests pass the gate only on the path above
@@ -908,17 +907,18 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 
 	if site.GetBatteryMode() == api.BatteryNormal {
 		site.clearExternalBatteryTimer()
-		return
+		return false
 	}
 
 	site.log.DEBUG.Println("battery mode: peak shaving reserve")
 
 	if err := site.applyBatteryMode(api.BatteryNormal); err != nil {
 		site.log.ERROR.Println("battery mode:", err)
-		return
+		return false
 	}
 
 	site.SetBatteryMode(api.BatteryNormal)
+	return false
 }
 
 // upstreamHoldsBattery reports whether upstream holds the battery (fast, plan, min soc or

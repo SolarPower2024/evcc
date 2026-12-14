@@ -95,16 +95,17 @@ func TestTripPlansWithoutEntriesChangeNothing(t *testing.T) {
 
 	// evcc's own plans only, and the hook neither adds nor moves nor asks the vehicle for more
 	require.NoError(t, settings.SetJson("vehicle."+tripVehicleName+"."+keys.RepeatingPlans, []api.RepeatingPlan{
-		{Weekdays: []int{1}, Time: "07:00", Tz: "Europe/Vienna", Soc: 60, Active: true},
+		{Weekdays: []int{1}, Time: "07:00", Soc: 60, Active: true},
 	}))
 
-	// evcc reads its repeating plans against the real clock
-	next, err := util.GetNextOccurrence([]int{1}, "07:00", "Europe/Vienna")
+	// evcc reads its repeating plans against the loadpoint's clock in the site's time zone
+	next, err := util.NextOccurrences(f.lp.clock.Now(), []int{1}, "07:00", 1)
 	require.NoError(t, err)
+	require.NotEmpty(t, next)
 
 	plans := f.lp.vehiclePlans(f.v, 1)
 	require.Len(t, plans, 1)
-	assert.Equal(t, plan{Id: 2, Soc: 60, End: next}, plans[0])
+	assert.Equal(t, plan{Id: 2, Soc: 60, End: next[0]}, plans[0])
 
 	in := []plan{{Id: 1, Soc: 80, End: f.clk.Now().Add(time.Hour)}}
 	assert.Equal(t, in, f.lp.tripPlans(f.v, 1, in), "the plans as they came")

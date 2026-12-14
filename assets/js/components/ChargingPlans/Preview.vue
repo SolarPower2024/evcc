@@ -62,6 +62,7 @@ import TariffChart from "../Tariff/TariffChart.vue";
 import OptimizerAuto from "../MaterialIcon/OptimizerAuto.vue";
 import PlanPowerHint from "./PlanPowerHint.vue"; // custom
 import { SMART_COST_TYPE, type CURRENCY, type Rate, type Slot } from "@/types/evcc";
+import { HOUR_MS, SLOT_MS, startOfSlot } from "@/utils/time";
 import type { LmTripWindow } from "@/types/evcc-lm"; // custom
 import { isAbsent } from "@/utils/lmTrips"; // custom
 
@@ -124,7 +125,7 @@ export default defineComponent({
 			let hourSum = 0;
 			let valueSum = 0;
 			this.convertDates(this.plan).forEach((slot) => {
-				const hours = (slot.end.getTime() - slot.start.getTime()) / 3600000;
+				const hours = (slot.end.getTime() - slot.start.getTime()) / HOUR_MS;
 				if (slot.value) {
 					hourSum += hours;
 					valueSum += hours * slot.value;
@@ -157,11 +158,8 @@ export default defineComponent({
 		},
 		targetOffset(): number | undefined {
 			if (!this.targetTime) return undefined;
-			const start = new Date(this.startTime);
-			start.setMinutes(start.getMinutes() - (start.getMinutes() % 15));
-			start.setSeconds(0);
-			start.setMilliseconds(0);
-			return (this.targetTime.getTime() - start.getTime()) / (60 * 60 * 1000);
+			const start = startOfSlot(this.startTime);
+			return (this.targetTime.getTime() - start.getTime()) / HOUR_MS;
 		},
 		targetText(): string | null {
 			if (!this.targetTime) {
@@ -172,15 +170,11 @@ export default defineComponent({
 		slots(): Slot[] {
 			const rates = this.convertDates(this.rates);
 			const plan = this.convertDates(this.plan);
-			const quarterHour = 15 * 60 * 1000;
-
-			const base = new Date(this.startTime);
-			base.setSeconds(0, 0);
-			base.setMinutes(base.getMinutes() - (base.getMinutes() % 15));
+			const base = startOfSlot(this.startTime);
 
 			return Array.from({ length: 96 * 4 }, (_, i) => {
-				const start = new Date(base.getTime() + quarterHour * i);
-				const end = new Date(start.getTime() + quarterHour);
+				const start = new Date(base.getTime() + SLOT_MS * i);
+				const end = new Date(start.getTime() + SLOT_MS);
 				const charging = !!this.findSlotInRange(start, end, plan);
 				const warning =
 					charging &&
