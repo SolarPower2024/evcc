@@ -8,6 +8,7 @@ requirements:
     de: Fester Netzbezugspreis aus Arbeitspreis, Netzgebühr und Abgaben. Zonen ändern nur die Netzgebühr, entweder als neuer Wert oder als Abzug in Prozent. Wenn sich Zonen überschneiden, gilt die zuletzt zutreffende Zone.
     en: Fixed grid import price made of energy price, grid fee and levies. Zones change only the grid fee, either as a new value or as a percentage deduction. If zones overlap, the last matching zone applies.
 group: price
+protocols: []
 params:
   - name: price
     type: pricePerKWh
