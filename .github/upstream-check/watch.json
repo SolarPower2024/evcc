@@ -8,7 +8,7 @@
         "core/loadpoint/config_custom.go",
         "assets/js/components/Config/PhaseSwitchFields.vue"
       ],
-      "prs": [28399],
+      "prs": [28399, 36655],
       "keywords": ["minCurrent1p", "maxCurrent1p", "MinCurrent1p", "MaxCurrent1p"]
     },
     {
@@ -31,7 +31,6 @@
     {
       "name": "Batterie-Ladeleistung über Home Assistant setzen",
       "files": ["core/site_lm.go", "core/site_peakshaving.go"],
-      "prs": [33764],
       "keywords": ["SetMaxChargePower", "MaxChargePower(", "BatteryChargePower"]
     },
     {
@@ -79,13 +78,14 @@
     {
       "name": "Batterie-Entladesperre / Batteriemodus",
       "files": ["core/site_peakshaving.go", "core/site_lm_profiles.go"],
-      "prs": [33813, 36740],
+      "prs": [33813],
       "keywords": ["requiredBatteryMode", "dischargeControlActive"],
       "paths": ["core/site_battery.go"]
     },
     {
       "name": "Schaltgeräte mit Nennleistung",
       "files": ["charger/switchsocket_lm.go"],
+      "prs": [35799],
       "keywords": ["ratedpower", "RatedPower"],
       "paths": ["charger/switchsocket", "templates/definition/charger/"]
     },
@@ -97,7 +97,6 @@
         "assets/js/utils/lmEnergyflow.ts",
         "templates/definition/charger/homeassistant-stages.yaml"
       ],
-      "prs": [34056],
       "keywords": ["stagepower", "stages:", "Heizstab in Stufen", "chargerStages"]
     },
     {
@@ -138,7 +137,6 @@
         "core/site_optimizer_reserve_pass.go",
         "core/site_optimizer_soc_pass.go"
       ],
-      "prs": [36899],
       "keywords": ["automatic", "ledger", "requiredBatteryMode", "batterySuggestionMode", "suggestionMaxAge"],
       "paths": ["core/site_optimizer.go", "core/site_optimizer_request.go", "core/site_optimizer_result.go", "core/site_optimizer_suggestions.go", "core/planner/"]
     },
@@ -152,6 +150,7 @@
     {
       "name": "Schnee auf PV (Schalter, Optimizer ohne PV-Ertrag, Erkennung aus dem Wetter)",
       "files": ["core/site_snow.go", "core/site_snow_auto.go", "assets/js/components/Forecast/SnowCoverSwitch.vue", "assets/js/components/Config/DebugSnow.vue"],
+      "prs": [36667],
       "keywords": ["Schnee", "snowCover", "snowfall"],
       "paths": ["core/site_tariffs.go", "core/site_optimizer.go", "core/site_optimizer_request.go", "core/site_optimizer_result.go", "assets/js/views/Forecast.vue"]
     },
@@ -210,6 +209,7 @@
     {
       "name": "Planleistung des Ladeplaners: Peak-Grenze, Kreise, Hausverbrauch (konzepte/2026-11-16-planer-leistungsgrenze.md)",
       "files": ["core/loadpoint_planpower.go", "core/site_planpower.go", "server/http_loadpoint_planpower.go", "assets/js/components/ChargingPlans/PlanPowerHint.vue"],
+      "prs": [35017],
       "keywords": ["PlanPower", "planPower", "EffectiveMaxPower", "powerReason"],
       "paths": ["core/loadpoint_plan.go", "core/loadpoint_effective.go", "server/http_loadpoint_handler.go", "core/planner/"]
     },

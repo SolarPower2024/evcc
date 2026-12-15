@@ -9,6 +9,7 @@ import (
 	"github.com/evcc-io/evcc/core/circuit"
 	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/util"
+	"github.com/evcc-io/evcc/util/config"
 	"github.com/evcc-io/evcc/util/grid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -831,6 +832,57 @@ func TestLmStartNotedWhenOn(t *testing.T) {
 	pow, cur = wallbox.lmm().StartReserve(other, c)
 	assert.InDelta(t, 5520, pow, 100)
 	assert.InDelta(t, 8.0, cur, 0.1)
+}
+
+// TestLmStartNotCountedTwice: evcc lets a charger without phase currents report its
+// offer as current, so a circuit without a meter has it counted already and the
+// start reserve must not add it again; a metered level above measures nothing yet
+// and keeps the whole grant
+func TestLmStartNotCountedTwice(t *testing.T) {
+	log := util.NewLogger("test")
+	meter := &lmPhaseMeter{}
+	main, err := circuit.New(log, "main", 40, 0, meter, 0)
+	require.NoError(t, err)
+
+	config.Reset()
+	t.Cleanup(config.Reset)
+	require.NoError(t, config.Circuits().Add(config.NewStaticDevice(config.Named{Name: "main"}, api.Circuit(main))))
+	sub, err := circuit.NewFromConfig(t.Context(), api.Custom, map[string]any{"title": "sub", "maxCurrent": 32, "parent": "main"})
+	require.NoError(t, err)
+
+	mk := func() *Loadpoint {
+		return &Loadpoint{
+			log:        util.NewLogger("lp"),
+			clock:      clock.NewMock(),
+			circuit:    sub,
+			charger:    &fakeCharger{},
+			minCurrent: 6,
+			maxCurrent: 16,
+			phases:     3,
+		}
+	}
+	first, second := mk(), mk()
+	second.lmOwn = first.lmm()
+	update := func() {
+		t.Helper()
+		require.NoError(t, main.Update([]api.CircuitLoad{first, second}))
+	}
+	update()
+
+	// the first is granted 16 A and does not draw yet
+	require.Equal(t, 16.0, first.lmLimit(16))
+	first.enabled, first.offeredCurrent = true, 16
+	update()
+	require.Equal(t, 16.0, sub.GetMaxPhaseCurrent(), "evcc counts the offer")
+
+	// 32 A - 16 A are left in the sub circuit, 40 A - 16 A in the main one
+	assert.Equal(t, 16.0, second.lmLimit(16))
+
+	// with 10 A on the main meter 40 - 10 - 16 = 14 A are left there
+	second.lmLimit(0)
+	meter.current = 10
+	update()
+	assert.Equal(t, 14.0, second.lmLimit(16))
 }
 
 // TestResumedEvent: after a shed and the run that follows exactly one event

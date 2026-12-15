@@ -810,7 +810,7 @@ sets it in Home Assistant to match (hint in the dialog). Code in
 
 What peak shaving does with the battery right now and why, for both battery types.
 Display only, the control stays as it is. `peakStatus` is derived in Go
-(`core/site_peak_status.go`: `peakStatusNow`) and published at the end of the
+(`core/site_peak_status.go`: `peakStatusWith`) and published at the end of the
 fork's part of the cycle (after the outputs were written, their failures are part of
 the status) and when peak shaving is switched, only when it changed. Empty `state`
 = not set up (the entities of the controller or a battery missing): nothing to show.

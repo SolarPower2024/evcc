@@ -16,6 +16,11 @@ const (
 	haBydStatus = "sensor.byd_status"
 )
 
+// peakStatusNow is peakStatusWith with the battery mode of now
+func (site *Site) peakStatusNow() peakStatus {
+	return site.peakStatusWith(site.GetBatteryMode())
+}
+
 // newBydStatus returns a scenario of the battery type BYD: the switch is named as
 // the integration names it, so the status sensor is found
 func newBydStatus(t *testing.T) (*scenario, *fakeHA) {

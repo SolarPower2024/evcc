@@ -44,14 +44,3 @@ func (site *Site) setBydWritten() {
 	s.bydWritten = s.clock.Now()
 	s.mu.Unlock()
 }
-
-// peakRuns reports whether peak shaving runs: on, set up and with a battery
-func (site *Site) peakRuns() bool {
-	s := site.peak()
-
-	s.mu.Lock()
-	run := s.enabled && s.configured()
-	s.mu.Unlock()
-
-	return run && site.batteryConfigured()
-}

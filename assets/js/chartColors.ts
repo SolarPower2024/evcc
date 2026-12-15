@@ -9,15 +9,6 @@ import type { ChartColorKey } from "./types/evcc-lm";
 // One color for light and dark, none is the standard. evcc's own colors take them
 // through the css variables, see core/lm/README.md, touch points
 
-export const CHART_COLOR_KEYS: ChartColorKey[] = [
-  "pv",
-  "battery",
-  "grid",
-  "export",
-  "gridCharge",
-  "eeg",
-];
-
 // a dot of the legend carries the key behind this in its title, DeviceColorDot saves it here
 export const CHART_COLOR_PREFIX = "chart:";
 

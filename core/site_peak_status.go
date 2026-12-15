@@ -219,12 +219,8 @@ func (site *Site) readBydStatus() string {
 	return state
 }
 
-// peakStatusNow derives the status from the state of the last cycle
-func (site *Site) peakStatusNow() peakStatus {
-	return site.peakStatusWith(site.GetBatteryMode())
-}
-
-// peakStatusWith is peakStatusNow with the battery mode read by the caller
+// peakStatusWith derives the status from the state of the last cycle, with the
+// battery mode read by the caller
 func (site *Site) peakStatusWith(mode api.BatteryMode) peakStatus {
 	// before s.mu: the site lock is taken
 	soc, socKnown := site.batterySocRead()

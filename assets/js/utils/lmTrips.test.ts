@@ -7,12 +7,10 @@ import {
   roundTimeToQuarter,
   isAbsent,
   isTripPlan,
-  kmToUnit,
   newTrip,
   planNumberLabel,
   roundToQuarter,
   toLocalInput,
-  unitToKm,
   withWeekdays,
 } from "./lmTrips";
 
@@ -55,14 +53,6 @@ describe("time inputs", () => {
     const d = roundToQuarter(new Date(2026, 11, 7, 7, 36, 0));
     expect(d.getMinutes()).toBe(30);
     expect(roundToQuarter(new Date(2026, 11, 7, 7, 38)).getMinutes()).toBe(45);
-  });
-});
-
-describe("distance", () => {
-  test("miles and back", () => {
-    expect(kmToUnit(100, 0.6213711922)).toBe(62);
-    expect(unitToKm(62, 0.6213711922)).toBeCloseTo(99.78, 1);
-    expect(kmToUnit(25, 1)).toBe(25);
   });
 });
 

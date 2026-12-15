@@ -49,14 +49,6 @@ export function fromLocalInput(value: string): Date | null {
   return value && !Number.isNaN(d.getTime()) ? d : null;
 }
 
-export function kmToUnit(km: number, factor: number): number {
-  return Math.round(km * factor);
-}
-
-export function unitToKm(value: number, factor: number): number {
-  return value / factor;
-}
-
 /** A new entry: once, tomorrow 07:30 to 17:30, a round trip. */
 export function newTrip(now: Date): LmTrip {
   const { year, month, day } = dateParts(now);
