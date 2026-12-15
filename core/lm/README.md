@@ -1789,6 +1789,7 @@ as reached with energy the trip will use, every goal at or after the return of a
 by that trip's energy: 12:00 at 50 %, a trip from 14:00 to 18:00 takes 20 %, the plan wants 45 %
 at 07:00, so the optimizer gets 65 % at 07:00 (and 40 % at the departure, which is not raised) and
 may charge in the cheap hours before the trip, which the planner alone would not (evcc issue 32970).
+evcc's caps per slot (`s_cap`, evcc 0.321) after the return are raised alike, the optimizer keeps a cap rather than a goal.
 It may still plan charging inside the absence for a later plan; then the car is charged after the
 return, as without the entries. The optimizer page (*Optimize*, `SocChart`) shows the real goals,
 the entries of a connected vehicle and by how much the goals after a return were raised
@@ -1819,7 +1820,7 @@ expired, skip, merging, percent, learned consumption with outliers and too few
 drives), `core/loadpoint_trip_test.go` (goal at the departure, round trip, reserve,
 cap, range and learned source, a plan in an absence, an absence that has begun, no
 entries = the plans as before, `TestTripPlanIsRepeatingForEvcc`), `core/site_optimizer_trips_test.go` (the goal after the
-return is raised, the one at the departure and before the return are not, nothing without entries),
+return is raised, the one at the departure and before the return are not, the caps with the goals, nothing without entries),
 scenario `TestLmOptimizerScenarios/trip` (only with the optimizer: without the raise nothing is charged,
 with it 14 kWh before the departure), `core/site_trips_test.go`
 (routes' methods, numbering, refused entries, restart), `TestCustomRoutesMatch`.

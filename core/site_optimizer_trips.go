@@ -77,8 +77,10 @@ func (site *Site) applyTripInputs(batteries []optimizerBattery, now time.Time) {
 // energy of that trip (capacity in kWh) and returns the energy added in Wh. Only
 // trips that have not begun count; the departure goal of a trip stays, that of a
 // later trip is raised by the earlier ones. Goals and s_max stay within capacity.
+// evcc's caps (s_cap, at most this much in the battery then) rise with the goals: the
+// optimizer keeps a cap rather than a goal and would leave out the energy of the trip.
 func raiseGoalsAfterTrips(bat *optimizer.BatteryConfig, occ []tripOccurrence, capacity float64, now time.Time) float64 {
-	if len(bat.SGoal) == 0 || capacity <= 0 {
+	if capacity <= 0 {
 		return 0
 	}
 
@@ -93,7 +95,16 @@ func raiseGoalsAfterTrips(bat *optimizer.BatteryConfig, occ []tripOccurrence, ca
 
 		var most float32
 		own := planSlot(now, o.Depart)
-		for slot := max(planSlot(now, o.Return), 0); slot < len(bat.SGoal); slot++ {
+		back := max(planSlot(now, o.Return), 0)
+
+		// 0 means no cap
+		for slot := back; slot < len(bat.SCap); slot++ {
+			if bat.SCap[slot] > 0 && slot != own {
+				bat.SCap[slot] = min(bat.SCap[slot]+float32(wh), limit)
+			}
+		}
+
+		for slot := back; slot < len(bat.SGoal); slot++ {
 			if bat.SGoal[slot] <= 0 || slot == own {
 				continue
 			}
