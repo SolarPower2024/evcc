@@ -75,9 +75,8 @@ func (site *Site) updatePlanPower() {
 }
 
 // setPlanHomeForecast keeps the home forecast of an optimizer request: the energy
-// per slot in Wh over the slot's seconds, from at on. The late charging window
-// evcc adds as fixed load (precondition) is the vehicle's own charging, left out.
-func (site *Site) setPlanHomeForecast(req optimizer.OptimizationInput, at time.Time, precondition []float32) {
+// per slot in Wh over the slot's seconds, from at on.
+func (site *Site) setPlanHomeForecast(req optimizer.OptimizationInput, at time.Time) {
 	ts := req.TimeSeries
 
 	res := make([]planHomeSlot, 0, len(ts.Dt))
@@ -91,9 +90,6 @@ func (site *Site) setPlanHomeForecast(req optimizer.OptimizationInput, at time.T
 		}
 		end := start.Add(time.Duration(dt) * time.Second)
 		gt := ts.Gt[i]
-		if i < len(precondition) {
-			gt = max(gt-precondition[i], 0)
-		}
 		res = append(res, planHomeSlot{start: start, end: end, power: float64(gt) * 3600 / float64(dt)})
 		start = end
 	}

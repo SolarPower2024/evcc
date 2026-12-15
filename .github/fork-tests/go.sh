@@ -62,13 +62,15 @@ race)
   # The skip list is built from the sources (every test calling enableAutomatic, directly or
   # through a helper that calls it, e.g. the fork's gateScenario), so new tests of this kind
   # need no change here.
+  # server: evcc's TestSessionHandlerFilter sets time.Local while a connection of evcc's ext proxy
+  # test still reads it (intermittent since evcc 0.321).
   autos="enableAutomatic|$(awk '/^func /{n=$2; sub(/\(.*/,"",n)} /enableAutomatic\(t\)/{if(n!~/^Test/)print n}' core/*_test.go | sort -u | paste -sd'|')"
   evccRace="^($(awk -v re="($autos)[(]t[,)]" '/^func Test/{n=$2; sub(/\(.*/,"",n)} $0 ~ re {print n}' core/*_test.go | sort -u | paste -sd'|'))\$"
   echo "skipped for race (evcc enableAutomatic): $evccRace"
   log=$(mktemp)
   {
     # shellcheck disable=SC2086
-    CGO_ENABLED=1 go test -race -count=1 $FORK_PKGS ./core/loadpoint/ &&
+    CGO_ENABLED=1 go test -race -count=1 -skip "^TestSessionHandlerFilter\$" $FORK_PKGS ./core/loadpoint/ &&
       CGO_ENABLED=1 go test -race -count=1 -skip "$evccRace" ./core/ &&
       CGO_ENABLED=1 go test -race -count=1 -run 'TestSwitchStages|TestSwitchSocketRatedPower' ./charger/ &&
       CGO_ENABLED=1 go test -race -count=1 -run 'TestHAForecast' ./tariff/

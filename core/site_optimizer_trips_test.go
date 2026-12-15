@@ -205,3 +205,26 @@ func TestRaiseGoalsCapsAtCapacity(t *testing.T) {
 	assert.LessOrEqual(t, bat.SMax, float32(60000))
 	assert.InDelta(t, socToWh(60, 10), raised, 1, "only what was added")
 }
+
+// TestRaiseGoalsRaisesCaps: evcc caps the state at an earlier plan below the goal of a later
+// one. The cap rises with the goal in its slot, else the optimizer keeps the cap and leaves
+// out the energy of the trip. Caps before the return and slots without a cap (0) stay.
+func TestRaiseGoalsRaisesCaps(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
+	bat := raiseFixture(map[int]float64{40: 80, 90: 100})
+	setPlanCap(&bat, 96, 2, socToWh(60, 50))
+	setPlanCap(&bat, 96, 40, socToWh(60, 80))
+	raiseGoalsAfterTrips(&bat, []tripOccurrence{raiseOcc(now, 4, 12, 15)}, 60, now)
+
+	assert.InDelta(t, socToWh(60, 95), bat.SGoal[40], 1)
+	assert.InDelta(t, bat.SGoal[40], bat.SCap[40], 1, "the cap leaves room for the goal")
+	assert.InDelta(t, socToWh(60, 50), bat.SCap[2], 1, "before the return")
+	assert.Zero(t, bat.SCap[41], "no cap stays no cap")
+
+	// a cap without any goal, and no more than the battery holds
+	only := optimizer.BatteryConfig{SCapacity: 60000, SMax: 60000}
+	setPlanCap(&only, 96, 40, socToWh(60, 90))
+	assert.Zero(t, raiseGoalsAfterTrips(&only, []tripOccurrence{raiseOcc(now, 4, 12, 15)}, 60, now))
+	assert.InDelta(t, 60000, only.SCap[40], 1)
+}

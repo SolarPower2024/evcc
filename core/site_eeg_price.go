@@ -70,8 +70,8 @@ func eegBlend(greenShare, homePower, totalChargePower, pvPower, batteryPower, gr
 
 // eegEffectivePrice is evcc's effectivePrice for the loadpoints with the EEG
 // import and the battery priced as described above. Without them it is evcc's.
-func (site *Site) eegEffectivePrice(greenShare, homePower, totalChargePower float64, state siteState) *float64 {
-	res := site.effectivePrice(greenShare)
+func (site *Site) eegEffectivePrice(pvShare, batteryShare, homePower, totalChargePower float64, state siteState) *float64 {
+	res := site.effectivePrice(pvShare, batteryShare, state.battery.Price)
 	if res == nil {
 		return nil
 	}
@@ -99,6 +99,7 @@ func (site *Site) eegEffectivePrice(greenShare, homePower, totalChargePower floa
 		in.feedIn = feedIn
 	}
 
+	greenShare := pvShare + batteryShare
 	price := eegBlend(greenShare, homePower, totalChargePower, state.pvPower, state.battery.Power, state.gridPower, in)
 	return &price
 }

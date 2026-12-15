@@ -188,14 +188,14 @@ func TestEegPricesDropRollup(t *testing.T) {
 
 			day := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
 			require.NoError(t, db.Instance.Create(&flowDay{Day: day.Unix(), Data: "{}"}).Error)
-			require.NoError(t, db.Instance.Create(&flowDay{Day: day.AddDate(0, 0, 5).Unix(), Data: "{}"}).Error)
+			require.NoError(t, db.Instance.Create(&flowDay{Day: day.AddDate(0, 0, -5).Unix(), Data: "{}"}).Error)
 
 			require.NoError(t, change(day, day.AddDate(0, 0, 1)))
 
 			var flows []flowDay
 			require.NoError(t, db.Instance.Find(&flows).Error)
 			require.Len(t, flows, 1)
-			require.Equal(t, day.AddDate(0, 0, 5).Unix(), flows[0].Day)
+			require.Equal(t, day.AddDate(0, 0, -5).Unix(), flows[0].Day)
 		})
 	}
 }

@@ -48,30 +48,30 @@ func TestEegEffectivePriceLikeEvccWithoutConfig(t *testing.T) {
 	site := eegPriceSite(t, 0.30, 0.08)
 
 	for _, tc := range []struct {
-		greenShare, home, charge float64
-		pv, battery              float64
+		pvShare, batteryShare, home, charge float64
+		pv, battery                         float64
 	}{
-		{0, 500, 6000, 0, 0},
-		{0.5, 500, 6000, 3500, 0},
-		{1, 500, 6000, 8000, 0},
-		{1, 500, 3000, 0, 4000},
-		{0.4, 0, 0, 3000, 1000},
-		{0, 0, 0, 0, 0},
+		{0, 0, 500, 6000, 0, 0},
+		{0.5, 0, 500, 6000, 3500, 0},
+		{1, 0, 500, 6000, 8000, 0},
+		{0, 1, 500, 3000, 0, 4000},
+		{0.3, 0.1, 0, 0, 3000, 1000},
+		{0, 0, 0, 0, 0, 0},
 	} {
 		state := siteState{pvPower: tc.pv, battery: types.BatteryState{Power: tc.battery}}
-		want := site.effectivePrice(tc.greenShare)
-		got := site.eegEffectivePrice(tc.greenShare, tc.home, tc.charge, state)
+		want := site.effectivePrice(tc.pvShare, tc.batteryShare, nil)
+		got := site.eegEffectivePrice(tc.pvShare, tc.batteryShare, tc.home, tc.charge, state)
 		require.NotNil(t, got)
 		assert.Equal(t, *want, *got, "%+v", tc)
 	}
 
 	// evcc's formula, the contract the hook relies on
 	want := 0.30*(1-0.25) + 0.08*0.25
-	assert.InDelta(t, want, *site.effectivePrice(0.25), 1e-12)
+	assert.InDelta(t, want, *site.effectivePrice(0.25, 0, nil), 1e-12)
 
 	// no grid tariff: no price, as evcc
 	site.tariffs.Grid = nil
-	assert.Nil(t, site.eegEffectivePrice(0.5, 500, 6000, siteState{pvPower: 4000}))
+	assert.Nil(t, site.eegEffectivePrice(0.5, 0, 500, 6000, siteState{pvPower: 4000}))
 }
 
 // A pair without power (no readings) and no battery price is evcc's price too.
@@ -80,7 +80,7 @@ func TestEegEffectivePricePairWithoutPower(t *testing.T) {
 	withEegImport(site, 0.11, 0)
 
 	state := siteState{pvPower: 4000}
-	assert.Equal(t, *site.effectivePrice(3500.0 / 6000), *site.eegEffectivePrice(3500.0/6000, 500, 6000, state))
+	assert.Equal(t, *site.effectivePrice(3500.0/6000, 0, nil), *site.eegEffectivePrice(3500.0/6000, 0, 500, 6000, state))
 }
 
 // 6 kW car, 0.5 kW home, 4 kW from the community, the rest from the grid: 3.5 kW
@@ -92,7 +92,7 @@ func TestEegEffectivePriceExample(t *testing.T) {
 
 	state := siteState{pvPower: 4000}
 	gs := 3500.0 / 6000
-	got := site.eegEffectivePrice(gs, 500, 6000, state)
+	got := site.eegEffectivePrice(gs, 0, 500, 6000, state)
 	require.NotNil(t, got)
 	assert.InDelta(t, (2500*0.30+3500*0.11)/6000, *got, 1e-9)
 }
@@ -149,7 +149,7 @@ type capturePrice struct {
 	seen  bool
 }
 
-func (c *capturePrice) Update(_, _ float64, _, _ api.Rates, _, _ bool, _ float64, effectivePrice, _ *float64, _ *bool) {
+func (c *capturePrice) Update(_, _ float64, _, _ api.Rates, _, _ bool, _ float64, effectivePrice, _ *float64, _ *dimState) {
 	c.price, c.seen = effectivePrice, true
 }
 func (c *capturePrice) GetMode() api.ChargeMode             { return api.ModeNow }

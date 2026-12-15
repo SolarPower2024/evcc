@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ var forkHooks = []struct {
 	{"core/site_circuits.go", "Site.updateCircuits", []string{"circuitLoads"}},
 	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy", "fastLiftsPeak"}},
 	{"core/metrics/stats.go", "dailyPeakEnergy", []string{"since"}},
-	{"core/metrics/db_flow.go", "accumulate", []string{"eegFlowPrice"}},
+	{"core/metrics/db_flow.go", "accumulateSlots", []string{"eegFlowPrice"}},
 	{"core/metrics/daily.go", "deleteDaily", []string{"deleteEegDaily"}},
 	{"core/site_tariffs.go", "Site.solarDetails", []string{"snowSolarForecast"}},
 	{"core/site_optimizer_request.go", "Site.optimizerRequest", []string{"optimizerGridTariff", "applyLmOptimizerInputs", "eegFeedInRates"}},
@@ -114,7 +115,7 @@ var forkUiHooks = []struct {
 	{"assets/js/components/Config/DeviceTags.vue", []string{"case \"stages\": // custom"}},
 	{"assets/js/components/Config/TariffModal.vue", []string{"tariff-planner-optimizer", "defaultPriceTemplate(this.tariffType)", "priceTemplatesFor(", "); // custom: split grid tariff", "\"fixed-netz\", // custom", "ref=\"lmBase\"", "lmGridFee: computed("}},
 	{"assets/js/components/Config/PropertyField.vue", []string{"<GridFeeZonesField", "GridFeeZonesField, // custom", "<!-- custom: split grid tariff -->"}},
-	{"assets/js/views/Energy.vue", []string{"mixins: [formatter, energyFork]", "v-if=\"forkLoadFailed\"", "this.loadFork({", "gridChartSeries", ":feed-in-eeg=\"feedInEeg\"", "withoutFeedInEeg(", "importEegLegends(", ":eeg=\"eegSummaryActive\"", "gridChargeOverview(", "gridChargeUsage(", "gridChargeLegends(", "this.gridImport - this.gridChargeCard.total", "this.overviewChartColor(s, flow)", "chartColor: \"export\"", "chartColor: \"grid\"", "gridCharge] = flow;", "eegOverview(charged", "eegOverviewPart(this.flowSeries)", "eegSankeyFlows(split, this.eegSummaryActive)", "eegSankeyTotals(", "smallExport(this.slotSum(\"grid\", \"returnEnergy\"), this.isDay)", ":series=\"overviewShown\"", "...focusLegend(s, this.overviewActive)", "@focus=\"pickOverviewLegend\"", "@parent=\"overviewFocus = null\"", ":title=\"overviewFocusLabel || overviewTitle\"", ":parent=\"overviewFocusLabel ? overviewTitle : ''\""}},
+	{"assets/js/views/Energy.vue", []string{"mixins: [formatter, energyFork]", "v-if=\"forkLoadFailed\"", "this.loadFork({", "gridChartSeries", ":feed-in-eeg=\"feedInEeg\"", "withoutFeedInEeg(", "importEegLegends(", ":eeg=\"eegSummaryActive\"", "gridChargeOverview(", "gridChargeUsage(", "gridChargeLegends(", "this.gridImport - this.gridChargeCard.total", "this.overviewChartColor(s, flow)", "chartColor: \"export\"", "chartColor: \"grid\"", "gridCharge] = flow;", "eegOverview(charged", "eegOverviewPart(this.flowSeries)", "eegSankeyFlows(split, this.eegSummaryActive)", "eegSankeyTotals(", "smallExport((t: string) => split(t).export, this.isDay)", ":series=\"overviewShown\"", "...focusLegend(s, this.overviewActive)", "@focus=\"pickOverviewLegend\"", "@parent=\"overviewFocus = null\"", ":title=\"overviewFocusLabel || overviewTitle\"", ":parent=\"overviewFocusLabel ? overviewTitle : ''\""}},
 	{"assets/js/components/Energy/FlowChart.vue", []string{"import { gridChargeFlowColor } from \"./gridCharge\"", "gridChargeFlowColor(f.from, f.to) || this.nodeColors[f.from]", "gridChargeFlowColor(f.from, f.to, \"b0\")", "import { EEG_SOURCE, eegColor } from \"./eegSummary\"", "[\"pv\", EEG_SOURCE, \"battery\", \"grid\"]", "[EEG_SOURCE]: eegColor()", "id === EEG_SOURCE ? \"energy.eegSummary.import\"", "import { flowMargin } from \"./flowLabels\"", "left: margin(true, compact ? 84 : 120)", "right: margin(false, compact ? 96 : 120)"}},
 	{"assets/js/components/Energy/Summary.vue", []string{"eegRing(", "eegStats(", "energy.eegSummary.consumption", "eeg: { type: Object", "eeg ? 'text-break'", "eeg ? 'eeg-dot'"}},
 	{"assets/js/components/Energy/GroupChart.vue", []string{"this.series.some((s) => s.color)", "ownSeriesColors("}},
@@ -314,39 +315,36 @@ func flatStmtIndex(list []ast.Stmt, name string) int {
 }
 
 // TestForkUpdateOrder fails when the fork's calls in Site.update moved: updateCustom
-// runs once the meters are read and the power is calculated, and only then, the
-// battery calls of the fork replace evcc's. Peak shaving's safeguard for a failing
-// grid meter hangs on this order.
+// runs once the meters are read, and only then, the battery calls of the fork replace
+// evcc's and the loadpoint is updated after them, as in evcc. Peak shaving's safeguard
+// for a failing grid meter hangs on this order.
 func TestForkUpdateOrder(t *testing.T) {
 	body := funcBody(t, "core/site.go", "Site.update")
 
-	// (1) updateCustom in the else block of the meter read, after updatePower
+	// (1) updateCustom in the else block of the meter read
 	var meters *ast.IfStmt
-	for _, st := range body.List {
-		if ifs, ok := st.(*ast.IfStmt); ok && ifs.Init != nil && callsMethod(ifs.Init, "updateMeters") {
-			meters = ifs
+	for i, st := range body.List {
+		if callsMethod(st, "updateMeters") && i+1 < len(body.List) {
+			meters, _ = body.List[i+1].(*ast.IfStmt)
 		}
 	}
-	require.NotNil(t, meters, "no if with updateMeters")
+	require.NotNil(t, meters, "no if after updateMeters")
 
 	els, ok := meters.Else.(*ast.BlockStmt)
 	require.True(t, ok, "the meter read has no else block")
-
-	power := flatStmtIndex(els.List, "updatePower")
-	custom := flatStmtIndex(els.List, "updateCustom")
-	require.GreaterOrEqual(t, power, 0, "updatePower is no statement of the else block")
-	require.GreaterOrEqual(t, custom, 0, "updateCustom is no statement of the else block")
-	assert.Greater(t, custom, power, "updateCustom has to follow updatePower")
+	require.GreaterOrEqual(t, flatStmtIndex(els.List, "updateCustom"), 0, "updateCustom is no statement of the else block")
 
 	// (3) a failing meter read goes on with the battery handling
 	assert.False(t, returns(meters.Body), "the error branch of the meter read must not return")
 
-	// (2) the battery calls of the fork are plain statements of the function, in order
-	charge := flatStmtIndex(body.List, "batteryGridChargeRequested")
-	mode := flatStmtIndex(body.List, "updateBatteryModePeakAware")
-	require.GreaterOrEqual(t, charge, 0, "batteryGridChargeRequested is no statement of the function level")
-	require.GreaterOrEqual(t, mode, 0, "updateBatteryModePeakAware is no statement of the function level")
+	// (2) the battery calls of the fork in order, then the loadpoint
+	index := func(name string) int {
+		return slices.IndexFunc(body.List, func(st ast.Stmt) bool { return callsMethod(st, name) })
+	}
+	charge, mode, power := index("batteryGridChargeRequested"), index("updateBatteryModePeakAware"), index("updatePower")
+	require.GreaterOrEqual(t, charge, 0, "batteryGridChargeRequested is not called")
 	assert.Greater(t, mode, charge)
+	assert.Greater(t, power, mode)
 
 	// (4) evcc's originals are not called any more
 	for _, n := range []string{"batteryGridChargeActive", "updateBatteryMode"} {
@@ -372,12 +370,13 @@ func mentions(n ast.Node, name string) bool {
 // TestForkOptimizerRequestOrder fails when applyLmOptimizerInputs moved inside
 // optimizerRequest: it reads the series evcc built (Ft per slot, the circuit's
 // PMaxImp) and changes them, and it hands the batteries over before evcc moves
-// them into the request. No test runs optimizerRequest (it needs tariffs, home
+// them into the request. It also precedes evcc's capDemandAtImportLimit, so the
+// fixed loadpoint demand is capped at the peak limit it sets as PMaxImp. No test runs optimizerRequest (it needs tariffs, home
 // profile, loadpoints and meters), so the order is checked in the syntax tree.
 func TestForkOptimizerRequestOrder(t *testing.T) {
 	body := funcBody(t, "core/site_optimizer_request.go", "Site.optimizerRequest")
 
-	build, limit, hook, move := -1, -1, -1, -1
+	build, limit, hook, demandCap, move := -1, -1, -1, -1, -1
 	for i, st := range body.List {
 		switch s := st.(type) {
 		case *ast.AssignStmt:
@@ -387,6 +386,9 @@ func TestForkOptimizerRequestOrder(t *testing.T) {
 		case *ast.IfStmt:
 			if mentions(s.Cond, "circuit") && mentions(s.Body, "PMaxImp") {
 				limit = i
+			}
+			if mentions(s.Body, "capDemandAtImportLimit") {
+				demandCap = i
 			}
 		case *ast.ExprStmt:
 			if callsMethod(s, "applyLmOptimizerInputs") {
@@ -402,10 +404,12 @@ func TestForkOptimizerRequestOrder(t *testing.T) {
 	require.GreaterOrEqual(t, build, 0, "the request literal with Ft is no statement of the function level")
 	require.GreaterOrEqual(t, limit, 0, "the circuit's PMaxImp is no statement of the function level")
 	require.GreaterOrEqual(t, hook, 0, "applyLmOptimizerInputs is no statement of the function level")
+	require.GreaterOrEqual(t, demandCap, 0, "capDemandAtImportLimit is no statement of the function level")
 	require.GreaterOrEqual(t, move, 0, "the loop moving the batteries into the request is no statement of the function level")
 
 	assert.Greater(t, hook, build, "applyLmOptimizerInputs has to follow the request literal")
 	assert.Greater(t, hook, limit, "applyLmOptimizerInputs has to follow the circuit's PMaxImp")
+	assert.Less(t, hook, demandCap, "applyLmOptimizerInputs has to precede evcc's demand cap at PMaxImp")
 	assert.Less(t, hook, move, "applyLmOptimizerInputs has to precede the loop moving the batteries")
 }
 

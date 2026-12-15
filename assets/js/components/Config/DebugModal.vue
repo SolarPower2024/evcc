@@ -210,6 +210,7 @@ import {
 	isKnownGapGroup,
 	sortGapGroups,
 } from "@/utils/debugGapFill";
+import { addDays, dayKey, fromKeys } from "@/utils/time";
 
 type Section = "peakReset" | FeedInSection | "events" | "guard";
 
@@ -218,27 +219,15 @@ type Section = "peakReset" | FeedInSection | "events" | "guard";
 const validateStatus = (code: number) => [200, 204, 400, 401, 403].includes(code);
 
 // The latest day to recalculate: today is still being stored, see core/metrics/feedin_recalc_custom.go
-const yesterday = () => {
-	const d = new Date();
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
-};
+const yesterday = () => dayKey(addDays(new Date(), -1));
 
 // The gap fill takes today as well: the slots of a restart are complete
-const today = () => {
-	const d = new Date();
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-};
+const today = () => dayKey(new Date());
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const dayString = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-// Local midnight of a YYYY-MM-DD day as the RFC 3339 time the api takes. The
-// days are in local time, the end day is included: the range ends at the
+// Midnight of a YYYY-MM-DD day as the RFC 3339 time the api takes. The days are in
+// the time zone of the instance, the end day is included: the range ends at the
 // midnight after it.
-const dayStart = (day: string, plus = 0) => {
-	const [y, m, d] = day.split("-").map(Number) as [number, number, number];
-	return new Date(y, m - 1, d + plus).toISOString();
-};
+const dayStart = (day: string, plus = 0) => addDays(fromKeys(day), plus).toISOString();
 
 // Custom extension: corrections for faulty readings and tests, under
 // Konfiguration → System → Debug, see core/lm/README.md. Every function asks
@@ -250,10 +239,10 @@ export default defineComponent({
 	mixins: [formatter],
 	data() {
 		return {
-			latest: dayString(yesterday()),
-			latestGap: dayString(today()),
-			from: dayString(yesterday()),
-			to: dayString(yesterday()),
+			latest: yesterday(),
+			latestGap: today(),
+			from: yesterday(),
+			to: yesterday(),
 			confirming: "" as Section | "",
 			done: "" as Section | "",
 			busy: false,
@@ -345,8 +334,8 @@ export default defineComponent({
 			}
 		},
 		open() {
-			this.latest = dayString(yesterday());
-			this.latestGap = dayString(today());
+			this.latest = yesterday();
+			this.latestGap = today();
 			this.from = this.to = this.latest;
 			this.reset();
 			this.done = "";

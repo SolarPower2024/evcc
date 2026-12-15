@@ -22,6 +22,7 @@
 import { defineComponent, type PropType } from "vue";
 import formatter from "@/mixins/formatter";
 import type { LmEvent } from "@/types/evcc-lm";
+import { dayKey } from "@/utils/time";
 import { eventText, makeFmt } from "./peakStatus";
 
 const FEW = 5;
@@ -63,7 +64,7 @@ export default defineComponent({
 		},
 		eventTime(e: LmEvent): string {
 			const at = new Date(e.at);
-			const today = new Date(this.now).toDateString() === at.toDateString();
+			const today = dayKey(this.now) === dayKey(at);
 			return today ? this.fmtHourMinute(at) : this.fmtWeekdayDayTime(at);
 		},
 		eventLine(e: LmEvent): string {

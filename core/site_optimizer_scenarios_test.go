@@ -774,12 +774,17 @@ func TestLmOptimizerScenarios(t *testing.T) {
 			return 0.30
 		}, demand: 400}
 
-		solve := func(raise bool) scenarioResult {
+		morning := planSlot(base, base.Add(13*time.Hour))
+
+		solve := func(raise, capped bool) scenarioResult {
 			req, batteries := day.request(50)
 			site, vehicles, minLen := f.tripOptimizer(t)
 			require.Equal(t, 96, minLen)
 			vehicles[0].cfg.CMin, vehicles[0].cfg.CMax, vehicles[0].cfg.ChargeFromGrid = 1400, 11000, true
 			vehicles[0].cfg.SGoal = slices.Clone(vehicles[0].cfg.SGoal)
+			if capped { // evcc's cap at the plan below the goal of a later one
+				setPlanCap(&vehicles[0].cfg, minLen, morning, socToWh(84, 50))
+			}
 			if raise {
 				site.applyTripInputs(vehicles, base)
 			}
@@ -796,16 +801,19 @@ func TestLmOptimizerScenarios(t *testing.T) {
 			return wh
 		}
 
-		morning := planSlot(base, base.Add(13*time.Hour))
 		depart := planSlot(base, base.Add(4*time.Hour))
 
-		without := solve(false)
-		with := solve(true)
+		without := solve(false, false)
+		with := solve(true, false)
 
 		t.Logf("charged before the departure: without %.0f Wh, with %.0f Wh", charged(without, 0, depart), charged(with, 0, depart))
 		assert.Less(t, charged(without, 0, morning+1), 100.0, "without the raise the optimizer charges nothing")
 		assert.Greater(t, charged(with, 0, depart), 11000.0, "with it, the 15 % are charged in the cheap hours before the trip")
 		assert.GreaterOrEqual(t, with.res.Batteries[1].StateOfCharge[morning], float32(socToWh(84, 65))-1, "65 % at 07:00")
+
+		// with a cap in the slot of the raised goal the energy of the trip is charged as well
+		capped := solve(true, true)
+		assert.GreaterOrEqual(t, capped.res.Batteries[1].StateOfCharge[morning], float32(socToWh(84, 65))-1, "65 % at 07:00 with a cap")
 	})
 }
 

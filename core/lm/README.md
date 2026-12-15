@@ -1641,9 +1641,8 @@ the same where the room is above the wall box (20 A at the main circuit are
 
 `Loadpoint.GetPlanRequiredDuration` takes the plan power (one hook, before its
 lock), so the planner, the plan preview, the optimizer's fixed load, the
-deadline check count alike. The late charging window evcc 0.320 adds to the
-home draw at the loadpoint power is capped to its circuits (`lmPrecondition` in
-`core/site_optimizer_lm.go`) and left out of the planner home draw. `EffectiveMaxPower` stays
+deadline check count alike. Since evcc 0.321 late charging is no fixed home draw
+of the optimizer any more, so the fork no longer caps it. `EffectiveMaxPower` stays
 as it is: control, the optimizer's `CMax` and the site read it too. evcc's
 planner knows one power, not one per slot: a night low and a day high home draw
 is a mean over the window. Known gaps: evcc's choice of the next plan of a
@@ -1790,6 +1789,7 @@ as reached with energy the trip will use, every goal at or after the return of a
 by that trip's energy: 12:00 at 50 %, a trip from 14:00 to 18:00 takes 20 %, the plan wants 45 %
 at 07:00, so the optimizer gets 65 % at 07:00 (and 40 % at the departure, which is not raised) and
 may charge in the cheap hours before the trip, which the planner alone would not (evcc issue 32970).
+evcc's caps per slot (`s_cap`, evcc 0.321) after the return are raised alike, the optimizer keeps a cap rather than a goal.
 It may still plan charging inside the absence for a later plan; then the car is charged after the
 return, as without the entries. The optimizer page (*Optimize*, `SocChart`) shows the real goals,
 the entries of a connected vehicle and by how much the goals after a return were raised
@@ -1820,7 +1820,7 @@ expired, skip, merging, percent, learned consumption with outliers and too few
 drives), `core/loadpoint_trip_test.go` (goal at the departure, round trip, reserve,
 cap, range and learned source, a plan in an absence, an absence that has begun, no
 entries = the plans as before, `TestTripPlanIsRepeatingForEvcc`), `core/site_optimizer_trips_test.go` (the goal after the
-return is raised, the one at the departure and before the return are not, nothing without entries),
+return is raised, the one at the departure and before the return are not, the caps with the goals, nothing without entries),
 scenario `TestLmOptimizerScenarios/trip` (only with the optimizer: without the raise nothing is charged,
 with it 14 kWh before the departure), `core/site_trips_test.go`
 (routes' methods, numbering, refused entries, restart), `TestCustomRoutesMatch`.
@@ -1835,7 +1835,7 @@ Every fork feature follows these, so taking in a new evcc version stays cheap:
    checks, optimizer request, planner, regular setters) instead of overwriting
    its decisions. The one override, `updateBatteryModePeakAware`, keeps the
    battery in normal mode below the peak reserve and leaves the exit from the external
-   battery control untouched (`clearExternalBatteryTimer`, `TestPeakReserveClearsExternalTimer`).
+   battery control to evcc, which hands a lapsed external mode back in the control loop (`TestPeakReserveExternalModeLapses`).
 2. **evcc first.** Check whether evcc has the capability or an open PR. When
    evcc ships an equivalent, switch to it and remove ours; where the result
    differs, decide explicitly.
@@ -1877,16 +1877,16 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 
 | File | Hook | Section |
 | --- | --- | --- |
-| `core/site.go` | `restoreCustom` (deferred), `updateCustom` after `updatePower`, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
+| `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode` | [16](#16-optimizer-inputs) |
 | `core/site_circuits.go` | `circuitLoads()` for `loadpointsAsCircuitDevices()` | [7](#7-circuit-limits) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
 | `core/metrics/daily.go` | `deleteEegDaily` in `deleteDaily` (`TestEegSummaryDaily`, `watch.json`) | [15](#15-energy-community-eeg) |
-| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulate` (`TestEegFlowPrice*`, `watch.json`) | [15](#15-energy-community-eeg) |
+| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulateSlots` (`TestEegFlowPrice*`, `watch.json`) | [15](#15-energy-community-eeg) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental`, `peakLimitAvailable` also on the static tab | [11](#11-peak-shaving) |
-| `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff`, `eegFeedInRates`, `applyLmOptimizerInputs`, `lmOptimizerResult`, `lmForecastLowest`; field `Trips` of `batteryDetail` (`TestEegFeedInRatesHookBeforePE`, `TestTripOptimizerHookRuns`, `watch.json`) | [15](#15-energy-community-eeg), [16](#16-optimizer-inputs), [25](#25-absences-and-trips) |
+| `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff`, `eegFeedInRates`, `applyLmOptimizerInputs`, `lmOptimizerResult`, `lmForecastLowest`; field `Trips` of `batteryDetail` (`TestEegFeedInRatesHookBeforePE`, `TestTripOptimizerHookRuns`, `watch.json`); `applyLmOptimizerInputs` before evcc caps the fixed loadpoint demand at `PMaxImp` (`TestForkOptimizerRequestOrder`, `TestLmPeakLimitCapsFixedDemand`) | [15](#15-energy-community-eeg), [16](#16-optimizer-inputs), [25](#25-absences-and-trips) |
 | `core/site/api.go` | embeds `CustomAPI` | [Rules](#rules) |
 | `core/loadpoint.go` | `loadpointCustom`, `lmCircuit`/`keepsMin`/`done` in `setLimit`, `lmm().Peek*`, `pvEnablePhases`/`enablePhaseCurrents`, `effectiveMin/MaxCurrentFor`, `min1pCurrentOr`, `minCurrentScaleUp`, `projectPhaseSwitch1p`, `holdStage`, `phaseScaleDelay(1p)`, `publishPhaseSwitch`/`publishStages`, `publishChargePower`, `meteredPower`, `warnPollMode` for the poll warning (text mark, `TestWarnPollMode*`), no mismatch warning in `syncCharger` for a heater in stages (`TestSyncChargerStagesNoMismatchWarning`) | [4](#4-heater-in-stages), [7](#7-circuit-limits), [9](#9-phase-switching-1p-currents-and-delays), [11](#11-peak-shaving) |
 | `core/loadpoint_effective.go` | `effectiveMin/MaxCurrent` per phase count, `tripPlans` in `vehiclePlans` (`TestTripPlan*`, `watch.json`) | [9](#9-phase-switching-1p-currents-and-delays), [25](#25-absences-and-trips) |
@@ -2064,9 +2064,9 @@ unused:
   settings (`restoreSettings` does nothing in tests, so only the syntax tree can
   tell).
 - `TestForkUpdateOrder`, `TestUpdateCustomCalls`: in `Site.update` `updateCustom` stands in the
-  else block of the meter read after `updatePower`, the error branch does not
-  return, the two battery calls of the fork are statements of the function level
-  in order and evcc's originals are not called any more; `updateCustom` calls its
+  else block of the meter read, the error branch does not return, the two battery
+  calls of the fork come in order and `updatePower` after them (as in evcc since
+  0.321), and evcc's originals are not called any more; `updateCustom` calls its
   four parts. Peak shaving's safeguard for a failing grid meter hangs on this.
 - `TestForkHookCounts`: hooks placed at two lines of one function (the 3p limits in
   `fastChargingPhases` and `boostPower`) are counted, not only named. Behaviour:

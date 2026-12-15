@@ -7,7 +7,6 @@ package metrics
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 )
@@ -33,9 +32,6 @@ func gridChargeOf(s flowSlot) float64 {
 	})
 	return res
 }
-
-// ErrInvalidAggregate is returned for an unknown aggregate, a client error
-var ErrInvalidAggregate = errors.New("invalid aggregate value")
 
 // QueryGridCharge returns the grid energy that charged the battery in [from,to)
 // per bucket of the energy history (15m, hour, day, month), oldest first. Slots
