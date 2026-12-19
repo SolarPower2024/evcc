@@ -101,6 +101,7 @@ type Site struct {
 	gridExportLimit  float64 // static grid export power limit in W, 0 = disabled
 	gridPeakBaseline float64 // grid import peak target floor in W, 0 = disabled
 	gridPeakTarget   float64 // grid import target from the month's peak in W, 0 = none
+	gridPeakLimit    float64 // target capped by the running slot's remaining budget in W, 0 = none
 
 	// forecast settings
 	solarAdjusted bool // adjust solar forecast to real production data
@@ -267,7 +268,7 @@ func (site *Site) Boot(log *util.Logger, loadpoints []*Loadpoint, tariffs *tarif
 	// circuit
 	if c := circuit.Root(); c != nil {
 		site.circuit = c
-		c.SetPeakLimiter(gridPeakLimiter{site})
+		c.SetPeakLimiter(gridPeakLimiter(site.GetGridPeakTarget), gridPeakLimiter(site.getGridPeakLimit))
 	}
 
 	// grid meter
@@ -1159,6 +1160,9 @@ func (site *Site) updateMeters() (siteState, error) {
 }
 
 func optimizerEnabled() bool {
+	if !OptimizerSelfHosted() && !sponsor.IsAuthorized() {
+		return false
+	}
 	exp, _ := settings.Bool(keys.Experimental)
 	opt, _ := settings.Bool(keys.Optimizer)
 	return exp && opt
@@ -1188,7 +1192,7 @@ func OptimizerAutomatic() string {
 
 // Automatic returns true if the optimizer controls the home battery instead of only advising
 func (site *Site) Automatic() bool {
-	return OptimizerAutomatic() != OptimizerAutomaticOff && optimizerEnabled() && sponsor.IsAuthorized()
+	return OptimizerAutomatic() != OptimizerAutomaticOff && optimizerEnabled()
 }
 
 // AutomaticLoadpoints returns true if the optimizer controls the loadpoints as well
@@ -1265,7 +1269,7 @@ func (site *Site) sitePower(state siteState, totalChargePower, flexiblePower flo
 		} else {
 			// if battery is above bufferSoc allow using it for charging
 			batteryBuffered = bufferSoc > 0 && state.battery.Soc > bufferSoc
-			batteryStart = bufferStartSoc > 0 && state.battery.Soc >= bufferStartSoc
+			batteryStart = batteryBuffered && bufferStartSoc > 0 && state.battery.Soc >= bufferStartSoc
 		}
 	}
 
@@ -1396,7 +1400,7 @@ func (site *Site) update(lp updater) {
 	if err != nil {
 		site.log.ERROR.Println(err)
 	} else {
-		if sponsor.IsAuthorized() && optimizerEnabled() {
+		if optimizerEnabled() {
 			site.reapplySuggestions(time.Now())
 		} else {
 			// don't resurrect the pre-disable solve on re-enable
@@ -1406,6 +1410,7 @@ func (site *Site) update(lp updater) {
 		site.updateCustom(state) // custom: see core/site_lm.go
 	}
 
+	// after the meter update, so the grid collector holds this cycle's sample and its completed slot
 	site.updateGridPeak()
 
 	// smart grid charging
@@ -1676,6 +1681,9 @@ func (site *Site) Run(stopC chan struct{}, interval time.Duration) {
 	if site.IsConfigured() {
 		go site.loopLoadpoints(loadpointChan)
 	}
+
+	// limit the first loadpoint update already
+	site.updateGridPeak()
 
 	site.update(<-loadpointChan) // start immediately
 

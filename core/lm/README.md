@@ -113,7 +113,7 @@ The fork adds two settings to that check:
 
 | Setting | Where | Default |
 | --- | --- | --- |
-| expected grid charge power (`batteryMaxChargePower`) | Lastmanagement-Details → Batterie → Netzladen | the battery meters' max charge power, as evcc |
+| expected grid charge power (`batteryGridChargePower`) | Lastmanagement-Details → Batterie → Netzladen | the battery meters' max charge power, as evcc |
 | phases, 1 or 3 (`lmBatteryPhases`) | Lastmanagement-Details → Batterie → Netzladen | 3, as evcc |
 
 With an entity for the charge power (same dialog, default none = on/off) evcc
@@ -1851,12 +1851,12 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | File | Hook | Section |
 | --- | --- | --- |
 | `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
-| `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryStartPower` in `batteryMaxChargePower`, `lmBatteryPhases` and `batteryGiveWay` in `batteryChargeExceedsCircuit` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
+| `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryStartPower` in `batteryGridChargePower`, `lmBatteryPhases` and `batteryGiveWay` in `batteryChargeExceedsCircuit` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
 | `core/metrics/daily.go` | `deleteEegDaily` in `deleteDaily` (`TestEegSummaryDaily`, `watch.json`) | [15](#15-energy-community-eeg) |
-| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulateSlots` (`TestEegFlowPrice*`, `watch.json`); `eegStockPrice` in `sinkSlots`, `eegCharge` and `batEntity` in `flowSlot`, `batStock.charge` and `batStock.discharge` (`TestEegStockPrice*`, `TestEegFlowPriceBattery`) | [15](#15-energy-community-eeg) |
+| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulateSlots` (`TestEegFlowPrice*`, `watch.json`); `eegStockPrice` in `sinkSlotsUnsplit`, `eegCharge` and `batEntity` in `flowSlot`, `batStock.charge` and `batStock.discharge` (`TestEegStockPrice*`, `TestEegFlowPriceBattery`) | [15](#15-energy-community-eeg) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental`, `peakLimitAvailable` also on the static tab | [11](#11-peak-shaving) |
 | `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff`, `eegFeedInRates`, `applyLmOptimizerInputs`, `lmOptimizerResult`, `lmForecastLowest`; field `Trips` of `batteryDetail` (`TestEegFeedInRatesHookBeforePE`, `TestTripOptimizerHookRuns`, `watch.json`); `applyLmOptimizerInputs` before evcc caps the fixed loadpoint demand at `PMaxImp` (`TestForkOptimizerRequestOrder`, `TestLmPeakLimitCapsFixedDemand`) | [15](#15-energy-community-eeg), [16](#16-optimizer-inputs), [25](#25-absences-and-trips) |
 | `core/site/api.go` | embeds `CustomAPI` | [Rules](#rules) |
@@ -2065,7 +2065,7 @@ unused:
   `updateBatteryMode` changes nothing without automatic mode and leaves evcc's
   checks after it in place; `TestLmGateOptimizerChargeRefused` shows a refused
   charge arriving as hold at the battery.
-- `TestBatteryMaxChargePowerSetting`, `TestBatteryChargeCircuitPhases`: the two inputs
+- `TestBatteryGridChargePowerSetting`, `TestBatteryChargeCircuitPhases`: the two inputs
   of evcc's circuit check, the expected charge power and the phases; `TestScenarioCircuit*`
   and `TestCircuitHoldsMarstek` show evcc holding the battery with the setpoint at 0.
 - `TestBatterySuggestionModeContract`: evcc's `batterySuggestionMode`, read by

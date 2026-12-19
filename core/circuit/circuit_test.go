@@ -180,12 +180,28 @@ func TestHEMSConsumptionClamp(t *testing.T) {
 				ctrl := gomock.NewController(t)
 				peak := api.NewMockConsumptionLimiter(ctrl)
 				peak.EXPECT().MaxConsumptionPower().Return(&tc.peakLimit).AnyTimes()
-				c.SetPeakLimiter(peak)
+				c.SetPeakLimiter(peak, nil)
 			}
 
 			assert.Equal(t, tc.want, c.ValidatePower(0, tc.request))
 		})
 	}
+}
+
+// TestCircuitSlotBudget verifies that the slot budget caps load management but not planning
+func TestCircuitSlotBudget(t *testing.T) {
+	c, err := New(util.NewLogger("foo"), "root", 0, 0, nil, 0)
+	require.NoError(t, err)
+
+	ctrl := gomock.NewController(t)
+	peak := api.NewMockConsumptionLimiter(ctrl)
+	peak.EXPECT().MaxConsumptionPower().Return(new(8000.0)).AnyTimes()
+	slot := api.NewMockConsumptionLimiter(ctrl)
+	slot.EXPECT().MaxConsumptionPower().Return(new(6000.0)).AnyTimes()
+	c.SetPeakLimiter(peak, slot)
+
+	assert.Equal(t, 8000.0, c.EffectiveMaxPower())
+	assert.Equal(t, 6000.0, c.ValidatePower(0, 9000))
 }
 
 type failingPowers struct{}
@@ -220,4 +236,28 @@ func TestCircuitPowersFailure(t *testing.T) {
 	require.ErrorContains(t, pc.Update(nil), "circuit powers")
 	assert.Equal(t, 5.0, c.GetMaxPhaseCurrent(), "unsigned current")
 	assert.Equal(t, 1000.0, pc.GetChargePower(), "parent updated")
+}
+
+func TestCircuitPowerFailureTimeout(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	cm := struct {
+		*api.MockMeter
+		*api.MockPhaseCurrents
+	}{api.NewMockMeter(ctrl), api.NewMockPhaseCurrents(ctrl)}
+	c, err := New(util.NewLogger("foo"), "circuit", 16, 0, cm, time.Minute)
+	require.NoError(t, err)
+
+	cm.MockMeter.EXPECT().CurrentPower().Return(0.0, nil)
+	cm.MockPhaseCurrents.EXPECT().Currents().Return(0.0, 0.0, 0.0, nil)
+	require.NoError(t, c.Update(nil))
+
+	cm.MockMeter.EXPECT().CurrentPower().Return(0.0, errors.New("offline")).AnyTimes()
+
+	require.ErrorContains(t, c.Update(nil), "circuit power")
+	assert.Equal(t, 16.0, c.ValidateCurrent(0, 16), "within timeout")
+
+	c.currentUpdated = time.Now().Add(-2 * time.Minute)
+	require.ErrorContains(t, c.Update(nil), "circuit power")
+	assert.Equal(t, 0.0, c.ValidateCurrent(0, 16), "beyond timeout")
 }

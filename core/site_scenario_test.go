@@ -391,15 +391,11 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 
-	t.Run("unknown charge power, only an overload holds", func(t *testing.T) {
+	t.Run("unknown charge power does not start, as evcc", func(t *testing.T) {
 		sc := newScenario(t)
 		sc.site.peak().chargePower = 0 // nothing entered, meter reports no limits
 		wallbox := &scenarioLoad{title: "wallbox", power: 21000}
 		sc.withCircuit(22000, wallbox)
-		sc.cycle(20, 3000, 0)
-		assert.Equal(t, api.BatteryCharge, sc.mode())
-
-		wallbox.power = 22100
 		sc.cycle(20, 3000, 0)
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
@@ -555,7 +551,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 				sc.withDynamicCharge()
 				home := &scenarioLoad{title: "home"}
 				sc.withCircuit(0, home)
-				sc.circuit.SetPeakLimiter(gridPeakLimiter{sc.site})
+				sc.circuit.SetPeakLimiter(gridPeakLimiter(sc.site.GetGridPeakTarget), gridPeakLimiter(sc.site.getGridPeakLimit))
 				sc.site.gridPeakTarget = tc.target
 				sc.site.peak().enabled = !tc.off
 

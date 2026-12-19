@@ -36,6 +36,7 @@
 				:explicit="legend.id ? dotColors[legend.id] || '' : ''"
 				:line="legend.type === 'line'"
 				:hatched="legend.type === 'hatched'"
+				:outline="legend.type === 'outline'"
 			/>
 			<div class="legend-label text-nowrap">{{ legend.label }}</div>
 			<div

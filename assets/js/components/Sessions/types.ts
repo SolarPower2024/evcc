@@ -25,7 +25,7 @@ export interface Legend {
   label: string;
   color: any;
   value: string | string[];
-  type?: "area" | "line" | "hatched";
+  type?: "area" | "line" | "hatched" | "outline";
   id?: string;
   chartColor?: ChartColorKey; // custom: a fixed chart color, see chartColors.ts
   dim?: boolean;

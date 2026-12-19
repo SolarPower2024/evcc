@@ -156,12 +156,12 @@ export default {
 			type: Number,
 			default: 0,
 		},
+		// root circuit without meter, not passed on to children
+		noMeter: Boolean,
 		/** Grid peak limit in W, applies to the root circuit. */
 		peakLimit: Number,
 		/** The month's peak raised the limit above the configured value. */
 		peakLimitRaised: Boolean,
-		// root circuit without meter, not passed on to children
-		noMeter: Boolean,
 	},
 	data() {
 		return { ICON_SIZE, STATE_TEXT, STATE_FILL };
