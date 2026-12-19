@@ -345,8 +345,17 @@ func (site *Site) peakShavingConfigured() (bool, float64, float64) {
 }
 
 // lmGridChargeBlocked reports whether grid charging is refused until the user sets the
-// charge power the entity needs. A peak is not (the import limit already plans that).
+// charge power the entity or evcc's circuit check needs. A peak is not (the import limit
+// already plans that).
 func (site *Site) lmGridChargeBlocked() bool {
-	power, _ := site.lmBatteryChargePower()
-	return site.chargePowerControlled() && power <= 0
+	if site.chargePowerControlled() {
+		power, _ := site.lmBatteryChargePower()
+		return power <= 0
+	}
+
+	if !site.batteryCircuitManaged() {
+		return false
+	}
+	_, err := site.batteryGridChargePower()
+	return err != nil
 }

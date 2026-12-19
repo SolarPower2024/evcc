@@ -48,6 +48,7 @@ func phaseCurrentsLoadpoint(t *testing.T, phases int, min1p, max1p float64) *Loa
 		phases:              phases,
 		measuredPhases:      phases,
 		enabled:             true,
+		solarShare:          1,
 		status:              api.StatusC,
 		charger: struct {
 			*api.MockCharger
@@ -150,7 +151,7 @@ func TestPvScalePhasesCurrents1p(t *testing.T) {
 			sitePower := lp.chargePower - tc.available
 
 			// as pvMaxCurrent passes them: the limits of the active phases
-			got := lp.pvScalePhases(sitePower, lp.effectiveMinCurrent(), lp.effectiveMaxCurrent(), true)
+			got := lp.pvScalePhases(sitePower, 0, lp.effectiveMinCurrent(), lp.effectiveMaxCurrent(), true)
 			assert.Equal(t, tc.want, got)
 		})
 	}
@@ -299,7 +300,7 @@ func TestPvScalePhasesDelays(t *testing.T) {
 	scale := func(available float64) int {
 		t.Helper()
 		lp.chargePower = grid.CurrentToPower(lp.effectiveMinCurrent(), lp.ActivePhases())
-		return lp.pvScalePhases(lp.chargePower-available, lp.effectiveMinCurrent(), lp.effectiveMaxCurrent(), true)
+		return lp.pvScalePhases(lp.chargePower-available, 0, lp.effectiveMinCurrent(), lp.effectiveMaxCurrent(), true)
 	}
 
 	assert.Equal(t, 0, scale(6000), "timer starts")

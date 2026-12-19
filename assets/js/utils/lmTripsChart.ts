@@ -3,23 +3,40 @@
 
 import type { LmTripDetail, LmTripsDetail } from "@/types/evcc-lm";
 
-/** The echarts mark area of the absences: a light band with its label. */
+/**
+ * The position of a time on the chart's boundary axis (slot i covers i - 0.5 to i + 0.5), held
+ * at its ends. Bounds are the slot starts plus the end of the last slot.
+ */
+export function slotPosition(bounds: number[], time: number): number {
+  const next = bounds.findIndex((b) => b > time);
+  if (next === 0 || bounds.length < 2) return -0.5;
+  if (next < 0) return bounds.length - 1.5;
+  const from = bounds[next - 1] ?? 0;
+  const to = bounds[next] ?? from;
+  return next - 1.5 + (time - from) / (to - from);
+}
+
+/** The echarts mark area of the absences within the chart: a light band with its label. */
 export function tripMarkArea(
   trips: LmTripsDetail | undefined,
   label: (t: LmTripDetail) => string,
-  color: string
+  color: string,
+  position: (time: number) => number
 ): Record<string, unknown> {
-  const entries = trips?.entries || [];
+  const entries = (trips?.entries || [])
+    .map((t) => ({
+      name: label(t),
+      from: position(new Date(t.depart).getTime()),
+      to: position(new Date(t.return).getTime()),
+    }))
+    .filter((t) => t.to > t.from);
   if (!entries.length) return {};
   return {
     markArea: {
       silent: true,
       itemStyle: { color },
       label: { position: "insideTop", fontSize: 10, color: "inherit", opacity: 0.8 },
-      data: entries.map((t) => [
-        { xAxis: new Date(t.depart).getTime(), name: label(t) },
-        { xAxis: new Date(t.return).getTime() },
-      ]),
+      data: entries.map((t) => [{ xAxis: t.from, name: t.name }, { xAxis: t.to }]),
     },
   };
 }
@@ -55,33 +72,36 @@ export function tripRows(
  * The soc of the vehicle with what its trips use: the optimizer does not know that the car uses
  * energy while it is away (its goals after a return are raised instead), so its line stays up.
  * Each entry takes its percent off, spread over the absence and kept after the return; not below 0.
+ * Values are the soc at the bounds (slot starts plus the end of the last slot).
  */
 export function socWithTrips(
-  series: [number, number][],
+  values: number[],
+  bounds: number[],
   trips: LmTripsDetail | undefined
-): [number, number][] {
+): number[] {
   const entries = (trips?.entries || []).filter((t) => t.percent > 0);
-  if (!entries.length) return series;
+  if (!entries.length) return values;
   const spans = entries.map((t) => ({
     from: new Date(t.depart).getTime(),
     to: new Date(t.return).getTime(),
     percent: t.percent,
   }));
-  const first = series[0]?.[0] ?? 0;
-  return series.map(([time, soc]) => {
+  const first = bounds[0] ?? 0;
+  return values.map((soc, i) => {
+    const time = bounds[i] ?? first;
     let used = 0;
     for (const s of spans) {
       if (s.from < first || time <= s.from) continue;
       const part = s.to > s.from ? Math.min(1, (time - s.from) / (s.to - s.from)) : 1;
       used += s.percent * part;
     }
-    return [time, Math.max(0, soc - used)];
+    return Math.max(0, soc - used);
   });
 }
 
 /** The dashed line of the optimizer's own soc, without the trips, behind the line with them. */
 export function socWithoutTripsSeries(
-  series: [number, number][],
+  values: number[],
   trips: LmTripsDetail | undefined,
   color: string
 ): Record<string, unknown>[] {
@@ -89,8 +109,9 @@ export function socWithoutTripsSeries(
   return [
     {
       type: "line",
+      xAxisIndex: 1,
       z: 2,
-      data: series,
+      data: values.map((v, i) => [i - 0.5, v]),
       symbol: "none",
       silent: true,
       lineStyle: { color, width: 1, type: "dashed" },

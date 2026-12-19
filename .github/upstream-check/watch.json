@@ -25,7 +25,7 @@
     {
       "name": "Batterie-Netzladen am Stromkreis (Eingaben für evccs Prüfung)",
       "files": ["core/site_lm.go"],
-      "keywords": ["batteryChargeExceedsCircuit", "batteryMaxChargePower", "batteryCircuitManaged"],
+      "keywords": ["batteryChargeExceedsCircuit", "batteryGridChargePower", "batteryCircuitManaged"],
       "paths": ["core/circuit/", "core/site_battery.go"]
     },
     {
@@ -119,7 +119,6 @@
     {
       "name": "Monatsspitze aus dem Zähler des Hauptkreises (Hook in updateGridPeak)",
       "files": ["core/site_peak_circuit.go", "core/site_gridpeak.go", "core/metrics/grid_peak_custom.go"],
-      "prs": [35251],
       "keywords": ["DailyPeakEnergy", "updateGridPeak", "gridPeak"],
       "paths": ["core/metrics/"]
     },
@@ -209,7 +208,6 @@
     {
       "name": "Planleistung des Ladeplaners: Peak-Grenze, Kreise, Hausverbrauch (konzepte/2026-11-16-planer-leistungsgrenze.md)",
       "files": ["core/loadpoint_planpower.go", "core/site_planpower.go", "server/http_loadpoint_planpower.go", "assets/js/components/ChargingPlans/PlanPowerHint.vue"],
-      "prs": [35017],
       "keywords": ["PlanPower", "planPower", "EffectiveMaxPower", "powerReason"],
       "paths": ["core/loadpoint_plan.go", "core/loadpoint_effective.go", "server/http_loadpoint_handler.go", "core/planner/"]
     },

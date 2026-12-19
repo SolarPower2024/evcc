@@ -10,6 +10,7 @@ import (
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db/settings"
+	"github.com/evcc-io/evcc/tariff"
 )
 
 // peakResetAt returns the time of the last reset, zero without one
@@ -58,6 +59,18 @@ func (site *Site) ResetMonthPeak() error {
 	// limits out anew
 
 	return nil
+}
+
+// peakResetInSlot reports whether the month's peak was reset in the running quarter hour. That
+// one does not count for the peak, so its import so far takes nothing off the budget.
+func (site *Site) peakResetInSlot() bool {
+	at := site.peakResetAt()
+	if at.IsZero() {
+		return false
+	}
+
+	start := site.peak().clock.Now().Truncate(tariff.SlotDuration)
+	return at.After(start) && at.Before(start.Add(tariff.SlotDuration))
 }
 
 // gridPeakEnergy is the collector's DailyPeakEnergy, from the quarter hours since the reset

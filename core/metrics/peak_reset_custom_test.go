@@ -99,6 +99,19 @@ func TestDailyPeakEnergySinceCache(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, first, again)
 
+	// the next slot's query fails: the last known days remain, with the error
+	clock.Add(15 * time.Minute)
+	last, err := col.DailyPeakEnergySince(from, &cache)
+	assert.Error(t, err)
+	assert.Equal(t, first, last)
+
+	// another source in the same slot queries itself
+	other, err := NewCollector(Grid, "other", "", WithClock(clock))
+	require.NoError(t, err)
+	last, err = other.DailyPeakEnergySince(from, &cache)
+	assert.Error(t, err)
+	assert.Nil(t, last)
+
 	// another reset, another query
 	_, err = col.DailyPeakEnergySince(from.Add(time.Hour), &cache)
 	assert.Error(t, err)

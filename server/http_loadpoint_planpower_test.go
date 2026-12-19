@@ -53,7 +53,7 @@ func planPowerMock(t *testing.T) *loadpoint.MockAPI {
 	t.Helper()
 
 	lp := loadpoint.NewMockAPI(gomock.NewController(t))
-	lp.EXPECT().EffectiveMaxPower().Return(11040.0).AnyTimes()
+	lp.EXPECT().PlanMaxPower().Return(11040.0).AnyTimes()
 	lp.EXPECT().EffectivePlanTime().Return(time.Date(2026, 11, 17, 7, 0, 0, 0, time.UTC)).AnyTimes()
 	lp.EXPECT().EffectivePlanId().Return(1).AnyTimes()
 	lp.EXPECT().GetPlanGoal().Return(40.0, false).AnyTimes()
@@ -92,7 +92,7 @@ func TestPlanRoutesPlanPower(t *testing.T) {
 // TestPlanRouteOptimizerHasNoReason: the optimizer's own plan carries its own power
 func TestPlanRouteOptimizerHasNoReason(t *testing.T) {
 	lp := loadpoint.NewMockAPI(gomock.NewController(t))
-	lp.EXPECT().EffectiveMaxPower().Return(11040.0).AnyTimes()
+	lp.EXPECT().PlanMaxPower().Return(11040.0).AnyTimes()
 	lp.EXPECT().EffectivePlanTime().Return(time.Date(2026, 11, 17, 7, 0, 0, 0, time.UTC)).AnyTimes()
 	lp.EXPECT().EffectivePlanId().Return(1).AnyTimes()
 	lp.EXPECT().GetPlanGoal().Return(40.0, false).AnyTimes()

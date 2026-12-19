@@ -171,3 +171,29 @@ func TestGridPeakEnergyOneQuery(t *testing.T) {
 	_, err = site.gridPeakEnergy(col)
 	assert.NoError(t, err, "evcc's cache of the slot")
 }
+
+// TestResetMonthPeakSlotBudget: the running quarter hour does not count after the reset, so
+// what it imported before does not throttle the loads; the next one has its budget again
+func TestResetMonthPeakSlotBudget(t *testing.T) {
+	site, col, clk := resetSite(t)
+
+	// 5 min at 4 kW and 5 min at 40 kW
+	require.NoError(t, col.AddEnergy(nil, nil, 40000))
+	clk.Add(5 * time.Minute)
+	require.NoError(t, col.AddEnergy(nil, nil, 40000))
+
+	site.updateGridPeak()
+	require.Less(t, site.getGridPeakLimit(), site.GetGridPeakTarget(), "the budget is used up")
+
+	require.NoError(t, site.ResetMonthPeak())
+	site.updateGridPeak()
+	assert.Equal(t, 8000.0, site.GetGridPeakTarget())
+	assert.Equal(t, 8000.0, site.getGridPeakLimit())
+
+	clk.Add(5 * time.Minute)
+	require.NoError(t, col.AddEnergy(nil, nil, 40000))
+	clk.Add(5 * time.Minute)
+	require.NoError(t, col.AddEnergy(nil, nil, 40000))
+	site.updateGridPeak()
+	assert.Less(t, site.getGridPeakLimit(), site.GetGridPeakTarget())
+}

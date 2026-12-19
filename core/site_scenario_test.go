@@ -391,15 +391,11 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 
-	t.Run("unknown charge power, only an overload holds", func(t *testing.T) {
+	t.Run("unknown charge power does not start, as evcc", func(t *testing.T) {
 		sc := newScenario(t)
 		sc.site.peak().chargePower = 0 // nothing entered, meter reports no limits
 		wallbox := &scenarioLoad{title: "wallbox", power: 21000}
 		sc.withCircuit(22000, wallbox)
-		sc.cycle(20, 3000, 0)
-		assert.Equal(t, api.BatteryCharge, sc.mode())
-
-		wallbox.power = 22100
 		sc.cycle(20, 3000, 0)
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
@@ -530,33 +526,39 @@ func TestScenarioDynamicCharge(t *testing.T) {
 			name   string
 			off    bool // the fork's peak shaving
 			target float64
+			slot   float64 // budget of the running slot
 			steps  []step
 		}{
-			{"same limit", false, 5000, []step{
+			{"same limit", false, 5000, 5000, []step{
 				{"starts trimmed", 1000, 0, 3900, api.BatteryCharge, true},
 				{"goes on at the limit", 1000, 3900, 3900, api.BatteryCharge, false},
 				{"throttled", 2000, 3900, 2900, api.BatteryCharge, true},
 				{"settled", 2000, 2900, 2900, api.BatteryCharge, false},
 				{"less than the minimum left", 4600, 2900, 0, api.BatteryNormal, true},
 			}},
-			{"does not follow", false, 5000, []step{
+			{"does not follow", false, 5000, 5000, []step{
 				{"starts trimmed", 1000, 0, 3900, api.BatteryCharge, true},
 				{"throttled, not skipped twice in a row", 2000, 3900, 2900, api.BatteryCharge, false},
 				{"still at 3900 W", 2000, 3900, 0, api.BatteryHoldDischarge, true},
 				{"starts again", 2000, 0, 2900, api.BatteryCharge, true},
 				{"still at 3900 W again", 2000, 3900, 0, api.BatteryHoldDischarge, false},
 			}},
-			{"from discharging", true, 4500, []step{{"the discharge ends", 3000, -3000, 1400, api.BatteryCharge, true}}},
-			{"lower in evcc", false, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
-			{"peak shaving off", true, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
+			{"from discharging", true, 4500, 4500, []step{{"the discharge ends", 3000, -3000, 1400, api.BatteryCharge, true}}},
+			{"lower in evcc", false, 4500, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
+			{"slot budget below the target", true, 8000, 4500, []step{
+				{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true},
+				{"settled", 1000, 3400, 3400, api.BatteryCharge, false},
+				{"gives way alone", 2000, 3400, 2400, api.BatteryCharge, true},
+			}},
+			{"peak shaving off", true, 4500, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				sc := newScenario(t)
 				sc.withDynamicCharge()
 				home := &scenarioLoad{title: "home"}
 				sc.withCircuit(0, home)
-				sc.circuit.SetPeakLimiter(gridPeakLimiter{sc.site})
-				sc.site.gridPeakTarget = tc.target
+				sc.circuit.SetPeakLimiter(gridPeakLimiter(sc.site.GetGridPeakTarget), gridPeakLimiter(sc.site.getGridPeakLimit))
+				sc.site.gridPeakTarget, sc.site.gridPeakLimit = tc.target, tc.slot
 				sc.site.peak().enabled = !tc.off
 
 				for _, st := range tc.steps {

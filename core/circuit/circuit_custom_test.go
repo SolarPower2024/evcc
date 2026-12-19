@@ -80,3 +80,18 @@ func TestOverPowerNotNotified(t *testing.T) {
 	assert.True(t, seen("over current detected: 20A", 5*time.Second), "no message for over current")
 	assert.False(t, seen("7000W", 100*time.Millisecond), "no message for over power")
 }
+
+type fixedLimit float64
+
+func (l fixedLimit) MaxConsumptionPower() *float64 { return new(float64(l)) }
+
+// ControlMaxPower follows the budget of the running quarter hour, EffectiveMaxPower does not
+func TestControlMaxPower(t *testing.T) {
+	c, err := New(util.NewLogger("test"), "test", 0, 10000, nil, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 10000.0, c.ControlMaxPower())
+
+	c.SetPeakLimiter(fixedLimit(8000), fixedLimit(4000))
+	assert.Equal(t, 8000.0, c.EffectiveMaxPower())
+	assert.Equal(t, 4000.0, c.ControlMaxPower())
+}

@@ -209,7 +209,7 @@ func (m *Manager) startCap(c api.Circuit, self Load, old float64, isPower bool) 
 		reservePower, reserveCurrent := levelReserve(list, level)
 
 		if isPower {
-			if limit := level.EffectiveMaxPower(); limit > 0 && reservePower > 0 {
+			if limit := MaxPower(level); limit > 0 && reservePower > 0 {
 				res = min(res, old+limit-level.GetChargePower()-reservePower)
 			}
 		} else {

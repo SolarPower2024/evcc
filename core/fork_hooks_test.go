@@ -31,13 +31,13 @@ var forkHooks = []struct {
 	{"core/site.go", "Site.updateLoadpoints", []string{"meteredPower"}},
 	{"core/site.go", "Site.updatePower", []string{"eegEffectivePrice"}},
 	{"core/site_battery.go", "Site.updateBatteryMode", []string{"lmGateBatteryMode"}},
-	{"core/site_battery.go", "Site.batteryMaxChargePower", []string{"batteryStartPower"}},
+	{"core/site_battery.go", "Site.batteryGridChargePower", []string{"batteryStartPower"}},
 	{"core/site_battery.go", "Site.batteryChargeExceedsCircuit", []string{"batteryGiveWay"}},
 	{"core/site_battery.go", "Site.batteryChargeExceedsCircuit", []string{"lmBatteryPhases"}},
-	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy", "fastLiftsPeak"}},
+	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy", "fastLiftsPeak", "peakResetInSlot"}},
 	{"core/metrics/stats.go", "dailyPeakEnergy", []string{"since"}},
 	{"core/metrics/db_flow.go", "accumulateSlots", []string{"eegFlowPrice"}},
-	{"core/metrics/db_flow.go", "sinkSlots", []string{"eegStockPrice"}},
+	{"core/metrics/db_flow.go", "sinkSlotsUnsplit", []string{"eegStockPrice"}},
 	{"core/metrics/db_flow.go", "batStock.charge", []string{"eegCharge"}},
 	{"core/metrics/db_flow.go", "batStock.discharge", []string{"batEntity"}},
 	{"core/metrics/daily.go", "deleteDaily", []string{"deleteEegDaily"}},
@@ -101,7 +101,7 @@ var forkUiHooks = []struct {
 	{"core/site/api.go", []string{"CustomAPI // custom"}},
 	{"templates/definition/charger/homeassistant-switch.yaml", []string{"# custom: power drawn when on", "name: ratedpower"}},
 	{"assets/js/views/Optimize.vue", []string{"<EegFeedInNote", "EegFeedInNote, // custom", "trips: d.trips, // custom"}},
-	{"assets/js/components/Optimize/SocChart.vue", []string{"...tripMarkArea(", "tripAtGoal(this.entry.trips", "trips?: LmTripsDetail; // custom", "socWithTrips(this.socSeries, this.entry.trips)", "...socWithoutTripsSeries("}},
+	{"assets/js/components/Optimize/SocChart.vue", []string{"...tripMarkArea(", "tripAtGoal(entry.trips", "trips?: LmTripsDetail; // custom", "socWithTrips(this.socValues(entry), this.bounds, entry.trips)", "...socWithoutTripsSeries("}},
 	{"assets/js/components/Optimize/BatteryConfigurationTable.vue", []string{"<TripRaisedHint", "components: { TripRaisedHint }"}},
 	{"assets/js/components/Vehicles/SettingsModal.vue", []string{"<LmVehicleTripFields", "LmVehicleTripFields }, // custom"}},
 	{"assets/js/components/Tariff/TariffChart.vue", []string{"<TariffAbsences", "TariffAbsences, // custom", "absent: slot.absent", "absences: { type: Array"}},
@@ -426,6 +426,7 @@ var forkHookCounts = []struct {
 	min            int
 }{
 	{"core/loadpoint.go", "Loadpoint.fastChargingPhases", "effectiveMinCurrentFor", 2},
+	{"core/site_gridpeak.go", "Site.updateGridPeak", "gridPeakCollector", 2},
 	{"core/loadpoint.go", "Loadpoint.fastChargingPhases", "circuitAllowsPhases", 2},
 	{"core/loadpoint.go", "Loadpoint.boostPower", "effectiveMinCurrentFor", 2},
 }

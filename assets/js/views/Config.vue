@@ -632,7 +632,7 @@
 					@changed="subTariffChanged"
 				/>
 				<TelemetryModal :is-sponsor="isSponsor" :telemetry="telemetry" />
-				<OptimizerModal :is-sponsor="isSponsor" />
+				<OptimizerModal :is-sponsor="isSponsor" :self-hosted="optimizerSelfHosted" />
 				<McpModal />
 				<DiscoveryModal />
 				<LmConfigModals /><!-- custom: see core/lm/README.md -->
@@ -665,7 +665,7 @@
 					:yamlSource="eebus?.yamlSource"
 					@changed="loadDirty"
 				/>
-				<OcppModal :ocpp="ocpp" :stationTitles="stationTitles" />
+				<OcppModal :ocpp="ocpp" :forwarder="ocppforwarder" :stationTitles="stationTitles" />
 				<OcppForwarderModal @changed="loadDirty" />
 				<BackupRestoreModal v-bind="backupRestoreProps" />
 				<SecurityModal :auth-disabled="authDisabled" />
@@ -1312,7 +1312,8 @@ export default defineComponent({
 			if (exportLimit > 0) {
 				result["exportLimit"] = { value: exportLimit };
 			}
-			if (this.gridPeakLimit) {
+			// fast charging suspends the target
+			if (this.gridPeakLimit && store.state?.gridPeakTarget) {
 				result["peakLimit"] = {
 					value: this.gridPeakLimit,
 					warning: this.gridPeakLimitRaised,
@@ -1393,6 +1394,9 @@ export default defineComponent({
 		ocpp() {
 			return store.state?.ocpp;
 		},
+		ocppforwarder() {
+			return store.state?.ocppforwarder;
+		},
 		telemetry() {
 			return store.state?.telemetry;
 		},
@@ -1401,6 +1405,9 @@ export default defineComponent({
 		},
 		eebus() {
 			return store.state?.eebus;
+		},
+		optimizerSelfHosted(): boolean {
+			return !!store.state?.optimizerSelfHosted;
 		},
 		optimizerTags(): DeviceTags {
 			if (!store.state?.optimizer) return { configured: { value: false } };

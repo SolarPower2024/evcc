@@ -117,6 +117,22 @@ func TestPlanPower(t *testing.T) {
 		assert.Equal(t, "circuit", reason)
 	})
 
+	t.Run("capped by evcc already", func(t *testing.T) {
+		site, _ := planSite(t)
+		site.updatePlanPower()
+
+		power, reason := planPowerLoadpoint(t, site).PlanPower(7000)
+		assert.Equal(t, 7000.0, power)
+		assert.Equal(t, "circuit", reason)
+
+		setPeakLimit(site, 7000)
+		site.updatePlanPower()
+
+		power, reason = planPowerLoadpoint(t, site).PlanPower(7000)
+		assert.Equal(t, 7000.0, power)
+		assert.Equal(t, "peak", reason, "evcc's cap is the peak limit")
+	})
+
 	t.Run("below the minimum power", func(t *testing.T) {
 		site, _ := planSite(t)
 		setPeakLimit(site, 1000)

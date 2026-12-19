@@ -370,6 +370,10 @@ func (site *Site) batteryCircuitOver() bool {
 	}
 
 	maxPower, maxCurrent := site.circuit.EffectiveMaxPower(), site.circuit.GetMaxCurrent()
+	if site.chargePowerControlled() {
+		// the setpoint follows the budget of the running quarter hour too, see batteryChargeSetpoint
+		maxPower = lm.MaxPower(site.circuit)
+	}
 
 	return maxPower > 0 && site.circuit.GetChargePower() > maxPower ||
 		maxCurrent > 0 && site.circuit.GetMaxPhaseCurrent() > maxCurrent
@@ -414,8 +418,8 @@ func (site *Site) batteryChargeSetpoint() float64 {
 		power = min(power, headroom)
 	}
 
-	// the same limit in evcc's circuit check, on the circuit's meter
-	if target := site.GetGridPeakTarget(); target > 0 && site.batteryCircuitManaged() {
+	// the same limit in evcc's circuit check with the quarter hour's budget, on the circuit's meter
+	if target := site.getGridPeakLimit(); target > 0 && site.batteryCircuitManaged() {
 		others := site.circuit.GetChargePower() + site.state().battery.Power // without the battery
 		power = min(power, target-others-peakChargeMargin)
 	}

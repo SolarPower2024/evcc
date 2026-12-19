@@ -12,8 +12,8 @@ import (
 )
 
 // The expected grid charge power set in the ui goes before the battery meters' limits in
-// evcc's circuit check (hook in batteryMaxChargePower).
-func TestBatteryMaxChargePowerSetting(t *testing.T) {
+// evcc's circuit check (hook in batteryGridChargePower).
+func TestBatteryGridChargePowerSetting(t *testing.T) {
 	bat := &struct {
 		scenarioBattery
 		api.BatteryPowerLimiter
@@ -23,10 +23,14 @@ func TestBatteryMaxChargePowerSetting(t *testing.T) {
 		batteryMeters: []config.Device[api.Meter]{config.NewStaticDevice(config.Named{Name: "bat"}, api.Meter(bat))},
 	}
 
-	assert.Equal(t, 5000.0, site.batteryMaxChargePower(), "evcc: the meters")
+	p, err := site.batteryGridChargePower()
+	require.NoError(t, err)
+	assert.Equal(t, 5000.0, p, "evcc: the meters")
 
 	site.peak().chargePower = 3000
-	assert.Equal(t, 3000.0, site.batteryMaxChargePower(), "set in the ui")
+	p, err = site.batteryGridChargePower()
+	require.NoError(t, err)
+	assert.Equal(t, 3000.0, p, "set in the ui")
 }
 
 // currentMeter is a circuit meter with phase currents
