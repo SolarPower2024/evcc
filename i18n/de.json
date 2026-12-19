@@ -361,10 +361,10 @@
       "meterGrid": "Netz",
       "moveHere": "Hierhin verschieben",
       "notAssigned": "Nicht zugeordnet",
-      "peakLimit": "Netzbezugslimit",
-      "restartRequired": "Neustart erforderlich.",
       "selectAssign": "Stromkreis antippen, um {title} zuzuordnen.",
       "selectMove": "Stromkreis antippen, um {title} zu verschieben, oder den Bereich unten, um die Zuordnung zu entfernen.",
+      "peakLimit": "Netzbezugslimit",
+      "restartRequired": "Neustart erforderlich.",
       "title": "Lastmanagement",
       "usableMeters": "Verwendbare Zählerreferenzen"
     },

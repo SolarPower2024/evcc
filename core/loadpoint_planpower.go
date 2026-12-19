@@ -8,7 +8,7 @@ import "time"
 // leave, so the plan starts early enough; EffectiveMaxPower stays as is.
 //
 // PlanPower returns that power and what limits it: "peak", "circuit" or "". It
-// never goes below the minimum power. Without a site (tests), limits or circuits
+// never goes below the minimum power, unless evcc's cap is lower. Without a site (tests), limits or circuits
 // maxPower is returned unchanged. Call it without the loadpoint's lock.
 // Why: wiki fork/plan-power.md, „Ladeplaner mit Planleistung“.
 func (lp *Loadpoint) PlanPower(maxPower float64) (float64, string) {
