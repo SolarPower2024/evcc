@@ -289,20 +289,6 @@ func (site *Site) updateSnowAuto(now time.Time) {
 	}()
 }
 
-// snowAutoRun fetches the weather and turns the switch on for enough new snow
-func (site *Site) snowAutoRun(now time.Time) {
-	if !site.GetSnowAuto() {
-		return
-	}
-
-	lat, lon, ok := site.updateSnowAvailable()
-	if !ok {
-		return
-	}
-
-	site.snowAutoFetch(now, lat, lon)
-}
-
 // snowAutoFetch fetches the weather for the location and turns the switch on
 // for enough new snow
 func (site *Site) snowAutoFetch(now time.Time, lat, lon float64) {

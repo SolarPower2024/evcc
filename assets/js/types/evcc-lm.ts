@@ -408,11 +408,6 @@ export interface Gap {
   groups: GapEnergy[];
 }
 
-/** The gaps of a time range, see core/metrics/gap_fill_custom.go. */
-export interface GapFillSummary {
-  gaps: Gap[];
-}
-
 // Absences and trips of a vehicle, see core/lm/README.md (absences and trips)
 
 export type LmTripOccasion = "work" | "shopping" | "leisure" | "trip" | "other";

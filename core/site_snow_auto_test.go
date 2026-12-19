@@ -26,6 +26,20 @@ const snowTirolData = "testdata/open-meteo-snow-tirol.json"
 
 var snowTirolSnowEnd = time.Date(2026, 1, 25, 21, 45, 0, 0, time.UTC)
 
+// snowAutoRun is the update without its goroutine: it fetches the weather and turns the switch on for enough new snow
+func (site *Site) snowAutoRun(now time.Time) {
+	if !site.GetSnowAuto() {
+		return
+	}
+
+	lat, lon, ok := site.updateSnowAvailable()
+	if !ok {
+		return
+	}
+
+	site.snowAutoFetch(now, lat, lon)
+}
+
 func snowAt(day, hour, min int) time.Time {
 	return time.Date(2026, 1, day, hour, min, 0, 0, time.UTC)
 }
