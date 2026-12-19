@@ -739,12 +739,25 @@ func (l lmFixedLimit) MaxConsumptionPower() *float64 {
 }
 
 // TestPrioritiesSeeTheGridPeakTarget: over evcc's limit on a circuit without a
-// max power of its own the lower load goes first, the higher one keeps its power
+// max power of its own, the target or the running slot's budget below it, the lower load goes
+// first, the higher one keeps its power
 func TestPrioritiesSeeTheGridPeakTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		target, slot lmFixedLimit
+	}{
+		{"target", 6000, 6000},
+		{"slot budget", 20000, 6000},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testPrioritiesSeeTheGridPeak(t, tc.target, tc.slot) })
+	}
+}
+
+func testPrioritiesSeeTheGridPeak(t *testing.T, target, slot lmFixedLimit) {
 	const carPower = 4140 // 6 A on three phases
 
 	s := newIdleSetup(t, 0, 1000)
-	s.circuit.SetPeakLimiter(lmFixedLimit(6000), nil)
+	s.circuit.SetPeakLimiter(target, slot)
 
 	s.high.status = api.StatusC
 	s.high.offeredCurrent = 6

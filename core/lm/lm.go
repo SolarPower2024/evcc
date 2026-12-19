@@ -216,13 +216,22 @@ func (m *Manager) below(entries []entry, level api.Circuit, prio int, self Load,
 	return power, current
 }
 
+// maxPower returns the power limit the circuit's check goes by, including the budget of the
+// running quarter hour; a circuit without that (tests) has its effective limit
+func maxPower(c api.Circuit) float64 {
+	if c, ok := c.(interface{ ControlMaxPower() float64 }); ok {
+		return c.ControlMaxPower()
+	}
+	return c.EffectiveMaxPower()
+}
+
 // headroom returns the power and current still free on the circuit, the
 // tightest level of its parent chain. Unlimited levels do not count.
 func headroom(c api.Circuit) (float64, float64) {
 	power, current := math.Inf(1), math.Inf(1)
 
 	for ; c != nil; c = c.GetParent() {
-		if m := c.EffectiveMaxPower(); m > 0 {
+		if m := maxPower(c); m > 0 {
 			power = min(power, m-c.GetChargePower())
 		}
 		if m := c.GetMaxCurrent(); m > 0 {
@@ -243,7 +252,7 @@ func (m *Manager) relief(entries []entry, c api.Circuit, prio int, self Load, se
 	for level := c; level != nil; level = level.GetParent() {
 		lowerPower, lowerCurrent := m.below(entries, level, prio, self, selfPower, selfCurrent)
 
-		if limit := level.EffectiveMaxPower(); limit > 0 {
+		if limit := maxPower(level); limit > 0 {
 			power = min(power, limit-level.GetChargePower()-freePower+lowerPower)
 		}
 		if limit := level.GetMaxCurrent(); limit > 0 {
