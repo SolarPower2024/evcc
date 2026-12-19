@@ -242,6 +242,7 @@ func (site *Site) batteryChargeExceedsCircuit() bool {
 		site.log.ERROR.Printf("battery mode: don't start charging: %v", err)
 		return true
 	}
+	chargePower = site.batteryStartPower(chargePower) // custom: the setpoint of a charge power entity, see core/site_lm.go
 	if chargePower == 0 {
 		return false
 	}
@@ -280,10 +281,6 @@ func batteryGridChargeExempt(meter api.Meter) bool {
 // batteryGridChargePower returns the summed grid charge power of the not exempt batteries that can be grid charged, error if any is unknown.
 // Per battery the grid charge power is used if configured, otherwise the charge power limit.
 func (site *Site) batteryGridChargePower() (float64, error) {
-	if p := site.batteryStartPower(); p > 0 { // custom: expected grid charge power, see core/site_lm.go
-		return p, nil
-	}
-
 	var res float64
 	for _, dev := range site.batteryMeters {
 		meter := dev.Instance()

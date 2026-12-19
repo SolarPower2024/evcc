@@ -32,9 +32,7 @@ const (
 	PeakShavingWindowSource         = "peakShavingWindowSource"       // who measures the 15 minute window: evcc or ha, see core/site_peak_window.go
 	PeakShavingWindowSwitch         = "peakShavingWindowSwitch"       // optional Home Assistant switch of the window
 	PeakShavingActive               = "peakShavingActive"
-	PeakShavingChargePower          = "peakShavingChargePower"
 	PeakShavingChargePowerEffective = "peakShavingChargePowerEffective"
-	PeakShavingChargePowerSource    = "peakShavingChargePowerSource"
 	PeakShavingPower                = "peakShavingPower"
 	PeakShavingWindowAvg            = "peakShavingWindowAvg"
 	PeakShavingAllowed              = "peakShavingAllowed"        // grid power allowed for the rest of the window

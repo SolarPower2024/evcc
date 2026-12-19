@@ -177,7 +177,7 @@ func TestBatteryChargeSetpoint(t *testing.T) {
 
 	s := site.peak()
 	setPeakLimit(site, 5000)
-	s.chargePower = 6250
+	setGridChargePower(site, 6250)
 	externalControl(s)
 
 	tc := []struct {
@@ -203,7 +203,7 @@ func TestBatteryChargeSetpoint(t *testing.T) {
 	}
 
 	// without any charge power to go by, nothing is charged
-	s.chargePower = 0
+	setGridChargePower(site, 0)
 	s.enabled = false
 	assert.Equal(t, 0.0, site.batteryChargeSetpoint())
 }
@@ -494,7 +494,7 @@ func TestChargeSetpointWindowBudget(t *testing.T) {
 	s := site.peak()
 	s.enabled = true
 	setPeakLimit(site, 3500)
-	s.chargePower = 1800
+	setGridChargePower(site, 1800)
 	externalControl(s)
 
 	spikeThenHouse(site, clk)
@@ -512,7 +512,7 @@ func TestChargeSetpointWindowBudget(t *testing.T) {
 	// the charge power is trimmed to the room under the window's allowed power
 	s.chargePause = time.Time{}
 	s.demand = 100
-	s.chargePower = 6250
+	setGridChargePower(site, 6250)
 	assert.False(t, site.peakPausesGridCharge())
 	assert.Equal(t, 733.0, site.batteryChargeSetpoint(), "833 - 100 W")
 }
@@ -524,7 +524,7 @@ func TestChargeSetpointWindowBudgetAboveLimit(t *testing.T) {
 	s := site.peak()
 	s.enabled = true
 	setPeakLimit(site, 3500)
-	s.chargePower = 6250
+	setGridChargePower(site, 6250)
 	externalControl(s)
 
 	site.setPeakGridEnergy(nil, true)
@@ -550,7 +550,7 @@ func TestChargeSetpointWindowStale(t *testing.T) {
 	s := site.peak()
 	s.enabled = true
 	setPeakLimit(site, 3500)
-	s.chargePower = 1800
+	setGridChargePower(site, 1800)
 	externalControl(s)
 
 	spikeThenHouse(site, clk)

@@ -25,7 +25,7 @@
     {
       "name": "Batterie-Netzladen am Stromkreis (Eingaben für evccs Prüfung)",
       "files": ["core/site_lm.go"],
-      "keywords": ["batteryChargeExceedsCircuit", "batteryGridChargePower", "batteryCircuitManaged"],
+      "keywords": ["batteryChargeExceedsCircuit", "batteryGridChargePower", "BatteryGridChargeLimiter", "batteryCircuitManaged"],
       "paths": ["core/circuit/", "core/site_battery.go"]
     },
     {

@@ -208,7 +208,7 @@
         "optimizer": "Der Optimizer plant das Laden",
         "peak": "Pausiert wegen Lastspitze",
         "peakUntil": "Pausiert bis {time} nach einer Lastspitze",
-        "setup": "Pausiert: Angaben zur Batterie fehlen (Lastmanagement-Details)"
+        "setup": "Pausiert: Ladeleistung fehlt, in der Batterie eintragen"
       },
       "enable": "Hausbatterie abhängig vom Ladestand aus dem Netz laden.",
       "off": "Inaktiv",
@@ -653,21 +653,15 @@
       "titleEdit": "Netzzähler bearbeiten"
     },
     "gridcharge": {
-      "chargePowerEffective": "Verwendet wird:",
-      "chargePowerHelp": "Muss beim Start ganz in den Hauptstromkreis (mit Zähler) passen. Mit Entität auch die Obergrenze der Vorgabe. 0 = aus der Batteriekonfiguration.",
-      "chargePowerLabel": "Erwartete Netzladeleistung",
-      "chargePowerUnknown": "nicht ermittelbar, Netzladen bleibt gesperrt",
+      "chargePowerEffective": "Erwartete Netzladeleistung:",
+      "chargePowerHint": "Einstellen bei der Batterie: „Netzladeleistung“ (falls vorhanden), sonst maximale Lade- und Entladeleistung (beide). Der Wert muss beim Start ganz in den Hauptstromkreis (mit Zähler) passen und ist mit Entität die Obergrenze der Vorgabe. Ohne Wert bleibt das Netzladen mit Entität oder Zähler am Hauptstromkreis aus.",
+      "chargePowerUnknown": "unbekannt",
       "description": "Mit Entität für die Ladeleistung regelt evcc sie laufend unter die Peak-Grenze, ohne wird nur ein- und ausgeschaltet. Bei vollem Hauptstromkreis wartet die Batterie.",
       "entityHelp": "Erhält die erlaubte Ladeleistung in W, 0 = nicht laden, passend zu Min, Max und Schritt der Entität. Leer = Ein/Aus.",
       "entityInvalid": "Entität konnte nicht gesetzt werden.",
       "entityLabel": "Entität für die Ladeleistung",
       "marstekHint": "Bei Marstek nötig, damit evcc beim Netzladen auf manuell schaltet.",
-      "setpoint": "Aktuelle Vorgabe:",
-      "source": {
-        "setting": "hier eingetragen",
-        "meter": "aus der Batteriekonfiguration",
-        "unknown": "unbekannt"
-      }
+      "setpoint": "Aktuelle Vorgabe:"
     },
     "hems": {
       "changeConfirm": "Bestehende Konfiguration wird gelöscht. Fortfahren?",

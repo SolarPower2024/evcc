@@ -15,7 +15,7 @@ const (
 	gridBlockedOptimizer = "optimizer" // the optimizer in automatic mode decides
 	gridBlockedMeter     = "meter"     // no grid meter values, the demand is unknown
 	gridBlockedPeak      = "peak"      // a demand peak, without until while it lasts
-	gridBlockedSetup     = "setup"     // charge power entity without a known charge power
+	gridBlockedSetup     = "setup"     // the charge power is unknown, for the entity or evcc's circuit check
 	gridBlockedCircuit   = "circuit"   // not enough power left on the circuit or below the peak limit
 )
 

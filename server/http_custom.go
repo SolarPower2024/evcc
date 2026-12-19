@@ -52,7 +52,6 @@ var customConfigRoutes = []string{
 	"peakshavingprotsoc", "peakshavingprotsocdelete",
 	"peakshavingwindow", "peakshavingwindowswitch", "peakshavingwindowswitchdelete",
 	"peakshavingchargeentity", "peakshavingchargeentitydelete",
-	"peakshavingchargepower",
 	"batterygridchargemode",
 	"peakreset", "lmeventsclear", "lmguardcount", "lmguardrelease",
 	"gapfillauto",
@@ -260,7 +259,6 @@ func customSiteRoutes(site site.API) map[string]route {
 		"peakshavingwindowswitchdelete":       {"DELETE", "/peakshavingwindowswitch", stringHandler(site.SetPeakShavingWindowSwitch, site.GetPeakShavingWindowSwitch)},
 		"peakshavingchargeentity":             {"POST", "/peakshavingchargeentity/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetPeakShavingChargeEntity, site.GetPeakShavingChargeEntity)},
 		"peakshavingchargeentitydelete":       {"DELETE", "/peakshavingchargeentity", stringHandler(site.SetPeakShavingChargeEntity, site.GetPeakShavingChargeEntity)},
-		"peakshavingchargepower":              {"POST", "/peakshavingchargepower/{value:[0-9.]+}", floatHandler(site.SetPeakShavingChargePower, site.GetPeakShavingChargePower)},
 	}
 }
 

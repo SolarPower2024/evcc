@@ -141,7 +141,7 @@ func TestPlanRoom(t *testing.T) {
 		before, _ := site.planRoom(time.Time{}, 3)
 
 		site.peak().reserve = 80
-		site.peak().chargePower = 3000
+		setGridChargePower(site, 3000)
 		site.peak().shaving = true
 		site.updatePlanPower()
 		after, _ := site.planRoom(time.Time{}, 3)

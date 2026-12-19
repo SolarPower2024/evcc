@@ -116,11 +116,13 @@ func finish(req *optimizer.OptimizationInput, batteries []optimizerBattery) {
 	}
 }
 
-// capacityMeter is a battery meter that only knows its capacity
-type capacityMeter struct{ kWh float64 }
+// capacityMeter is a battery meter that only knows its capacity and grid charge power
+type capacityMeter struct{ kWh, gridCharge float64 }
 
 func (m capacityMeter) CurrentPower() (float64, error) { return 0, nil }
 func (m capacityMeter) Capacity() (float64, error)     { return m.kWh, nil }
+
+func (m capacityMeter) GetGridChargePower() (float64, error) { return m.gridCharge, nil }
 
 // scenarioSettings are the fork's settings of a scenario
 type scenarioSettings struct {
@@ -141,7 +143,6 @@ func (s scenarioSettings) site() *Site {
 		setPeakShaving(site, s.limit, s.reserve)
 		site.peak().demand = s.peakDemand
 	}
-	site.peak().chargePower = s.chargePower
 	if s.chargeEntity {
 		site.peak().chargeSet = func(float64) error { return nil }
 	}
@@ -157,8 +158,10 @@ func (s scenarioSettings) site() *Site {
 
 	if s.withBatteryMeters {
 		site.batteryMeters = []config.Device[api.Meter]{
-			config.NewStaticDevice(config.Named{Name: "bat"}, api.Meter(capacityMeter{scenarioCapacity / 1e3})),
+			config.NewStaticDevice(config.Named{Name: "bat"}, api.Meter(capacityMeter{scenarioCapacity / 1e3, s.chargePower})),
 		}
+	} else {
+		setGridChargePower(site, s.chargePower)
 	}
 	return site
 }

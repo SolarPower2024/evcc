@@ -26,7 +26,20 @@ import (
 
 // scenarioBattery is a controllable battery recording the modes it is set to
 type scenarioBattery struct {
-	modes []api.BatteryMode
+	modes      []api.BatteryMode
+	gridCharge float64 // evcc's grid charge power in W, 0 = unknown
+}
+
+func (b *scenarioBattery) GetGridChargePower() (float64, error) { return b.gridCharge, nil }
+
+func (b *scenarioBattery) setGridCharge(power float64) { b.gridCharge = power }
+
+// setGridChargePower sets the grid charge power of the site's battery, adding one if it has none
+func setGridChargePower(site *Site, power float64) {
+	if len(site.batteryMeters) == 0 {
+		site.batteryMeters = []config.Device[api.Meter]{config.NewStaticDevice(config.Named{Name: "bat"}, api.Meter(&scenarioBattery{}))}
+	}
+	site.batteryMeters[0].Instance().(interface{ setGridCharge(float64) }).setGridCharge(power)
 }
 
 func (b *scenarioBattery) CurrentPower() (float64, error) { return 0, nil }
@@ -90,7 +103,7 @@ func newScenario(t *testing.T) *scenario {
 	s := site.peak()
 	s.clock = clock.NewMock() // stands still at the start of a window, so its allowed power is the limit
 	s.enabled = true
-	s.chargePower = 6250
+	setGridChargePower(site, 6250)
 	setPeakLimit(site, 5000)
 
 	// the external peak control against a fake Home Assistant, as the battery types use it
@@ -133,12 +146,7 @@ func (m *scenarioMeter) Currents() (float64, float64, float64, error) {
 
 // withCircuit puts the battery and the loads on a metered main circuit
 func (sc *scenario) withCircuit(maxPower float64, loads ...*scenarioLoad) {
-	sc.withCircuitLimits(0, maxPower, loads...)
-}
-
-// withCircuitLimits is withCircuit with a current limit as well
-func (sc *scenario) withCircuitLimits(maxCurrent, maxPower float64, loads ...*scenarioLoad) {
-	c, err := circuit.New(util.NewLogger("test"), "test", maxCurrent, maxPower, &scenarioMeter{sc}, 0)
+	c, err := circuit.New(util.NewLogger("test"), "test", 0, maxPower, &scenarioMeter{sc}, 0)
 	require.NoError(sc.t, err)
 
 	sc.circuit = c
@@ -348,15 +356,9 @@ func TestScenarioPriceGridCharge(t *testing.T) {
 }
 
 // TestScenarioCircuitOnOff: evcc's circuit check decides a battery that is switched on
-// and off, there is no hold-off and the wallbox does not give way
+// and off, there is no hold-off and the wallbox does not give way; the check itself is
+// evcc's TestBatteryGridChargeCircuit, the phases are in TestBatteryChargeCircuitPhases
 func TestScenarioCircuitOnOff(t *testing.T) {
-	t.Run("fits", func(t *testing.T) {
-		sc := newScenario(t)
-		sc.withCircuit(22000, &scenarioLoad{title: "wallbox", power: 7000})
-		assert.True(t, sc.cycle(20, 3000, 0))
-		assert.Equal(t, api.BatteryCharge, sc.mode())
-	})
-
 	t.Run("does not fit", func(t *testing.T) {
 		sc := newScenario(t)
 		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
@@ -388,54 +390,6 @@ func TestScenarioCircuitOnOff(t *testing.T) {
 		// over the limit
 		wallbox.power = 7100
 		sc.cycle(21, 3000, -6250)
-		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-	})
-
-	t.Run("unknown charge power does not start, as evcc", func(t *testing.T) {
-		sc := newScenario(t)
-		sc.site.peak().chargePower = 0 // nothing entered, meter reports no limits
-		wallbox := &scenarioLoad{title: "wallbox", power: 21000}
-		sc.withCircuit(22000, wallbox)
-		sc.cycle(20, 3000, 0)
-		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-	})
-
-	t.Run("no circuit, unknown charge power does not block", func(t *testing.T) {
-		sc := newScenario(t)
-		sc.site.peak().chargePower = 0
-		assert.True(t, sc.cycle(20, 3000, 0))
-		assert.Equal(t, api.BatteryCharge, sc.mode())
-	})
-}
-
-// TestScenarioCircuitCurrent verifies that battery grid charging respects a
-// circuit's current limit when its power limit leaves room or is not set: a
-// 35 A fuse, the battery's 6250 W draw 9.06 A per phase on three phases
-func TestScenarioCircuitCurrent(t *testing.T) {
-	t.Run("fits", func(t *testing.T) {
-		sc := newScenario(t)
-		sc.withCircuitLimits(35, 0, &scenarioLoad{title: "wallbox", power: 11000, current: 16})
-		sc.cycle(20, 3000, 0)
-		assert.Equal(t, api.BatteryCharge, sc.mode())
-	})
-
-	t.Run("current full, power free", func(t *testing.T) {
-		sc := newScenario(t)
-		sc.withCircuitLimits(35, 50000, &scenarioLoad{title: "wallbox", power: 20700, current: 30})
-
-		// 30 A + 9.06 A > 35 A
-		sc.cycle(20, 3000, 0)
-		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-	})
-
-	t.Run("one phase battery", func(t *testing.T) {
-		sc := newScenario(t)
-		one := 1.0
-		sc.site.lms().adv.Phases = &one
-		sc.withCircuitLimits(35, 0, &scenarioLoad{title: "wallbox", power: 6900, current: 10})
-
-		// 10 A + 27.2 A on one phase > 35 A, on three phases it would fit
-		sc.cycle(20, 3000, 0)
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 }
@@ -617,7 +571,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 	t.Run("unknown charge power: no charging", func(t *testing.T) {
 		sc := newScenario(t)
 		sc.withDynamicCharge()
-		sc.site.peak().chargePower = 0
+		setGridChargePower(sc.site, 0)
 
 		assert.False(t, sc.cycle(20, 1000, 0))
 		assert.Equal(t, 0.0, val(sc.charge))
@@ -653,15 +607,6 @@ func TestScenarioSettingsValidation(t *testing.T) {
 		{0, false}, {5, true}, {95, true}, {100, false},
 	} {
 		assert.Equal(t, tc.ok, site.SetPeakShavingReserve(tc.soc) == nil, "reserve %.0f", tc.soc)
-	}
-
-	for _, tc := range []struct {
-		power float64
-		ok    bool
-	}{
-		{-1, false}, {0, true}, {6250, true}, {20000, true}, {20001, false},
-	} {
-		assert.Equal(t, tc.ok, site.SetPeakShavingChargePower(tc.power) == nil, "charge power %.0f", tc.power)
 	}
 
 	// start 20 / stop 80

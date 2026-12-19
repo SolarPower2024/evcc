@@ -104,7 +104,7 @@ func TestGridChargeBlockedCircuit(t *testing.T) {
 
 func TestGridChargeBlockedSetup(t *testing.T) {
 	sc := newScenario(t)
-	sc.site.peak().chargePower = 0 // unknown charge power
+	setGridChargePower(sc.site, 0) // unknown charge power
 
 	// switched on and off there is nothing to set
 	assert.True(t, sc.cycle(20, 1000, 0))

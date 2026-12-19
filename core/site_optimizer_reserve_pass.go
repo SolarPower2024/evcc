@@ -39,7 +39,7 @@ type lmPlan struct {
 }
 
 func (site *Site) newLmPlan(bat optimizer.BatteryConfig, share float32) lmPlan {
-	power, _ := site.lmBatteryChargePower()
+	power := site.lmBatteryChargePower()
 	if power <= 0 {
 		// the battery's own maximum is no plant-wide power: it is scaled by share
 		power = float64(bat.CMax)

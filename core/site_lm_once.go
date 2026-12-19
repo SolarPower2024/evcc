@@ -232,7 +232,7 @@ func (site *Site) batteryGridChargeOnceActive() bool {
 // onceRequiredDuration is how long charging from soc to the target takes at the
 // grid charge power with the charging losses the optimizer assumes, 0 if unknown
 func (site *Site) onceRequiredDuration(target, soc float64) time.Duration {
-	power, _ := site.lmBatteryChargePower()
+	power := site.lmBatteryChargePower()
 	capacity := site.batteryCapacityKWh()
 	if power <= 0 || capacity <= 0 {
 		return 0

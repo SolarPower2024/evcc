@@ -348,9 +348,8 @@ func (site *Site) peakShavingConfigured() (bool, float64, float64) {
 // charge power the entity or evcc's circuit check needs. A peak is not (the import limit
 // already plans that).
 func (site *Site) lmGridChargeBlocked() bool {
-	if site.chargePowerControlled() {
-		power, _ := site.lmBatteryChargePower()
-		return power <= 0
+	if site.chargePowerControlled() && site.lmBatteryChargePower() <= 0 {
+		return true
 	}
 
 	if !site.batteryCircuitManaged() {

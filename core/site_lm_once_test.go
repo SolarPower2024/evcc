@@ -34,7 +34,7 @@ func newOnceSite(t *testing.T, soc float64) *Site {
 		batteryMeters: []config.Device[api.Meter]{config.NewStaticDevice(config.Named{Name: "bat"}, api.Meter(&capacityBattery{kWh: 10}))},
 	}
 	setBatterySoc(site, soc)
-	site.peak().chargePower = 5000
+	setGridChargePower(site, 5000)
 	return site
 }
 

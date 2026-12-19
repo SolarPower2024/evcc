@@ -44,27 +44,6 @@
 			{{ $t("config.gridcharge.marstekHint") }}
 		</p>
 
-		<FormRow
-			id="gridChargePower"
-			:label="$t('config.gridcharge.chargePowerLabel')"
-			:help="$t('config.gridcharge.chargePowerHelp')"
-			optional
-		>
-			<div class="input-group">
-				<input
-					id="gridChargePower"
-					v-model="chargePower"
-					type="number"
-					min="0"
-					step="1"
-					class="form-control"
-					placeholder="0"
-					data-testid="gridcharge-power"
-				/>
-				<span class="input-group-text">W</span>
-			</div>
-		</FormRow>
-
 		<!-- evcc's circuit check counts the battery on them, see core/site_lm.go -->
 		<FormRow
 			id="lmAdvanced-phases"
@@ -86,6 +65,9 @@
 		<p class="mb-1" :class="dynamic && chargeUnknown ? 'text-danger' : 'text-muted'">
 			<strong>{{ $t("config.gridcharge.chargePowerEffective") }}</strong>
 			{{ effectiveText }}
+		</p>
+		<p class="small text-muted" data-testid="gridcharge-power-hint">
+			{{ $t("config.gridcharge.chargePowerHint") }}
 		</p>
 		<p v-if="dynamic" class="mb-0 text-muted">
 			<strong>{{ $t("config.gridcharge.setpoint") }}</strong>
@@ -133,11 +115,9 @@ export default {
 			saving: false,
 			error: "",
 			entity: "",
-			chargePower: 0,
 			phases: 3,
 			mode: "both",
 			initialEntity: "",
-			initialChargePower: 0,
 			initialPhases: 3,
 			initialMode: "both",
 		};
@@ -146,13 +126,9 @@ export default {
 		changed() {
 			return (
 				this.entity.trim() !== this.initialEntity ||
-				this.normalizedChargePower !== this.initialChargePower ||
 				this.phases !== this.initialPhases ||
 				this.mode !== this.initialMode
 			);
-		},
-		normalizedChargePower() {
-			return Math.max(0, Math.round(Number(this.chargePower) || 0));
 		},
 		// price needs a dynamic tariff; a stored price stays selectable
 		modeOptions() {
@@ -173,20 +149,9 @@ export default {
 		},
 		effectiveText() {
 			if (this.chargeUnknown) {
-				return this.$t(
-					this.dynamic
-						? "config.gridcharge.chargePowerUnknown"
-						: "config.gridcharge.source.unknown"
-				);
+				return this.$t("config.gridcharge.chargePowerUnknown");
 			}
-			const watt = this.fmtW(
-				store.state?.peakShavingChargePowerEffective ?? 0,
-				this.POWER_UNIT.W
-			);
-			const source = this.$t(
-				`config.gridcharge.source.${store.state?.peakShavingChargePowerSource ?? "unknown"}`
-			);
-			return `${watt} (${source})`;
+			return this.fmtW(store.state?.peakShavingChargePowerEffective ?? 0, this.POWER_UNIT.W);
 		},
 		setpointText() {
 			return this.fmtW(store.state?.peakShavingChargeSetpoint ?? 0, this.POWER_UNIT.W);
@@ -195,15 +160,12 @@ export default {
 	methods: {
 		reset() {
 			const entity = store?.state?.peakShavingChargeEntity || "";
-			const power = store?.state?.peakShavingChargePower || 0;
 			const phases = store?.state?.lmAdvanced?.phases ?? 3;
 			const mode = gridChargeMode(store?.state?.batteryGridChargeMode);
 			this.saving = false;
 			this.error = "";
 			this.entity = entity;
 			this.initialEntity = entity;
-			this.chargePower = power;
-			this.initialChargePower = power;
 			this.phases = phases;
 			this.initialPhases = phases;
 			this.mode = mode;
@@ -218,14 +180,6 @@ export default {
 				if (this.mode !== this.initialMode) {
 					await api.post(`batterygridchargemode/${this.mode}`);
 					this.initialMode = this.mode;
-				}
-
-				// the power next: the entity can be rejected, the power cannot
-				if (this.normalizedChargePower !== this.initialChargePower) {
-					await api.post(
-						`peakshavingchargepower/${encodeURIComponent(this.normalizedChargePower)}`
-					);
-					this.initialChargePower = this.normalizedChargePower;
 				}
 
 				if (this.phases !== this.initialPhases) {

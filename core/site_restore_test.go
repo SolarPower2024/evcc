@@ -150,7 +150,6 @@ func TestRestoreOutOfRange(t *testing.T) {
 	}{
 		{"reserve 0", keys.PeakShavingReserve, "0", (*Site).restorePeakSettings, (*Site).GetPeakShavingReserve},
 		{"reserve 100", keys.PeakShavingReserve, "100", (*Site).restorePeakSettings, (*Site).GetPeakShavingReserve},
-		{"charge power", keys.PeakShavingChargePower, "-5", (*Site).restorePeakSettings, (*Site).GetPeakShavingChargePower},
 		{"guard 600", keys.LmShedGuard, "600", (*Site).restoreLmGuard, func(s *Site) float64 { return float64(s.GetLmShedGuard()) }},
 		{"phases 2", keys.LmAdvanced, `{"phases":2}`, (*Site).restoreLmAdvanced, func(s *Site) float64 { return float64(s.lmBatteryPhases()) }},
 		{"soc start >= stop", keys.BatterySocGridChargeStart, "90", (*Site).restoreLmSettings, (*Site).GetBatterySocGridChargeStart},
@@ -199,7 +198,6 @@ func TestRestoreLiveValuesUnchanged(t *testing.T) {
 	setPeakLimit(site, 3500)
 
 	settings.SetString(keys.PeakShavingReserve, "20")
-	settings.SetString(keys.PeakShavingChargePower, "1800")
 	settings.SetString(keys.BatterySocGridChargeStart, "15")
 	settings.SetString(keys.BatterySocGridChargeStop, "20")
 	settings.SetString(keys.LmAdvanced, `{"phases":1}`)
@@ -211,7 +209,6 @@ func TestRestoreLiveValuesUnchanged(t *testing.T) {
 
 	assert.Equal(t, 3500.0, site.GetPeakShavingLimit())
 	assert.Equal(t, 20.0, site.GetPeakShavingReserve())
-	assert.Equal(t, 1800.0, site.GetPeakShavingChargePower())
 	assert.Equal(t, 15.0, site.GetBatterySocGridChargeStart())
 	assert.Equal(t, 20.0, site.GetBatterySocGridChargeStop())
 	assert.Equal(t, 1, site.lmBatteryPhases())

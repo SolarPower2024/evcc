@@ -11,26 +11,53 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The expected grid charge power set in the ui goes before the battery meters' limits in
-// evcc's circuit check (hook in batteryGridChargePower).
-func TestBatteryGridChargePowerSetting(t *testing.T) {
-	bat := &struct {
-		scenarioBattery
-		api.BatteryPowerLimiter
-	}{BatteryPowerLimiter: &mockBatteryPowerLimiter{charge: 5000, discharge: 5000}}
-	site := &Site{
-		log:           util.NewLogger("test"),
-		batteryMeters: []config.Device[api.Meter]{config.NewStaticDevice(config.Named{Name: "bat"}, api.Meter(bat))},
+// limitedBattery has evcc's grid charge power and charge power limits
+type limitedBattery struct {
+	scenarioBattery
+	api.BatteryPowerLimiter
+}
+
+// plainBattery has charge power limits only
+type plainBattery struct {
+	api.Meter
+	api.BatteryPowerLimiter
+}
+
+// The expected charge power is evcc's: the grid charge power, else the charge power limit, the
+// last good value on a failed read.
+func TestLmBatteryChargePower(t *testing.T) {
+	limits := &mockBatteryPowerLimiter{charge: 5000, discharge: 5000}
+	site := func(m ...api.Meter) *Site {
+		res := &Site{log: util.NewLogger("test")}
+		for i, m := range m {
+			res.batteryMeters = append(res.batteryMeters, config.NewStaticDevice(config.Named{Name: string(rune('a' + i))}, m))
+		}
+		return res
 	}
 
-	p, err := site.batteryGridChargePower()
-	require.NoError(t, err)
-	assert.Equal(t, 5000.0, p, "evcc: the meters")
+	both := &limitedBattery{scenarioBattery{gridCharge: 1800}, limits}
+	plain := &plainBattery{&scenarioBattery{}, limits}
 
-	site.peak().chargePower = 3000
-	p, err = site.batteryGridChargePower()
-	require.NoError(t, err)
-	assert.Equal(t, 3000.0, p, "set in the ui")
+	assert.Zero(t, site().lmBatteryChargePower())
+	assert.Equal(t, 1800.0, site(both).lmBatteryChargePower(), "grid charge power first")
+	assert.Equal(t, 5000.0, site(plain).lmBatteryChargePower(), "charge power limit")
+	assert.Equal(t, 6800.0, site(both, plain).lmBatteryChargePower())
+}
+
+// evcc's circuit check gets the setpoint trimmed to the peak limit with a charge power entity,
+// else evcc's power (hook in batteryChargeExceedsCircuit).
+func TestBatteryStartPower(t *testing.T) {
+	sc := newScenario(t)
+	assert.Equal(t, 6250.0, sc.site.batteryStartPower(6250), "switched on and off")
+
+	sc.withDynamicCharge()
+	sc.site.peak().demand = 1000
+	assert.Equal(t, 4000.0, sc.site.batteryStartPower(6250), "5000 - 1000 W")
+
+	assert.Equal(t, 3000.0, sc.site.batteryStartPower(3000), "another battery is exempt: only the share of the circuit check")
+
+	sc.site.peak().demand = 4900
+	assert.Equal(t, 6250.0, sc.site.batteryStartPower(6250), "no setpoint: evcc's power, never 0 = nothing to check")
 }
 
 // currentMeter is a circuit meter with phase currents
@@ -61,7 +88,7 @@ func TestBatteryChargeCircuitPhases(t *testing.T) {
 
 			site := newScenario(t).site
 			site.circuit = c
-			site.peak().chargePower = 1800
+			setGridChargePower(site, 1800)
 			if tc.phases > 0 {
 				site.lms().adv.Phases = &tc.phases
 			}

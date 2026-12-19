@@ -215,13 +215,6 @@ func (site *Site) lmBatteryPhases() int {
 	return lm.DefaultPhases
 }
 
-// charge power sources, reported to the ui so the assumed value is not invisible
-const (
-	chargePowerSourceSetting = "setting" // entered in the ui
-	chargePowerSourceMeter   = "meter"   // the battery meters' maxchargepower
-	chargePowerSourceUnknown = "unknown" // nothing to go by
-)
-
 // keepRead returns v, or the last good value of key when the read failed, so a
 // single failed read does not count as 0. The bool is false without a good read.
 func (site *Site) keepRead(key string, v float64, err error) (float64, bool) {
@@ -241,29 +234,27 @@ func (site *Site) keepRead(key string, v float64, err error) (float64, bool) {
 	return last, ok
 }
 
-// lmBatteryChargePower returns the power the battery is expected to draw while
-// grid charging, and where that number came from. It has to be an assumption, as
-// the draw can only be measured once charging runs. A meter only reports limits
-// when both maxchargepower and maxdischargepower are set.
-func (site *Site) lmBatteryChargePower() (float64, string) {
-	if p := site.GetPeakShavingChargePower(); p > 0 {
-		return p, chargePowerSourceSetting
-	}
-
+// lmBatteryChargePower returns the power the batteries are expected to draw while grid
+// charging, 0 = unknown: per battery evcc's grid charge power, else its charge power limit
+// (a meter only reports limits when both maxchargepower and maxdischargepower are set).
+// evcc's batteryGridChargePower leaves out exempt batteries, the setpoint needs them too.
+func (site *Site) lmBatteryChargePower() float64 {
 	var res float64
 	for _, dev := range site.batteryMeters {
-		if m, ok := api.Cap[api.BatteryPowerLimiter](dev.Instance()); ok {
-			charge, _, err := m.GetPowerLimits()
-			charge, _ = site.keepRead("charge:"+dev.Config().Name, charge, err)
-			res += charge
+		var power float64
+		var err error
+		if m, ok := api.Cap[api.BatteryGridChargeLimiter](dev.Instance()); ok {
+			power, err = m.GetGridChargePower()
+		} else if m, ok := api.Cap[api.BatteryPowerLimiter](dev.Instance()); ok {
+			power, _, err = m.GetPowerLimits()
+		} else {
+			continue
 		}
+		power, _ = site.keepRead("charge:"+dev.Config().Name, power, err)
+		res += max(power, 0)
 	}
 
-	if res > 0 {
-		return res, chargePowerSourceMeter
-	}
-
-	return 0, chargePowerSourceUnknown
+	return res
 }
 
 //
@@ -393,23 +384,26 @@ const minGridChargePower = 500.0
 const peakChargeMargin = 100.0
 
 // batteryStartPower is the charge power evcc's circuit check needs room for: the setpoint
-// trimmed to the peak limit with an entity, else the expected power; 0 = not set.
-func (site *Site) batteryStartPower() float64 {
+// trimmed to the peak limit with an entity, at most evcc's power (the batteries that are
+// not exempt), else evcc's power.
+func (site *Site) batteryStartPower(power float64) float64 {
 	if site.chargePowerControlled() {
-		return site.batteryChargeSetpoint()
+		if p := site.batteryChargeSetpoint(); p > 0 {
+			return min(p, power)
+		}
 	}
 
-	return site.GetPeakShavingChargePower()
+	return power
 }
 
 // batteryChargeSetpoint returns the grid charge power for a battery whose charge
 // power is set through an entity: the expected charge power, trimmed to what fits
 // below the peak limit, the fork's and the one in evcc's circuit check; 0 when less than the minimum is left.
 func (site *Site) batteryChargeSetpoint() float64 {
-	power, _ := site.lmBatteryChargePower()
+	power := site.lmBatteryChargePower()
 	if power <= 0 {
 		site.lms().warnOnce.Do(func() {
-			site.log.WARN.Println("battery grid charge: power unknown, set it under Lastmanagement-Details → Batterie or configure the battery's maxchargepower - grid charging stays off until then")
+			site.log.WARN.Println("battery grid charge: power unknown, set the battery's grid charge power (or its maximum charge and discharge power) - grid charging stays off until then")
 		})
 		return 0
 	}

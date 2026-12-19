@@ -157,7 +157,6 @@ var customRouteSamples = map[string]string{
 	"peakshavingwindowswitchdelete":       "/peakshavingwindowswitch",
 	"peakshavingchargeentity":             "/peakshavingchargeentity/input_number.charge",
 	"peakshavingchargeentitydelete":       "/peakshavingchargeentity",
-	"peakshavingchargepower":              "/peakshavingchargepower/4000",
 	"peakshavingevents":                   "/peakshaving/events",
 	"peakreset":                           "/peakreset",
 	"lmeventsclear":                       "/lmevents",
@@ -218,7 +217,6 @@ func TestCustomRoutesMatch(t *testing.T) {
 	assert.Equal(t, 10, site.GetLmShedGuard())
 	assert.Equal(t, 7000.0, site.GetPeakShavingLimit())
 	assert.Equal(t, 40.0, site.GetPeakShavingReserve())
-	assert.Equal(t, 4000.0, site.GetPeakShavingChargePower())
 	assert.Equal(t, "marstek", site.GetPeakShavingBatteryType())
 	// the detection is on by default: the route turned it off
 	// (the snow switch is not checked, see core: TestSnowAutoHandOff)

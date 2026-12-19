@@ -208,7 +208,7 @@
         "optimizer": "The optimizer plans charging",
         "peak": "Paused because of a demand peak",
         "peakUntil": "Paused until {time} after a demand peak",
-        "setup": "Paused: battery settings missing (load management details)"
+        "setup": "Paused: charge power missing, set it in the battery"
       },
       "enable": "Charge the home battery from the grid based on its state of charge.",
       "off": "Inactive",
@@ -653,21 +653,15 @@
       "titleEdit": "Edit Grid Meter"
     },
     "gridcharge": {
-      "chargePowerEffective": "In use:",
-      "chargePowerHelp": "Must fit the main circuit (with meter) completely when charging starts. With an entity also the cap of the setpoint. 0 = from the battery config.",
-      "chargePowerLabel": "Expected grid charge power",
-      "chargePowerUnknown": "unknown, grid charging stays blocked",
+      "chargePowerEffective": "Expected grid charge power:",
+      "chargePowerHint": "Set it in the battery: “Grid charge power” (if offered), otherwise maximum charge and discharge power (both). The value must fit the main circuit (with meter) completely when charging starts and is the cap of the setpoint with an entity. Without a value, grid charging stays off with an entity or a meter on the main circuit.",
+      "chargePowerUnknown": "unknown",
       "description": "With a charge power entity, evcc keeps adjusting it below the peak limit, without one charging is only switched on and off. On a full main circuit the battery waits.",
       "entityHelp": "Receives the allowed charge power in W, 0 = don't charge, fitted to the entity's min, max and step. Empty = on/off.",
       "entityInvalid": "Could not set the entity.",
       "entityLabel": "Charge power entity",
       "marstekHint": "Needed for Marstek so evcc switches to manual while grid charging.",
-      "setpoint": "Current setpoint:",
-      "source": {
-        "setting": "entered here",
-        "meter": "from the battery configuration",
-        "unknown": "unknown"
-      }
+      "setpoint": "Current setpoint:"
     },
     "hems": {
       "changeConfirm": "Existing configuration will be deleted. Continue?",

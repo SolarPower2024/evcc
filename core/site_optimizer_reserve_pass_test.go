@@ -602,13 +602,20 @@ func TestLmGridChargeBlocked(t *testing.T) {
 	site.peak().chargeSet = func(float64) error { return nil }
 	assert.True(t, site.lmGridChargeBlocked(), "entity with unknown charge power")
 
-	site.peak().chargePower = 5000
+	setGridChargePower(site, 5000)
 	assert.False(t, site.lmGridChargeBlocked(), "known charge power")
 
 	// on and off at a metered circuit: evcc's check needs the power too
 	sc := newScenario(t)
 	sc.withCircuit(22000)
 	assert.False(t, sc.site.lmGridChargeBlocked())
-	sc.site.peak().chargePower = 0
+	setGridChargePower(sc.site, 0)
 	assert.True(t, sc.site.lmGridChargeBlocked())
+
+	// entity: evcc's check refuses with one of two batteries unknown
+	sc.withDynamicCharge()
+	sc.site.batteryMeters = append(sc.site.batteryMeters, config.NewStaticDevice(config.Named{Name: "second"}, api.Meter(&scenarioBattery{gridCharge: 5000})))
+	assert.True(t, sc.site.lmGridChargeBlocked())
+	setGridChargePower(sc.site, 3000)
+	assert.False(t, sc.site.lmGridChargeBlocked())
 }

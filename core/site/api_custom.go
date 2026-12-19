@@ -117,8 +117,6 @@ type CustomAPI interface {
 	SetPeakShavingWindowSwitch(string) error
 	GetPeakShavingChargeEntity() string
 	SetPeakShavingChargeEntity(string) error
-	GetPeakShavingChargePower() float64
-	SetPeakShavingChargePower(float64) error
 	GetPeakShavingReserve() float64
 	SetPeakShavingReserve(float64) error
 }

@@ -45,10 +45,9 @@ type peakState struct {
 	out   sync.Mutex // a write to an output against swapping that output
 	clock clock.Clock
 
-	enabled     bool    // peak shaving switch
-	limit       float64 // grid peak limit in W
-	reserve     float64 // soc below which the battery is reserved for peaks
-	chargePower float64 // assumed grid charge power in W, 0 = derive it
+	enabled bool    // peak shaving switch
+	limit   float64 // grid peak limit in W
+	reserve float64 // soc below which the battery is reserved for peaks
 
 	resetAt        time.Time        // the month's peak was reset then, see site_peak_reset.go
 	resetPeak      float64          // the highest quarter hour since then in W, what the battery's limit takes
@@ -164,11 +163,6 @@ func (site *Site) restorePeakSettings() {
 		s.mu.Unlock()
 	}
 
-	if v, ok := restoreFloat(site.log, keys.PeakShavingChargePower, validPeakChargePower); ok {
-		s.mu.Lock()
-		s.chargePower = v
-		s.mu.Unlock()
-	}
 	if v, err := settings.String(keys.PeakShavingChargeEntity); err == nil {
 		s.mu.Lock()
 		s.chargeEntity = v
@@ -380,27 +374,22 @@ func (site *Site) publishPeakSettings() {
 	s := site.peak()
 
 	s.mu.Lock()
-	enabled, limit, reserve, charge := s.enabled, s.limit, s.effectiveReserve(), s.chargePower
+	enabled, limit, reserve := s.enabled, s.limit, s.effectiveReserve()
 	chargeEntity := s.chargeEntity
 	s.mu.Unlock()
 
 	site.publish(keys.PeakShaving, enabled)
 	site.publish(keys.PeakShavingLimit, limit)
 	site.publish(keys.PeakShavingReserve, reserve)
-	site.publish(keys.PeakShavingChargePower, charge)
 	site.publish(keys.PeakShavingChargeEntity, chargeEntity)
 
 	site.publishOmniSettings()
 	site.publishChargePower()
 }
 
-// publishChargePower reports the charge power actually in use and where it came
-// from, so the assumption evcc's circuit check makes is visible in the ui
+// publishChargePower reports the grid charge power in use, so the ui shows it
 func (site *Site) publishChargePower() {
-	effective, source := site.lmBatteryChargePower()
-
-	site.publish(keys.PeakShavingChargePowerEffective, effective)
-	site.publish(keys.PeakShavingChargePowerSource, source)
+	site.publish(keys.PeakShavingChargePowerEffective, site.lmBatteryChargePower())
 }
 
 // peakFreeValue returns the value signalling unrestricted discharge
@@ -1075,40 +1064,6 @@ func (site *Site) chargePowerControlled() bool {
 	return s.chargeSet != nil
 }
 
-// GetPeakShavingChargePower returns the assumed grid charge power, 0 = derived
-func (site *Site) GetPeakShavingChargePower() float64 {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.chargePower
-}
-
-// SetPeakShavingChargePower sets the assumed grid charge power in W. Zero falls
-// back to the battery meters' maxchargepower.
-func (site *Site) SetPeakShavingChargePower(power float64) error {
-	if err := validPeakChargePower(power); err != nil {
-		return err
-	}
-
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := s.chargePower != power
-	s.chargePower = power
-	s.mu.Unlock()
-
-	if changed {
-		site.log.DEBUG.Println("set peak shaving charge power:", power)
-		settings.SetFloat(keys.PeakShavingChargePower, power)
-		site.publish(keys.PeakShavingChargePower, power)
-		site.publishChargePower()
-	}
-
-	return nil
-}
-
 func (site *Site) GetPeakShavingLimit() float64 {
 	s := site.peak()
 
@@ -1130,14 +1085,6 @@ func validPeakLimit(limit float64) error {
 func validPeakReserve(soc float64) error {
 	if soc <= 0 || soc >= 100 {
 		return fmt.Errorf("invalid reserve soc: %.0f", soc)
-	}
-	return nil
-}
-
-// validPeakChargePower checks the assumed grid charge power
-func validPeakChargePower(power float64) error {
-	if power < 0 || power > maxPeakLimit {
-		return fmt.Errorf("charge power must be between 0 and %.0fW", maxPeakLimit)
 	}
 	return nil
 }
