@@ -34,7 +34,7 @@ var forkHooks = []struct {
 	{"core/site_battery.go", "Site.batteryGridChargePower", []string{"batteryStartPower"}},
 	{"core/site_battery.go", "Site.batteryChargeExceedsCircuit", []string{"batteryGiveWay"}},
 	{"core/site_battery.go", "Site.batteryChargeExceedsCircuit", []string{"lmBatteryPhases"}},
-	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy", "fastLiftsPeak"}},
+	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy", "fastLiftsPeak", "peakResetInSlot"}},
 	{"core/metrics/stats.go", "dailyPeakEnergy", []string{"since"}},
 	{"core/metrics/db_flow.go", "accumulateSlots", []string{"eegFlowPrice"}},
 	{"core/metrics/db_flow.go", "sinkSlotsUnsplit", []string{"eegStockPrice"}},

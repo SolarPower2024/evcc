@@ -130,7 +130,8 @@ but never twice in a row
 setpoint is 0 and evcc holds the battery, so a Marstek gets no charge request
 either (`gridChargeGate` in `core/site_lm.go`, `TestCircuitHoldsMarstek`). Without
 a known charge power grid charging through the entity stays off and a warning is
-logged once; without an entity evcc then only checks for an overload.
+logged once; without an entity evcc does not start it either with a meter on the main
+circuit.
 
 The card *Batterie* (config, *Lastmanagement-Details*) opens a dialog with two
 closed groups, each saving on its own: *Netzladen* (*Netzladen nach*, charge power
@@ -519,12 +520,13 @@ The circuit meter's counter is also recorded per 15 minute slot by the collector
 `grid-peak` of its own group `gridpeak`, which is in no balance, flow or
 group of the energy page (`TestGridPeakInNoBalance`); another circuit meter
 starts a fresh recording, also after a restart (`gridPeakMeter`). evcc's monthly
-peak (evcc PR 35251, taken in ahead of its release as one commit, inert until a
-limit is set) reads it: a hook in `updateGridPeak` (`core/site_gridpeak.go`) takes
-the collector from `site.gridPeakCollector()` (the circuit meter's, else the grid
-meter's) instead of the grid meter's (`TestGridPeakReadsCircuitMeter`). The
-priorities read a circuit's `EffectiveMaxPower`, so they see that limit and the
-HEMS limit as well (`TestPrioritiesSeeTheGridPeakTarget`).
+peak (evcc PR 35251, inert until a limit is set) reads it: two hooks in `updateGridPeak`
+(`core/site_gridpeak.go`) take the collector from `site.gridPeakCollector()` (the circuit
+meter's, else the grid meter's) instead of the grid meter's, for the peak
+(`TestGridPeakReadsCircuitMeter`) and for the budget of the running slot
+(`TestGridPeakSlotBudgetFromCircuitMeter`). The
+priorities read the limit evcc's `ValidatePower` goes by (`ControlMaxPower`), so they
+see that limit, the budget of the running slot and the HEMS limit as well (`TestPrioritiesSeeTheGridPeakTarget`).
 
 A counter coarser than 0.01 kWh or updating less often than every 30 s delays the
 cut by the counter lag; the value from the window end then only counts in the
@@ -1611,6 +1613,10 @@ limit and without circuits the plan power is the maximum power, nothing changes;
 the same where the room is above the wall box (20 A at the main circuit are
 13.8 kW).
 
+evcc's `PlanMaxPower` (evcc PR 35017) already keeps to the power limits of the circuits,
+the HEMS limit and the peak target. The fork adds what it leaves out: the home draw, the
+circuits' currents and the reason shown in the preview.
+
 `Loadpoint.GetPlanRequiredDuration` takes the plan power (one hook, before its
 lock), so the planner, the plan preview, the optimizer's fixed load, the
 deadline check count alike. Since evcc 0.321 late charging is no fixed home draw
@@ -1618,8 +1624,8 @@ of the optimizer any more, so the fork no longer caps it. `EffectiveMaxPower` st
 as it is: control, the optimizer's `CMax` and the site read it too. evcc's
 planner knows one power, not one per slot: a night low and a day high home draw
 is a mean over the window. Known gaps: evcc's choice of the next plan of a
-vehicle (`nextActivePlan`, under the loadpoint's lock) still counts with the
-maximum power, it only orders plans; several loadpoints under one limit each get
+vehicle (`nextActivePlan`, under the loadpoint's lock) counts with evcc's
+`PlanMaxPower`, without the home draw, it only orders plans; several loadpoints under one limit each get
 the whole room.
 
 Files: `core/site_planpower.go` (cache of the site per cycle: peak limit, main
@@ -1853,7 +1859,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryStartPower` in `batteryGridChargePower`, `lmBatteryPhases` and `batteryGiveWay` in `batteryChargeExceedsCircuit` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
-| `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak` in `updateGridPeak` | [11](#11-peak-shaving) |
+| `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak`, `peakResetInSlot` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
 | `core/metrics/daily.go` | `deleteEegDaily` in `deleteDaily` (`TestEegSummaryDaily`, `watch.json`) | [15](#15-energy-community-eeg) |
 | `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulateSlots` (`TestEegFlowPrice*`, `watch.json`); `eegStockPrice` in `sinkSlotsUnsplit`, `eegCharge` and `batEntity` in `flowSlot`, `batStock.charge` and `batStock.discharge` (`TestEegStockPrice*`, `TestEegFlowPriceBattery`) | [15](#15-energy-community-eeg) |
@@ -1899,7 +1905,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `assets/js/components/ChargingPlans/PlansSettings.vue`, `assets/js/components/ChargingPlans/Preview.vue`, `assets/js/components/Tariff/TariffChart.vue` | `TripsSummary`, `TariffAbsences`, `absent` | [25](#25-absences-and-trips) |
 | `assets/js/components/Vehicles/SettingsModal.vue` | `LmVehicleTripFields` | [25](#25-absences-and-trips) |
 | `assets/js/components/Optimize/SocChart.vue`, `assets/js/components/Optimize/BatteryConfigurationTable.vue`, `assets/js/views/Optimize.vue` | trips in `SocChart`, `TripRaisedHint` | [25](#25-absences-and-trips) |
-| `core/circuit/circuit_test.go`, `core/loadpoint_circuit_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them (peak limit column, circuit calls of `core/lm`, month peak, tag with a v) | [Tests](#tests) |
+| `core/loadpoint_circuit_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them (circuit calls of `core/lm`, month peak, tag with a v) | [Tests](#tests) |
 | `i18n/de.json`, `i18n/en.json` | added texts only | |
 
 ## Own files

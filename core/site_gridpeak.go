@@ -40,6 +40,8 @@ func (site *Site) updateGridPeak() {
 		return lp != nil && lp.GetMode() == api.ModeNow && fastLiftsPeak(lp) // custom: not for a heater, see core/site_peak_fast.go
 	})
 
+	resetInSlot := site.peakResetInSlot() // custom: see core/site_peak_reset.go
+
 	site.Lock()
 	var target float64
 	if baseline := site.gridPeakBaseline; baseline > 0 && !fast {
@@ -48,7 +50,7 @@ func (site *Site) updateGridPeak() {
 	limit := target
 
 	// a slot that imported above target so far must stay below it for the rest to keep its average
-	if c := site.gridPeakCollector(); c != nil && target > 0 { // custom: the main circuit's meter if it has one, see core/site_peak_circuit.go
+	if c := site.gridPeakCollector(); c != nil && target > 0 && !resetInSlot { // custom: the main circuit's meter if it has one, see core/site_peak_circuit.go
 		if energy, elapsed, ok := c.SlotEnergy(); ok {
 			// floor the time left, the loadpoints need it to follow
 			remaining := max(tariff.SlotDuration-elapsed, gridPeakLag)
