@@ -545,7 +545,11 @@ func TestScenarioDynamicCharge(t *testing.T) {
 			}},
 			{"from discharging", true, 4500, 4500, []step{{"the discharge ends", 3000, -3000, 1400, api.BatteryCharge, true}}},
 			{"lower in evcc", false, 4500, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
-			{"slot budget below the target", true, 8000, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
+			{"slot budget below the target", true, 8000, 4500, []step{
+				{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true},
+				{"settled", 1000, 3400, 3400, api.BatteryCharge, false},
+				{"gives way alone", 2000, 3400, 2400, api.BatteryCharge, true},
+			}},
 			{"peak shaving off", true, 4500, 4500, []step{{"trimmed to it", 1000, 0, 3400, api.BatteryCharge, true}}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {

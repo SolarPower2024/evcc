@@ -370,6 +370,10 @@ func (site *Site) batteryCircuitOver() bool {
 	}
 
 	maxPower, maxCurrent := site.circuit.EffectiveMaxPower(), site.circuit.GetMaxCurrent()
+	if site.chargePowerControlled() {
+		// the setpoint follows the budget of the running quarter hour too, see batteryChargeSetpoint
+		maxPower = lm.MaxPower(site.circuit)
+	}
 
 	return maxPower > 0 && site.circuit.GetChargePower() > maxPower ||
 		maxCurrent > 0 && site.circuit.GetMaxPhaseCurrent() > maxCurrent
