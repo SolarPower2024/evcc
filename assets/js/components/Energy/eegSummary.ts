@@ -148,17 +148,14 @@ export function eegRing(
 
 interface StatContext {
   flows: Flow[];
-  gridImport: number; // kWh, metered
   cost?: FlowCost;
   t: Translate;
-  fmtKWh: (v: number) => string;
   fmtPrice: (v: number) => string; // without unit
   fmtPriceUnit: (v: number) => string;
 }
 
 /**
- * The stats of the summary: the subline of the autarky says how much came from the
- * energy community, the savings count the EEG import at its own price.
+ * The stats of the summary: the savings count the EEG import at its own price.
  */
 export function eegStats(
   list: StatItem[],
@@ -168,15 +165,6 @@ export function eegStats(
   if (!eeg || !eeg.hasImport) return list;
 
   return list.map((s) => {
-    if (s.key === "autarky" && used(eeg) > 0) {
-      return {
-        ...s,
-        sub: ctx.t("energy.eegSummary.fromEeg", {
-          grid: ctx.fmtKWh(ctx.gridImport),
-          eeg: ctx.fmtKWh(used(eeg)),
-        }),
-      };
-    }
     if (s.key === "savings" && ctx.cost && s.number !== undefined) {
       const { cost, energy } = sinkCost(ctx.flows, "home", "loadpoint");
       const effective = energy ? (cost + eeg.costDelta) / energy : 0;

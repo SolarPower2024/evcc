@@ -1830,8 +1830,7 @@
     "eegSummary": {
       "consumption": "Verbrauch",
       "export": "EEG-Einspeisung",
-      "import": "EEG-Bezug",
-      "fromEeg": "{grid} aus dem Netz, {eeg} aus der EEG"
+      "import": "EEG-Bezug"
     }
   },
   "footer": {

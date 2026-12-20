@@ -2007,8 +2007,7 @@
     "eegSummary": {
       "consumption": "Consumption",
       "export": "EEG export",
-      "import": "EEG import",
-      "fromEeg": "{grid} from grid, {eeg} from EEG"
+      "import": "EEG import"
     }
   },
   "issue": {

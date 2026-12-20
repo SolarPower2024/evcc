@@ -1008,8 +1008,8 @@ the ring *Erzeugung* counts the own pv only (the EEG import is no production) an
 splits the export in *Einspeisung* and *EEG-Einspeisung*, the part *Verbrauch*
 (evcc's *Eigenverbrauch*) shrinks by the EEG import; the ring
 *Gesamtverbrauch* gets *EEG-Bezug* as a blue part of its own out of the pv. The
-autarky is unchanged (the community is no grid import), its subline names both:
-"225 kWh aus dem Netz, 60 kWh aus der EEG". The savings use the EEG import
+autarky is unchanged (the community is no grid import), its subline too: it names
+the grid import only, as evcc's. The savings use the EEG import
 price for that energy: evcc's savings minus `costDelta`, "x statt y ct/kWh" with
 the same cost (`components/Energy/eegSummary.ts`). Without a complete pair the
 page is as evcc's, except for the word *Verbrauch*.

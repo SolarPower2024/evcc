@@ -133,10 +133,8 @@ describe("eegStats", () => {
   ];
   const ctx = {
     flows,
-    gridImport: 225,
     cost,
     t,
-    fmtKWh: (v: number) => `${v} kWh`,
     fmtPrice: (v: number) => v.toFixed(3),
     fmtPriceUnit: (v: number) => `${v.toFixed(3)} /kWh`,
   };
@@ -154,8 +152,8 @@ describe("eegStats", () => {
     expect(res.find((s) => s.key === "savings")?.number).toBeCloseTo(35.25, 9);
     // 21.45 + 1.8 over 195 kWh
     expect(res.find((s) => s.key === "savings")?.sub).toContain('"value":"0.119"');
-    expect(res.find((s) => s.key === "autarky")?.sub).toContain('"eeg":"60 kWh"');
-    expect(res.find((s) => s.key === "autarky")?.sub).toContain('"grid":"225 kWh"');
+    // evcc's own subline, grid only
+    expect(res.find((s) => s.key === "autarky")).toEqual(list()[0]);
     expect(res.find((s) => s.key === "co2")).toEqual({ key: "co2" });
   });
 

@@ -234,10 +234,8 @@ export default defineComponent({
 			// custom: the energy community (EEG), see eegSummary.ts
 			return eegStats(list, this.eeg, {
 				flows: this.flows,
-				gridImport: this.gridImport,
 				cost: this.cost,
 				t: (k, p) => this.$t(k, p ?? {}),
-				fmtKWh: (v) => this.fmtKWh(v),
 				fmtPrice: (v) => this.fmtPricePerKWh(v, this.currency, false, false),
 				fmtPriceUnit: (v) => this.fmtPricePerKWh(v, this.currency),
 			});
