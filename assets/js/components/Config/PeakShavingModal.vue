@@ -76,42 +76,6 @@
 				/>
 			</FormRow>
 
-			<!-- grid charging of a Marstek: the request, see core/site_peak_request.go -->
-			<template v-if="batteryType === 'marstek'">
-				<h6 class="mt-4 mb-3" data-testid="peakshaving-gridcharge-title">
-					{{ $t("config.peakshaving.gridChargeTitle") }}
-				</h6>
-				<FormRow
-					id="peakShavingRequestEntity"
-					:label="$t('config.peakshaving.requestEntityLabel')"
-					:help="$t('config.peakshaving.requestEntityHelp')"
-				>
-					<input
-						id="peakShavingRequestEntity"
-						v-model="requestEntity"
-						type="text"
-						class="form-control"
-						placeholder="select.omnibattery_evcc_request"
-						data-testid="peakshaving-request-entity"
-					/>
-				</FormRow>
-
-				<FormRow
-					id="peakShavingRequestPowerEntity"
-					:label="$t('config.peakshaving.requestPowerEntityLabel')"
-					:help="$t('config.peakshaving.requestPowerEntityHelp')"
-				>
-					<input
-						id="peakShavingRequestPowerEntity"
-						v-model="requestPowerEntity"
-						type="text"
-						class="form-control"
-						placeholder="number.omnibattery_evcc_grid_charge_power"
-						data-testid="peakshaving-request-power-entity"
-					/>
-				</FormRow>
-			</template>
-
 			<p class="small" data-testid="peakshaving-source">
 				{{ $t("config.peakshaving.sourceLabel") }}:
 				<strong>{{ sourceText }}</strong>
@@ -186,8 +150,7 @@ import api from "@/api";
 // Switch, limit and soc threshold of the peak shaving controller in Home Assistant
 // (Omnibattery for a Marstek, evcc Peak Fronius for a BYD) and the energy sensor
 // metering the 15 minute window, who measures the window (evcc or the controller in
-// Home Assistant) with its optional switch; for the battery type Marstek also the request and
-// its grid charge power. The switch, the peak limit and the reserve soc are
+// Home Assistant) with its optional switch. The switch, the peak limit and the reserve soc are
 // operating controls and live on the battery page.
 export default {
 	name: "PeakShavingModal",
@@ -199,10 +162,6 @@ export default {
 			error: "",
 			batteryType: "byd",
 			initialBatteryType: "byd",
-			requestEntity: "",
-			initialRequestEntity: "",
-			requestPowerEntity: "",
-			initialRequestPowerEntity: "",
 			protSwitch: "",
 			initialProtSwitch: "",
 			protLimit: "",
@@ -218,14 +177,6 @@ export default {
 	computed: {
 		batteryTypeChanged() {
 			return this.batteryType !== this.initialBatteryType;
-		},
-		// the request is for a Marstek only, so not saved otherwise
-		marstekChanged() {
-			return (
-				this.batteryType === "marstek" &&
-				(this.requestEntity.trim() !== this.initialRequestEntity ||
-					this.requestPowerEntity.trim() !== this.initialRequestPowerEntity)
-			);
 		},
 		protChanged() {
 			return (
@@ -257,12 +208,7 @@ export default {
 			};
 		},
 		changed() {
-			return (
-				this.batteryTypeChanged ||
-				this.marstekChanged ||
-				this.protChanged ||
-				this.windowChanged
-			);
+			return this.batteryTypeChanged || this.protChanged || this.windowChanged;
 		},
 		sourceText() {
 			const source = store?.state?.peakShavingSource || "power";
@@ -271,8 +217,6 @@ export default {
 	},
 	methods: {
 		reset() {
-			const requestEntity = store?.state?.peakShavingRequestEntity || "";
-			const requestPowerEntity = store?.state?.peakShavingRequestPowerEntity || "";
 			const protSwitch = store?.state?.peakShavingProtSwitch || "";
 			const protLimit = store?.state?.peakShavingProtLimit || "";
 			const protSoc = store?.state?.peakShavingProtSoc || "";
@@ -283,10 +227,6 @@ export default {
 			this.error = "";
 			this.batteryType = batteryType;
 			this.initialBatteryType = batteryType;
-			this.requestEntity = requestEntity;
-			this.initialRequestEntity = requestEntity;
-			this.requestPowerEntity = requestPowerEntity;
-			this.initialRequestPowerEntity = requestPowerEntity;
 			this.protSwitch = protSwitch;
 			this.initialProtSwitch = protSwitch;
 			this.protLimit = protLimit;
@@ -310,8 +250,7 @@ export default {
 			}
 		},
 		async save() {
-			// peak shaving cannot run without the three entities of the controller; the
-			// request (Marstek) is for grid charging
+			// peak shaving cannot run without the three entities of the controller
 			if (
 				store?.state?.peakShaving &&
 				(!this.protSwitch.trim() || !this.protLimit.trim() || !this.protSoc.trim())
@@ -344,19 +283,6 @@ export default {
 					this.initialProtSoc = protSoc;
 				}
 
-				if (this.batteryType === "marstek") {
-					const requestEntity = this.requestEntity.trim();
-					if (requestEntity !== this.initialRequestEntity) {
-						await this.postEntity("peakshavingrequestentity", requestEntity);
-						this.initialRequestEntity = requestEntity;
-					}
-
-					const requestPowerEntity = this.requestPowerEntity.trim();
-					if (requestPowerEntity !== this.initialRequestPowerEntity) {
-						await this.postEntity("peakshavingrequestpowerentity", requestPowerEntity);
-						this.initialRequestPowerEntity = requestPowerEntity;
-					}
-				}
 				const windowSwitch = this.windowSwitch.trim();
 				if (windowSwitch !== this.initialWindowSwitch) {
 					await this.postEntity("peakshavingwindowswitch", windowSwitch);

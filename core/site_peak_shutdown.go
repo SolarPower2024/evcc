@@ -65,7 +65,7 @@ func (site *Site) releasePeakOnShutdown() {
 	}
 }
 
-// releasePeak hands back what the fork holds (request, grid charge power, limit and switch of
+// releasePeak hands back what the fork holds (grid charge power, limit and switch of
 // the peak shaving), see wiki fork/peak-marstek-omnibattery.md. What does not
 // land stays marked as held.
 func (site *Site) releasePeak() {
@@ -77,13 +77,16 @@ func (site *Site) releasePeak() {
 
 	s.mu.Lock()
 	typ, limit, limitEntity, protOwned := s.batteryType, s.limit, s.protLimit, s.protOwned
-	chargeSet, charging := s.chargeSet, s.chargeSetpoint > 0
+	chargeSet := s.chargeSet
 	s.mu.Unlock()
 
+	// also without a setpoint: the last 0 may not have landed. An entity at 0 is not written
+	released := chargeSet == nil || site.releaseOutput("grid charge power", chargeSet, 0)
+
 	if typ == batteryTypeMarstek {
-		if !site.releaseRequest() {
-			// no limit either: it would renew the sign of life of the request left
-			site.log.INFO.Println("peak shaving: the request stays, the controller lets go without the sign of life")
+		if !released {
+			// no limit either: it would renew the sign of life of the charging left
+			site.log.INFO.Println("peak shaving: the grid charge power stays, the controller lets go without the sign of life")
 			return
 		}
 
@@ -94,10 +97,6 @@ func (site *Site) releasePeak() {
 		}
 
 		return
-	}
-
-	if charging && chargeSet != nil {
-		site.releaseOutput("grid charge power", chargeSet, 0)
 	}
 
 	site.releaseProt()

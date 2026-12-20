@@ -95,10 +95,6 @@ type CustomAPI interface {
 
 	GetPeakShavingBatteryType() string
 	SetPeakShavingBatteryType(string) error
-	GetPeakShavingRequestEntity() string
-	SetPeakShavingRequestEntity(string) error
-	GetPeakShavingRequestPowerEntity() string
-	SetPeakShavingRequestPowerEntity(string) error
 	GetPeakShavingProtSwitch() string
 	SetPeakShavingProtSwitch(string) error
 	GetPeakShavingProtLimit() string

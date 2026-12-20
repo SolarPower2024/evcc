@@ -21,8 +21,7 @@ func externalControl(s *peakState) {
 }
 
 // newByd is newOmni with the battery type BYD, set up as the integration evcc Peak
-// Fronius offers it: the limit shows 0 until evcc writes it, in steps of 1 W, and
-// evcc writes no request.
+// Fronius offers it: the limit shows 0 until evcc writes it, in steps of 1 W.
 func newByd(t *testing.T) (*scenario, *fakeHA) {
 	t.Helper()
 
@@ -35,8 +34,6 @@ func newByd(t *testing.T) (*scenario, *fakeHA) {
 
 	s := sc.site.peak()
 	s.batteryType = batteryTypeBYD
-	s.requestEntity, s.requestPowerEntity = "", ""
-	require.NoError(t, sc.site.rebuildChargeSetter())
 
 	return sc, ha
 }
@@ -287,7 +284,7 @@ func TestBydRelease(t *testing.T) {
 }
 
 // TestBydNeedsEntities verifies that peak shaving cannot be turned on without the
-// three entities, with the request entity or not
+// three entities
 func TestBydNeedsEntities(t *testing.T) {
 	sc, _ := newByd(t)
 	s := sc.site.peak()
@@ -363,22 +360,6 @@ func TestBydHysteresisFixed(t *testing.T) {
 		assert.Equal(t, c.active, sc.site.peakShavingActive(), "soc %.1f", c.soc)
 	}
 	ha.take()
-}
-
-// TestBydNeverWritesRequest verifies that evcc leaves the request of the
-// integration to the scripts of the battery modes, in every battery mode
-func TestBydNeverWritesRequest(t *testing.T) {
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = false
-
-	for _, m := range []api.BatteryMode{api.BatteryNormal, api.BatteryHoldDischarge, api.BatteryCharge} {
-		sc.site.SetBatteryMode(m)
-		sc.cycle(25, 8000, 0)
-		sc.cycle(80, 1000, 0)
-		for _, c := range ha.take() {
-			assert.NotContains(t, c, "select_option", m.String())
-		}
-	}
 }
 
 // TestBydLimitWithoutMeters verifies the limit while the meters are lost: the peak

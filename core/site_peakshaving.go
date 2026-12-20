@@ -73,11 +73,6 @@ type peakState struct {
 	// (Marstek) or of the integration evcc Peak Fronius (BYD)
 	batteryType string // "" and byd, or marstek
 
-	// the request of a Marstek, see site_peak_request.go
-	requestEntity      string // select of the request
-	requestPowerEntity string // number of the grid charge power, the charge output then
-	requestShown       string // the request last seen written, for the log
-
 	protSwitch string              // switch of the external peak shaving
 	protLimit  string              // number entity of its limit, see omniWriteLimit
 	bydWritten time.Time           // the limit last written, see bydLimitRule
@@ -85,7 +80,6 @@ type peakState struct {
 	protSocSet func(float64) error // resolved from protSoc
 	protOwned  bool                // evcc turned the switch on, persisted
 	holdSoc    float64             // threshold before the optimizer's hold raised it, 0 = not raised, persisted, see site_peak_omni_hold.go
-	omniWarned bool                // grid charging without the request entity logged, until it is set up again
 
 	// who measures the 15 minute window, see site_peak_window.go
 	windowSource string // "" and evcc, or ha
@@ -166,7 +160,6 @@ func (site *Site) restorePeakSettings() {
 		s.batteryType = v
 		s.mu.Unlock()
 	}
-	site.restoreMarstekRequest()
 	if v, err := settings.String(keys.PeakShavingProtSwitch); err == nil {
 		s.mu.Lock()
 		s.protSwitch = v
@@ -227,13 +220,12 @@ func (site *Site) peakURI() (string, error) {
 	return "", errors.New("no Home Assistant connection: only available in the Home Assistant add-on")
 }
 
-// rebuildChargeSetter resolves the grid charge power output from its entity, the one of
-// the request for a Marstek, see chargeOutput
+// rebuildChargeSetter resolves the grid charge power output from its entity
 func (site *Site) rebuildChargeSetter() error {
 	s := site.peak()
 
 	s.mu.Lock()
-	entity := s.chargeOutput()
+	entity := s.chargeEntity
 	s.mu.Unlock()
 
 	var set func(float64) error
@@ -540,11 +532,6 @@ func (site *Site) writeChargeValue(value float64) {
 
 	site.publish(keys.PeakShavingChargeSetpoint, value)
 
-	// a Marstek is written by applyOmni, see applyOmniRequest
-	if site.omniType() {
-		return
-	}
-
 	site.writeOutput("grid charge power", set, value)
 }
 
@@ -809,7 +796,8 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 	defer site.publishPeakStatus() // after the outputs were written, see site_peak_status.go
 	defer site.publishLmWallboxes()
 	defer site.checkLmFollowing()
-	defer site.applyOmni() // after the battery mode, see site_peak_omni.go
+	defer site.applyOmni()          // after the battery mode, see site_peak_omni.go
+	defer site.batteryModeOnStart() // before the limit, it is the sign of life of an old request
 
 	site.peakCheckMeters()
 
@@ -842,6 +830,29 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 
 	site.SetBatteryMode(api.BatteryNormal)
 	return givesWay
+}
+
+// batteryModeOnStart requests normal once when evcc left the battery mode open after a start:
+// evcc only asks for normal after a mode of its own, so a hold or grid charge its scripts set
+// before a crash would stay in the controller, kept alive by the limit written every quarter hour
+func (site *Site) batteryModeOnStart() {
+	s := site.peak()
+
+	s.mu.Lock()
+	controller := s.protLimit != ""
+	s.mu.Unlock()
+
+	if !controller || site.peakStopped() || !site.batteryConfigured() ||
+		site.GetBatteryMode() != api.BatteryUnknown || site.GetBatteryModeExternal() != api.BatteryUnknown {
+		return
+	}
+
+	if err := site.applyBatteryMode(api.BatteryNormal); err != nil {
+		site.log.ERROR.Println("battery mode:", err)
+		return
+	}
+
+	site.SetBatteryMode(api.BatteryNormal)
 }
 
 // upstreamHoldsBattery reports whether upstream holds the battery (fast, plan, min soc or
@@ -950,20 +961,22 @@ func (site *Site) SetPeakShavingChargeEntity(entity string) error {
 		return nil
 	}
 
-	// swapped and handed back in one go, see SetPeakShavingChargeEntity
+	// swapped and handed back in one go, no cycle writes in between
 	s.out.Lock()
 	s.mu.Lock()
 	previousSet := s.chargeSet
 	s.mu.Unlock()
 
 	err := site.rebuildChargeSetter()
-	if err == nil {
-		// the previous target would otherwise keep charging at the last setpoint;
-		// a Marstek charges with the power of its request
-		if !site.omniType() {
-			site.writeOutput("grid charge power", previousSet, 0)
-		}
+	// the previous target would otherwise keep its last power, unknown to evcc from then on
+	if err == nil && previousSet != nil && !site.releaseOutput("grid charge power", previousSet, 0) {
+		err = errHandBack
 
+		s.mu.Lock()
+		s.chargeSet = previousSet
+		s.mu.Unlock()
+	}
+	if err == nil {
 		// on/off charging writes no setpoint, the overview would keep the last one
 		s.mu.Lock()
 		s.chargeSetpoint = 0

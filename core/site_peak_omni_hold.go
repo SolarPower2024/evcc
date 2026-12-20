@@ -20,7 +20,7 @@ const omniHoldThreshold = 100.0
 // optimizer holds. ok is false if reading the entity failed, the next cycle tries again.
 // Called with s.out held.
 func (site *Site) omniThreshold(reserve float64) (threshold float64, hold, ok bool) {
-	// a Marstek holds with the request, see site_peak_request.go
+	// a Marstek holds with the battery mode, its script sets the request hold
 	if !site.optimizerHolds() || site.omniType() {
 		return reserve, false, true
 	}

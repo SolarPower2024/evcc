@@ -660,7 +660,6 @@
       "entityHelp": "Erhält die erlaubte Ladeleistung in W, 0 = nicht laden, passend zu Min, Max und Schritt der Entität. Leer = Ein/Aus.",
       "entityInvalid": "Entität konnte nicht gesetzt werden.",
       "entityLabel": "Entität für die Ladeleistung",
-      "marstekHint": "Nicht für Marstek: dort gilt die Netzladeleistung aus Peak Shaving.",
       "setpoint": "Aktuelle Vorgabe:"
     },
     "hems": {
@@ -1338,10 +1337,9 @@
       "batteryTypeHelp": "Marstek: Omnibattery. BYD: evcc Peak Fronius.",
       "batteryTypeLabel": "Batterietyp",
       "controlTitle": "Peak-Regelung in Home Assistant",
-      "description": "Home Assistant regelt die Batterie, evcc gibt die Werte vor.",
+      "description": "Home Assistant regelt die Batterie, evcc gibt die Werte vor. Netzladen und Halten laufen über die Skripte der Batteriemodi: Sie setzen dort die Anforderung grid_charge, hold oder normal.",
       "entityInvalid": "Entität konnte nicht gesetzt werden.",
       "entryLabel": "Peak Shaving",
-      "gridChargeTitle": "Netzladen (nur Marstek)",
       "protLimitHelp": "evcc schreibt hier die erlaubte Netzleistung.",
       "protLimitLabel": "Peak-Shaving-Limit",
       "protRequired": "Peak Shaving braucht Schalter, Limit und SOC-Schwelle.",
@@ -1349,10 +1347,6 @@
       "protSocLabel": "SOC-Schwelle",
       "protSwitchHelp": "Schalter des Peak Shaving. evcc schaltet ihn mit Peak Shaving ein.",
       "protSwitchLabel": "Peak-Shaving-Schalter",
-      "requestEntityHelp": "Auswahl der Marstek-Steuerung (ab 2.0.1) mit normal, grid_charge und hold.",
-      "requestEntityLabel": "Anforderung",
-      "requestPowerEntityHelp": "Zahl in W. Gilt statt der Ladeleistung aus Netzladen.",
-      "requestPowerEntityLabel": "Netzladeleistung",
       "source": {
         "circuit": "Zähler des Stromkreises",
         "meter": "Energiezähler des Netzzählers",

@@ -660,7 +660,6 @@
       "entityHelp": "Receives the allowed charge power in W, 0 = don't charge, fitted to the entity's min, max and step. Empty = on/off.",
       "entityInvalid": "Could not set the entity.",
       "entityLabel": "Charge power entity",
-      "marstekHint": "Not for Marstek: it uses the grid charge power from peak shaving.",
       "setpoint": "Current setpoint:"
     },
     "hems": {
@@ -1338,10 +1337,9 @@
       "batteryTypeHelp": "Marstek: Omnibattery. BYD: evcc Peak Fronius.",
       "batteryTypeLabel": "Battery type",
       "controlTitle": "Peak control in Home Assistant",
-      "description": "Home Assistant regulates the battery, evcc sets the values.",
+      "description": "Home Assistant regulates the battery, evcc sets the values. Grid charging and holding run through the scripts of the battery modes: they set the request grid_charge, hold or normal there.",
       "entityInvalid": "Could not set the entity.",
       "entryLabel": "Peak shaving",
-      "gridChargeTitle": "Grid charging (Marstek only)",
       "protLimitHelp": "evcc writes the allowed grid power here.",
       "protLimitLabel": "Peak shaving limit",
       "protRequired": "Peak shaving needs the switch, the limit and the SOC threshold.",
@@ -1349,10 +1347,6 @@
       "protSocLabel": "SOC threshold",
       "protSwitchHelp": "Switch of the peak shaving. evcc turns it on with peak shaving.",
       "protSwitchLabel": "Peak shaving switch",
-      "requestEntityHelp": "Select of the Marstek-Steuerung (2.0.1 or later) with normal, grid_charge and hold.",
-      "requestEntityLabel": "Request",
-      "requestPowerEntityHelp": "Number in W. Used instead of the charge power of grid charging.",
-      "requestPowerEntityLabel": "Grid charge power",
       "source": {
         "circuit": "circuit meter",
         "meter": "energy counter of the grid meter",

@@ -54,8 +54,8 @@
       ]
     },
     {
-      "name": "Marstek über Omnibattery (Netzladen, Spitzenlastkappung)",
-      "files": ["core/site_peak_omni.go", "core/site_peak_request.go"],
+      "name": "Marstek über Omnibattery (Spitzenlastkappung)",
+      "files": ["core/site_peak_omni.go"],
       "keywords": ["Omnibattery", "omnibattery", "Spitzenlastkappung", "capacity protection"]
     },
     {

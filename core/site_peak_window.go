@@ -65,7 +65,7 @@ func (site *Site) syncWindowSwitch(conn *homeassistant.Connection, sw string, on
 		want = "on"
 	}
 
-	state, _, err := omniRead(conn, sw)
+	state, err := omniRead(conn, sw)
 	if !site.logWrite(peakWindowSwitchName, "read "+sw, err) {
 		return false
 	}
@@ -80,7 +80,7 @@ func (site *Site) syncWindowSwitch(conn *homeassistant.Connection, sw string, on
 
 	site.log.DEBUG.Printf("%s: %s", peakWindowSwitchName, want)
 
-	state, _, err = omniRead(conn, sw)
+	state, err = omniRead(conn, sw)
 	if !site.logWrite(peakWindowSwitchName, "read "+sw, err) {
 		return false
 	}

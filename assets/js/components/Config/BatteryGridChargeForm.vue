@@ -39,10 +39,6 @@
 				data-testid="gridcharge-entity"
 			/>
 		</FormRow>
-		<!-- custom: a Marstek charges through its request, see core/site_peak_request.go -->
-		<p v-if="marstek" class="small text-muted" data-testid="gridcharge-marstek">
-			{{ $t("config.gridcharge.marstekHint") }}
-		</p>
 
 		<!-- evcc's circuit check counts the battery on them, see core/site_lm.go -->
 		<FormRow
@@ -138,14 +134,8 @@ export default {
 		priceIgnored() {
 			return priceLimitIgnored(store.state?.optimizerAutomatic, this.mode);
 		},
-		marstek() {
-			return store.state?.peakShavingBatteryType === "marstek";
-		},
-		// a Marstek charges with the power of its request, see Peak Shaving
 		dynamic() {
-			return !!(this.marstek
-				? store.state?.peakShavingRequestPowerEntity
-				: store.state?.peakShavingChargeEntity);
+			return !!store.state?.peakShavingChargeEntity;
 		},
 		chargeUnknown() {
 			return (store.state?.peakShavingChargePowerEffective ?? 0) <= 0;

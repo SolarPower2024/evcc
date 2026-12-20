@@ -21,7 +21,7 @@ func shutdownBudget(t *testing.T, d time.Duration) {
 }
 
 // TestPeakReleasedOnShutdown verifies that stopping evcc hands back what the fork
-// holds: the request and the grid charge power of a Marstek, the limit of
+// holds: the grid charge power of a Marstek, the limit of
 // Omnibattery's peak shaving (it stays on, with the peak limit instead of the
 // allowed power of the window), the charge power and the peak shaving of a BYD. The
 // cycle writes nothing any more afterwards.
@@ -31,8 +31,7 @@ func TestPeakReleasedOnShutdown(t *testing.T) {
 		ha.set(haProtLimit, "6700") // the window raised it, the peak limit is 5000
 
 		sc.site.releasePeakOnShutdown()
-		assert.Equal(t, append(requestEnd(), "set_value "+haProtLimit+" 5000"), ha.take())
-		assert.False(t, requestHeld(sc.site))
+		assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "set_value " + haProtLimit + " 5000"}, ha.take())
 		assert.True(t, sc.site.peak().protOwned, "the peak shaving of Omnibattery stays on")
 		assert.Equal(t, "on", ha.get(haProtSwitch))
 
@@ -91,8 +90,7 @@ func TestPeakShutdownRegisteredOnce(t *testing.T) {
 	require.Len(t, registered, 1)
 
 	registered[0]()
-	assert.False(t, requestHeld(sc.site))
-	assert.Contains(t, ha.take(), "select_option "+haRequest+" normal")
+	assert.Contains(t, ha.take(), "set_value "+haChargeNum+" 0")
 }
 
 // TestPeakShutdownDoesNotBlock verifies that the stop is not held up by a Home
@@ -103,7 +101,7 @@ func TestPeakShutdownDoesNotBlock(t *testing.T) {
 	shutdownBudget(t, 100*time.Millisecond)
 
 	t.Run("no answer", func(t *testing.T) {
-		sc, _ := charging(t)
+		sc, ha := charging(t)
 		h := hangHA(sc)
 		sc.site.peak().conn.Client.Timeout = time.Second // longer than the budget
 		h.hang.Store(true)
@@ -111,15 +109,39 @@ func TestPeakShutdownDoesNotBlock(t *testing.T) {
 		start := time.Now()
 		sc.site.releasePeakOnShutdown()
 		assert.Less(t, time.Since(start), 900*time.Millisecond)
-		assert.True(t, requestHeld(sc.site), "still held, set back with the next start")
+		assert.Equal(t, "4000", ha.get(haChargeNum), "set back with the next start")
+	})
+
+	t.Run("without a charge power entity", func(t *testing.T) {
+		sc, ha := charging(t)
+		require.NoError(t, sc.site.SetPeakShavingChargeEntity(""))
+		sc.cycle(20, 1000, 0)
+		ha.set(haProtLimit, "6700")
+		ha.take()
+
+		sc.site.releasePeakOnShutdown()
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take(), "the limit all the same")
+	})
+
+	t.Run("the last 0 did not land", func(t *testing.T) {
+		sc, ha := charging(t)
+		ha.fail["number/set_value"] = http.StatusBadRequest
+		sc.cycle(90, 1000, 0)
+		require.Equal(t, "4000", ha.get(haChargeNum))
+		ha.take()
+		delete(ha.fail, "number/set_value")
+
+		sc.site.releasePeakOnShutdown()
+		assert.Equal(t, "0", ha.get(haChargeNum))
 	})
 
 	t.Run("refused", func(t *testing.T) {
 		sc, ha := charging(t)
-		ha.fail["select/select_option"] = http.StatusBadRequest
+		ha.set(haProtLimit, "6700")
+		ha.fail["number/set_value"] = http.StatusBadRequest
 
 		sc.site.releasePeakOnShutdown()
-		assert.True(t, requestHeld(sc.site), "still held, set back with the next start")
+		assert.Equal(t, []string{"set_value " + haChargeNum + " 0"}, ha.take(), "no limit, it would renew the sign of life")
 
 		s := sc.site.peak()
 		s.mu.Lock()
@@ -155,8 +177,7 @@ func TestPeakReleasedAfterTimeout(t *testing.T) {
 		timedOut(t, sc)
 
 		sc.site.releasePeakOnShutdown()
-		assert.Equal(t, requestEnd(), ha.take())
-		assert.False(t, requestHeld(sc.site))
+		assert.Equal(t, []string{"set_value " + haChargeNum + " 0"}, ha.take())
 	})
 
 	t.Run("byd", func(t *testing.T) {

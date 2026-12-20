@@ -73,7 +73,7 @@ func TestLmGateExternalModeFirst(t *testing.T) {
 }
 
 // The optimizer's charge request passes the gate: the charge power setpoint is
-// written, and for the battery type Marstek it is what Omnibattery is told.
+// written, for the battery type Marstek as well.
 func TestLmGateOptimizerCharge(t *testing.T) {
 	sc := gateScenario(t, api.BatteryCharge.String())
 	sc.withDynamicCharge()
@@ -88,10 +88,7 @@ func TestLmGateOptimizerCharge(t *testing.T) {
 	// the full grid charge power: peak shaving of this type is not set up here, so
 	// nothing trims it to the room below the peak limit
 	assert.Equal(t, 6250.0, sc.site.peak().chargeSetpoint, "setpoint")
-
-	charge, power := sc.site.omniWant()
-	assert.True(t, charge, "Omnibattery is told to charge")
-	assert.Equal(t, 6250.0, power)
+	assert.Equal(t, 6250.0, val(sc.charge), "written")
 }
 
 // A charge request is refused during a running peak, the battery covers it (normal).
@@ -106,8 +103,6 @@ func TestLmGateOptimizerChargeRefused(t *testing.T) {
 		assert.Equal(t, api.BatteryNormal, sc.mode(), "the battery covers the peak")
 		assert.NotContains(t, sc.applied(), api.BatteryHoldDischarge)
 		assert.Equal(t, 0.0, val(sc.charge), "no setpoint")
-		charge, _ := sc.site.omniWant()
-		assert.False(t, charge)
 	})
 
 	t.Run("circuit full", func(t *testing.T) {
@@ -253,11 +248,11 @@ func TestLmGateOptimizerStale(t *testing.T) {
 	require.False(t, sc.site.optimizerInControl())
 
 	assert.False(t, sc.cycle(50, 3000, 0), "above the start soc")
-	assert.Empty(t, sc.applied(), "evcc's decision: nothing to change")
+	assert.Equal(t, []api.BatteryMode{api.BatteryNormal}, sc.applied(), "only the normal of the start")
 
 	assert.True(t, sc.cycle(20, 3000, 0), "start soc reached")
 	assert.Equal(t, api.BatteryCharge, sc.mode())
-	assert.Equal(t, []api.BatteryMode{api.BatteryCharge}, sc.applied())
+	assert.Equal(t, []api.BatteryMode{api.BatteryNormal, api.BatteryCharge}, sc.applied())
 
 	// the optimizer is back: it decides
 	sc.suggest(api.BatteryHoldDischarge.String())

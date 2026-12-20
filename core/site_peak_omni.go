@@ -1,10 +1,10 @@
 package core
 
-// Custom extension: peak shaving and grid charging with a Marstek battery behind the Home
-// Assistant integration Omnibattery. At the end of each cycle (applyOmni) evcc writes the
-// request with the grid charge power (applyOmniRequest, see site_peak_request.go) and then
-// drives Omnibattery's own capacity protection: reserve as threshold, allowed power as
-// limit, switch on (applyOmniProtection).
+// Custom extension: peak shaving with a Marstek battery behind the Home Assistant
+// integration Omnibattery. At the end of each cycle (applyOmni) evcc drives Omnibattery's own
+// capacity protection: reserve as threshold, allowed power as limit, switch on
+// (applyOmniProtection). Grid charging and holding are evcc's battery mode: its scripts set
+// the request of the controller, as with BYD.
 // BYD works the same way via site_peak_byd.go, the shared part is in site_peak_ext.go.
 // Why: wiki fork/peak-marstek-omnibattery.md.
 
@@ -24,8 +24,7 @@ const (
 // takes
 const minOmniProtSoc = 20.0
 
-// omniType reports whether the battery type is Marstek, set up or not: it is driven
-// through the request, see site_peak_request.go
+// omniType reports whether the battery type is Marstek, set up or not
 func (site *Site) omniType() bool {
 	s := site.peak()
 
@@ -45,25 +44,8 @@ func (s *peakState) effectiveReserve() float64 {
 	return s.reserve
 }
 
-// omniWant returns whether evcc grid charges the battery and with which power.
-// Peak shaving is not part of it: that is Omnibattery's own, see
-// applyOmniProtection.
-func (site *Site) omniWant() (charge bool, power float64) {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.chargeSetpoint > 0 && s.chargeSet != nil {
-		return true, s.chargeSetpoint
-	}
-
-	return false, 0
-}
-
-// applyOmni brings the external controller to what evcc wants: Omnibattery
-// (the request, then peak shaving) or the integration for BYD
-// (peak shaving)
+// applyOmni brings the peak shaving of the external controller to what evcc wants:
+// Omnibattery or the integration for BYD
 func (site *Site) applyOmni() {
 	s := site.peak()
 
@@ -75,11 +57,6 @@ func (site *Site) applyOmni() {
 		return
 	}
 
-	// the limit is the sign of life: not written while the request is not in place,
-	// the controller lets go without it rather than keep an old grid_charge
-	if site.omniType() && !site.applyOmniRequest() {
-		return
-	}
 	site.applyOmniProtection()
 }
 
@@ -99,7 +76,6 @@ func (site *Site) publishOmniSettings() {
 	site.publish(keys.PeakShavingProtSwitch, protSwitch)
 	site.publish(keys.PeakShavingProtLimit, protLimit)
 	site.publish(keys.PeakShavingProtSoc, protSoc)
-	site.publishMarstekRequest()
 	site.publishPeakWindow()
 }
 
@@ -143,16 +119,8 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	// previous type
 	s.out.Lock()
 
-	s.mu.Lock()
-	previous := s.batteryType
-	s.mu.Unlock()
-
-	// both are tried, the one failing stays for the next attempt
-	req := previous != batteryTypeMarstek || site.releaseRequest()
-	prot := site.releaseProt()
-
 	// what evcc holds would otherwise be left with the previous type
-	if !req || !prot {
+	if !site.releaseProt() {
 		s.out.Unlock()
 		return errHandBack
 	}
@@ -160,13 +128,7 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	s.mu.Lock()
 	s.batteryType = typ
 	reserve := s.effectiveReserve()
-	s.chargeSetpoint = 0
 	s.mu.Unlock()
-
-	// the grid charge output of a Marstek is its own
-	if err := site.rebuildChargeSetter(); err != nil {
-		site.log.ERROR.Printf("grid charge power: %v", err)
-	}
 
 	s.out.Unlock()
 

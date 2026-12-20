@@ -152,8 +152,9 @@ func (d *peakDebounce) step(cur string, now time.Time) (change bool, from string
 	return false, "", time.Time{}
 }
 
-// peakStorageWrites are the outputs written in every cycle while peak shaving runs and the
-// connection to Home Assistant: if one failed the last time, the storage is not reachable.
+// peakStorageWrites are the outputs written in every cycle while peak shaving or grid
+// charging runs and the connection to Home Assistant: if one failed the last time, the
+// storage is not reachable.
 func peakStorageWrites(batteryType string) []string {
 	name := batteryTypeBYD
 	if batteryType == batteryTypeMarstek {
@@ -163,7 +164,7 @@ func peakStorageWrites(batteryType string) []string {
 	return []string{
 		name + " connect", "peak shaving soc threshold", "peak shaving limit read", "peak shaving limit",
 		name + " peak shaving switch read", name + " peak shaving switch", peakWindowSwitchName,
-		"marstek request read", "marstek request",
+		"grid charge power",
 	}
 }
 
@@ -207,7 +208,7 @@ func (site *Site) readBydStatus() string {
 		return ""
 	}
 
-	state, _, err := omniRead(conn, entity)
+	state, err := omniRead(conn, entity)
 	if err != nil {
 		if !errors.Is(err, errHAHung) {
 			site.log.TRACE.Printf("peak status: %s: %v", entity, err)

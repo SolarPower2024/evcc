@@ -195,3 +195,32 @@ func TestPeakWindowSettings(t *testing.T) {
 	require.NoError(t, site.SetPeakShavingWindowSwitch(""))
 	assert.Empty(t, site.GetPeakShavingWindowSwitch())
 }
+
+// TestPeakWindowHAWritesExactly verifies that with the window measured in Home Assistant
+// the peak limit is written exactly, also a small rise without demand, for both battery
+// types; evcc's own window keeps the rule
+func TestPeakWindowHAWritesExactly(t *testing.T) {
+	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
+		t.Run(typ, func(t *testing.T) {
+			sc, ha := newOmni(t)
+			if typ == batteryTypeBYD {
+				sc, ha = newByd(t)
+			}
+			sc.site.lms().socChargeEnabled = false
+			require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowHA))
+
+			sc.cycle(50, 1000, 0)
+			ha.take()
+
+			ha.set(haProtLimit, "4900")
+			sc.cycle(50, 1000, 0)
+			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+
+			// evcc's window: the small rise without demand stays unwritten
+			require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowEvcc))
+			ha.set(haProtLimit, "4900")
+			sc.cycle(50, 1000, 0)
+			assert.Empty(t, ha.take())
+		})
+	}
+}

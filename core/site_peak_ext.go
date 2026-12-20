@@ -127,7 +127,7 @@ func (site *Site) applyOmniProtection() {
 		return
 	}
 
-	state, _, err := omniRead(conn, sw)
+	state, err := omniRead(conn, sw)
 	if !site.logWrite(site.extName()+" peak shaving switch read", "read "+sw, err) {
 		return
 	}
@@ -267,7 +267,7 @@ func (site *Site) omniSwitchOff(name, entity string) bool {
 		return false
 	}
 
-	state, _, err := omniRead(conn, entity)
+	state, err := omniRead(conn, entity)
 	if notFound(err) {
 		site.log.WARN.Printf("%s: %s not found, nothing to switch off", name, entity)
 		return true
@@ -311,14 +311,11 @@ func notFound(err error) bool {
 	return errors.As(err, &se) && se.StatusCode() == http.StatusNotFound
 }
 
-// omniRead reads the state and the options of a switch or select entity. An unknown or not
+// omniRead reads the state of an entity. An unknown or not
 // available entity is reported as api.ErrNotAvailable, as GetState does.
-func omniRead(conn *homeassistant.Connection, entity string) (string, []string, error) {
+func omniRead(conn *homeassistant.Connection, entity string) (string, error) {
 	var res struct {
-		State      string `json:"state"`
-		Attributes struct {
-			Options []string `json:"options"`
-		} `json:"attributes"`
+		State string `json:"state"`
 	}
 
 	err := conn.GetJSON(fmt.Sprintf("%s/api/states/%s", conn.URI(), url.PathEscape(entity)), &res)
@@ -326,7 +323,7 @@ func omniRead(conn *homeassistant.Connection, entity string) (string, []string, 
 		err = api.ErrNotAvailable
 	}
 
-	return res.State, res.Attributes.Options, err
+	return res.State, err
 }
 
 // errProtMissing refuses peak shaving without what it needs

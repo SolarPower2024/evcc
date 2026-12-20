@@ -99,7 +99,7 @@ func TestBatteryChargeCircuitPhases(t *testing.T) {
 	}
 }
 
-// With grid charging held by evcc's circuit check, a Marstek gets no charge request and
+// With grid charging held by evcc's circuit check, a Marstek is held and gets
 // no charge power, whether evcc starts or stops it.
 func TestCircuitHoldsMarstek(t *testing.T) {
 	sc, ha := newOmni(t)
@@ -109,16 +109,15 @@ func TestCircuitHoldsMarstek(t *testing.T) {
 
 	require.True(t, sc.cycle(20, 1000, 0), "requested")
 	require.Equal(t, api.BatteryHoldDischarge, sc.mode())
-	assert.Equal(t, "hold", ha.get(haRequest))
-	assert.Equal(t, "0", ha.get(haRequestPower))
+	assert.Equal(t, "0", ha.get(haChargeNum))
 
 	wallbox.power = 0
 	sc.cycle(20, 1000, 0)
-	assert.Equal(t, "grid_charge", ha.get(haRequest))
-	assert.Equal(t, "4000", ha.get(haRequestPower))
+	assert.Equal(t, api.BatteryCharge, sc.mode())
+	assert.Equal(t, "4000", ha.get(haChargeNum))
 
 	wallbox.power = 7000
 	sc.cycle(20, 5000, -4000)
-	assert.Equal(t, "hold", ha.get(haRequest))
-	assert.Equal(t, "0", ha.get(haRequestPower))
+	assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
+	assert.Equal(t, "0", ha.get(haChargeNum))
 }

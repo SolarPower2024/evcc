@@ -68,10 +68,8 @@ func TestHAGuardOneTimeoutPerCycle(t *testing.T) {
 	h.hang.Store(false)
 	sc.cycle(20, 1000, 0)
 	assert.Equal(t, append([]string{
-		"set_value " + haRequestPower + " 4000",
-		"select_option " + haRequest + " grid_charge",
+		"set_value " + haChargeNum + " 4000",
 	}, protOn("30", "5000")...), ha.take())
-	assert.True(t, requestHeld(sc.site))
 	assert.True(t, sc.site.peak().protOwned)
 }
 
@@ -196,14 +194,13 @@ func TestOmniReleaseHangs(t *testing.T) {
 	h := hangHA(sc)
 	h.hang.Store(true)
 
-	// the charge ends: the request to normal, then the charge power to zero
+	// the charge ends: the charge power to zero
 	sc.cycle(90, 1000, 0)
 	assert.Equal(t, int32(1), h.requests.Load())
-	assert.True(t, requestHeld(sc.site), "still held")
+	assert.Equal(t, "4000", ha.get(haChargeNum), "still held")
 	assert.True(t, sc.site.peak().protOwned, "still held")
 
 	h.hang.Store(false)
 	sc.cycle(90, 1000, 0)
-	assert.False(t, requestHeld(sc.site))
-	assert.Equal(t, "normal", ha.get(haRequest))
+	assert.Equal(t, "0", ha.get(haChargeNum))
 }

@@ -255,7 +255,7 @@ export interface LmState {
   peakShavingActive?: boolean;
   /** Battery power in W currently requested by peak shaving, or the free-discharge signal. */
   peakShavingPower?: number;
-  /** Battery type: marstek drives Omnibattery through its request, byd drives the integration evcc Peak Fronius. Its scripts of the battery modes set the request of the integration. */
+  /** Battery type: marstek drives Omnibattery, byd the integration evcc Peak Fronius. The scripts of the battery modes set the request of the controller. */
   peakShavingBatteryType?: "byd" | "marstek";
   /** Home Assistant switch of the peak shaving controller (Omnibattery, evcc Peak Fronius). */
   peakShavingProtSwitch?: string;
@@ -267,10 +267,6 @@ export interface LmState {
   peakShavingWindowSource?: "evcc" | "ha";
   /** Optional Home Assistant switch of the window, set by evcc to match. */
   peakShavingWindowSwitch?: string;
-  /** Home Assistant select of the request normal, grid_charge, hold (marstek). */
-  peakShavingRequestEntity?: string;
-  /** Home Assistant number entity of the grid charge power of the request (marstek). */
-  peakShavingRequestPowerEntity?: string;
   /** Average grid power in W of the running 15 minute metering window. */
   peakShavingWindowAvg?: number;
   /** Grid power that keeps the window's average at the limit, in W. */

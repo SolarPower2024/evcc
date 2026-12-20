@@ -222,8 +222,8 @@ func TestScenarioDischargeSetpoint(t *testing.T) {
 		wantShaving   bool
 		wantModeAfter api.BatteryMode
 	}{
-		{"above reserve: free", 50, 3000, 0, 10000, false, api.BatteryUnknown},
-		{"above reserve, big demand: still free", 50, 12000, 0, 10000, false, api.BatteryUnknown},
+		{"above reserve: free", 50, 3000, 0, 10000, false, api.BatteryNormal},
+		{"above reserve, big demand: still free", 50, 12000, 0, 10000, false, api.BatteryNormal},
 		{"below reserve, no peak", 25, 3000, 0, 0, true, api.BatteryNormal},
 		{"exactly at reserve counts as below", 30, 3000, 0, 0, true, api.BatteryNormal},
 		{"below reserve, peak", 25, 8000, 0, 3000, true, api.BatteryNormal},

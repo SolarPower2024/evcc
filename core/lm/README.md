@@ -127,8 +127,8 @@ throttled before it is stopped; one that does not follow is stopped a cycle late
 loadpoint of a cycle in which the battery gives way is not updated, as at the start,
 but never twice in a row
 (`batteryCircuitOver`, `TestScenarioDynamicCharge`). It is not trimmed to the circuit: while evcc's check refuses, the
-setpoint is 0 and evcc holds the battery, so a Marstek gets no charge request
-either (`gridChargeGate` in `core/site_lm.go`, `TestCircuitHoldsMarstek`). Without
+setpoint is 0 and evcc holds the battery, also a Marstek
+(`gridChargeGate` in `core/site_lm.go`, `TestCircuitHoldsMarstek`). Without
 a known charge power grid charging through the entity stays off and a warning is
 logged once; without an entity evcc does not start it either with a meter on the main
 circuit.
@@ -414,9 +414,8 @@ page (*Lastspitzenkappung*: on/off, limit, reserve) and under
 *Lastmanagement-Details → Peak Shaving*: one area *Peak-Regelung in Home Assistant*
 for both battery types (the type, then the switch, the limit and the soc threshold
 of the controller, one short help each; the type only sets placeholders and
-limits: soc steps, the 20 % floor of a Marstek, the hysteresis), below it, for a
-Marstek only, *Netzladen (nur Marstek)* with the request and its charge power; then
-the energy counter.
+limits: soc steps, the 20 % floor of a Marstek, the hysteresis), then the
+energy counter.
 
 evcc does not regulate the discharge itself. A controller in Home Assistant
 does, within seconds: Omnibattery for a Marstek, the integration evcc Peak
@@ -451,7 +450,7 @@ hint to look into its log (`TestPeakWriteErrorLoggedOnce`,
 `TestPeakWriteErrorBody`).
 
 Stopping evcc hands back as well, not only evcc's battery mode
-(`TestPeakReleasedOnShutdown`): a Marstek gets the request `normal` and the charge
+(`TestPeakReleasedOnShutdown`): a Marstek gets the charge
 power 0, Omnibattery's peak shaving stays on with the peak limit instead of
 the allowed power of the window; a BYD gets the charge power 0, the switch off
 (if evcc turned it on) and the limit 0 ("evcc is gone"), so the integration lets
@@ -465,8 +464,9 @@ earlier in the running cycle does not have the hand back refused
 (`TestPeakReleasedAfterTimeout`). When the host shuts down, the
 supervisor refuses the calls (400 or 503 "not ready", logged at info), and
 Omnibattery keeps its last value until evcc runs again. A crash or a kill is not
-covered either; there the stored mark (for a Marstek its request, written in every cycle) hands back with the first cycle after the
-next start.
+covered either; there the stored mark (and the charge power 0, written in every cycle) hands back with the first cycle after the
+next start, and the battery mode normal is requested once, so a request the scripts
+set before does not stay (`batteryModeOnStart`, `TestBatteryModeOnStart`).
 
 The calls to Home Assistant run inside the cycle, each limited by the client
 timeout (10 s). One that does not answer would cost a timeout per call and
@@ -482,9 +482,9 @@ to such an entity with success and does nothing (`TestNumberSetterReadFailure`,
 also while Home Assistant starts and does not know the entities yet
 (`TestOmniReleaseHangs`, `TestOmniEntityNotLoaded`). Only an entity that Home
 Assistant does not know at all (deleted, renamed; 404 when reading it) counts as
-handed back in a release, with a warning in the log: a switch as off, the request
-as normal, the charge power as written. The release would otherwise never land and
-block every change of the entities (`TestOmniRequestGone`, `TestOmniReleaseEntityGone`).
+handed back in a release, with a warning in the log: a switch as off, the charge
+power as written. The release would otherwise never land and
+block every change of the entities (`TestOmniReleaseEntityGone`).
 
 The limit applies to the clock-aligned 15 minute window: `allowed` =
 `(limit × 15 min − energy drawn so far) / time left`, so energy left unused
@@ -604,22 +604,18 @@ from the pv surplus. evcc is the input of that peak shaving:
 - the *limit* and the *soc threshold* (`number.` or `input_number.` each).
 
 Peak shaving cannot be turned on without these three
-(`TestOmniPeakShavingNeedsEntities`). Grid charging additionally needs, in the
-section *Netzladen (nur Marstek)*, the *request* and its *grid charge power*, see
-*Request of a Marstek* below; the charge power entity of *Batterie → Netzladen* is not
-used for this type.
+(`TestOmniPeakShavingNeedsEntities`). Grid charging and holding are evcc's battery mode,
+see *Battery mode* below; the charge power entity of *Batterie → Netzladen* is
+`number.omnibattery_evcc_grid_charge_power`.
 
 At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
-`applyOmni` writes the request, then drives the peak shaving:
+`applyOmni` drives the peak shaving:
 
-| Situation | Omnibattery peak shaving | Limit | Soc threshold | Request |
-| --- | --- | --- | --- | --- |
-| peak shaving on, normal (also below the reserve) | on | allowed power of the 15 minute window | reserve, at least 20 % | `normal` (Omnibattery regulates) |
-| grid charging with a setpoint > 0 | on | as above | as above | `grid_charge`, charge power = setpoint |
-| evcc holds the battery (fast charging, optimizer) | on | as above | as above | `hold`, charge power 0 |
-| grid charging or hold ends | on | as above | as above | `normal`, charge power 0 |
-| no meter values for over 2 minutes | on | the peak limit, no window | reserve | as above (grid charging pauses as before) |
-| peak shaving off, battery type or an entity changed | off, only if evcc turned it on | written once per quarter hour (sign of life) | stays | as above |
+| Situation | Omnibattery peak shaving | Limit | Soc threshold |
+| --- | --- | --- | --- |
+| peak shaving on (also below the reserve, while grid charging and holding) | on | allowed power of the 15 minute window | reserve, at least 20 % |
+| no meter values for over 2 minutes | on | the peak limit, no window | reserve |
+| peak shaving off, battery type or an entity changed | off, only if evcc turned it on | written once per quarter hour (sign of life) | stays |
 
 - **Limit:** `allowed` of the window (`peak.State`, i.e. limit, budget, follow,
   cap and freeze as for BYD), in whole watts, fitted to `min`, `max` and `step` of
@@ -654,7 +650,7 @@ At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
   cycle and the next cycle starts again (`TestOmniProtectionOrder`). Each is
   written only if Home Assistant shows something else, so a change by hand is
   corrected in the next cycle (`TestOmniCorrectsHandChange`).
-- **Below the reserve the request stays `normal`** and no charge or discharge power is
+- **Below the reserve the battery mode stays normal** and no charge or discharge power is
   written, whatever the soc and the grid power are; a held battery would stand still and
   not even charge from the pv surplus (`TestOmniBelowReserveStaysAutomatic`, the failure
   of 10 October). No discharge power is ever written (`TestOmniNeverTouchesDischarge`).
@@ -669,23 +665,28 @@ At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
   threshold entity, and a change of the battery type release what evcc holds
   first and are refused with `errHandBack` if that fails
   (`TestOmniChangeRefusedWhenNotReleased`, `TestOmniRelease`). Without one of the
-  three entities peak shaving turns itself off; without the request or its
-  charge power only grid charging stops. Running peak shaving cannot be moved to a type
+  three entities peak shaving turns itself off. Running peak shaving cannot be moved to a type
   lacking what it needs (`TestOmniTypeNeedsEntitiesWhileOn`).
-- Grid charging without a charge power entity writes no request (`TestOmniGridChargeWithoutChargeEntity`). The
-  scripts of the evcc battery modes should not touch this battery. Omnibattery
-  measures at its own grid meter, evcc at its own; if they differ, the cap is a
-  little off. Code in `core/site_peak_omni.go` and `core/site_peak_request.go` (this
-  type) and `core/site_peak_ext.go` (shared); no new hook.
+- **Battery mode:** stays evcc's standard, as for BYD: the scripts of the battery modes set
+  the *request* of the Marstek-Steuerung (`select.omnibattery_evcc_request`, from 2.0.1:
+  `normal`, `grid_charge`, `hold`), the fork writes the charge power only, before the mode
+  (`TestOmniBatteryModes`, `TestOmniOptimizerHoldKeepsThreshold`); a 0 that fails is tried
+  again (`TestOmniGridChargeEndZeroFails`). The scripts run when evcc changes the mode, so a
+  request changed by hand stays until the next change. Without a charge power entity the
+  mode alone switches charging (`TestOmniGridChargeWithoutChargeEntity`).
+- **Limit as sign of life:** as for BYD, once per quarter hour, also without peak shaving
+  (`TestOmniLimitSignOfLife`); without it the controller acts as with `normal`. If the charge
+  power cannot be set to 0 when evcc stops, no limit is written, it would renew the sign of
+  life (`TestPeakShutdownDoesNotBlock`).
+- Omnibattery measures at its own grid meter, evcc at its own; if they differ, the cap is a
+  little off. Code in `core/site_peak_omni.go` (this type) and `core/site_peak_ext.go`
+  (shared); no new hook.
 
 **Battery type BYD (evcc Peak Fronius)** (default). The integration
 `evcc_peak_fronius` (own repository, installed with HACS) regulates a Fronius
 GEN24 with a BYD battery through fronius_modbus: above the soc threshold
 Fronius runs self-consumption on its own, below it the integration sets the
-discharge limit so only what exceeds the limit is covered. Until now evcc wrote
-the discharge power into a number entity itself; that way is gone (the key
-`peakShavingEntity`, the routes `/peakshavingentity`, the free value and the
-field *Entladeregler* with it). evcc is the input, as for a Marstek:
+discharge limit so only what exceeds the limit is covered. evcc is the input, as for a Marstek:
 
 - the *switch*, the *limit* and the *soc threshold* of the integration
   (`switch.evcc_peak_fronius_peak_shaving`, `number.evcc_peak_fronius_limit`,
@@ -731,24 +732,6 @@ field *Entladeregler* with it). evcc is the input, as for a Marstek:
 - The reserve steps are 5 % for this type, the hysteresis a fixed 2 %, the band of the
   integration (`bydHysteresis`). Code in `core/site_peak_byd.go`; no new hook.
 
-**Request of a Marstek** (*Netzladen (nur Marstek)*). For the Marstek-Steuerung 2.0.1
-(Omnibattery fork) evcc writes, before the limit, its *request*
-(`select.`/`input_select.` offering `normal`, `grid_charge`, `hold`, checked when set,
-`TestOmniRequestEntityChecks`) and the *grid charge power* (`number.`/`input_number.`):
-grid charging with a setpoint writes the power, then `grid_charge`; a hold of evcc's
-battery mode `hold`; otherwise `normal`, then the power 0 (`TestOmniRequestGridCharge`,
-`TestOmniOrder`, `TestOmniRequestHold`, `TestOmniRequestBeforeLimit`); a 0 that fails is
-tried again (`TestOmniGridChargeEndZeroFails`). Without the request entity, or
-its charge power when grid charging, nothing is sent and a warning is logged once
-(`TestOmniRequestWithoutEntity`, `TestOmniRequestMissingEntityWarns`). The optimizer's hold raises
-no threshold (`TestOmniRequestOptimizerHoldKeepsThreshold`). The limit is the sign of life
-as for BYD, once per quarter hour, also without peak shaving (`TestOmniRequestSignOfLife`).
-Changing the battery type or an entity sets `normal` and 0 first, else it is refused
-(`TestOmniRequestTypeChange`, `TestOmniChangeRefusedWhenNotReleased`); stopping does so too
-(`TestOmniRequestShutdown`). While the request cannot be set, no limit is written, so the
-sign of life does not keep an old `grid_charge` acting
-(`TestOmniRequestFailedNoSignOfLife`, `TestOmniRequestShutdownFails`).
-
 As a Marstek does not go below 11 % soc, the soc selects of *Netzladen nach SoC*
 offer 15 % down to 11 % in 1 % steps for this type and nothing lower; the peak
 reserve starts at 20 % (Omnibattery's lowest threshold), in 5 % steps; BYD keeps
@@ -756,10 +739,6 @@ reserve starts at 20 % (Omnibattery's lowest threshold), in 5 % steps; BYD keeps
 
 ```
 POST   /api/peakshavingbatterytype/{byd|marstek}
-POST   /api/peakshavingrequestentity/{entity}
-DELETE /api/peakshavingrequestentity
-POST   /api/peakshavingrequestpowerentity/{entity}
-DELETE /api/peakshavingrequestpowerentity
 POST   /api/peakshavingprotswitch/{entity}
 DELETE /api/peakshavingprotswitch
 POST   /api/peakshavingprotlimit/{entity}
@@ -1143,8 +1122,7 @@ With a current result (a battery suggestion younger than `suggestionMaxAge`,
 
 - **charge** passes the same gate as the fork's own grid charging
   (`gridChargeGate`): a running peak pauses it and the charge power setpoint is
-  written (the battery type Marstek is told through it as with the fork's own
-  charging, `omniWant`). A refused request becomes **hold**, during a peak
+  written. A refused request becomes **hold**, during a peak
   **normal**, the battery covers it; on a full circuit evcc holds
   (`TestLmGateOptimizerCharge`, `TestLmGateOptimizerChargeRefused`).
 - **hold** releases the fork's grid charging (setpoint 0,
@@ -1174,10 +1152,10 @@ automatic mode, evcc alone would only set normal
 (`TestLmGateOptimizerStale`, `TestLmGateRestartWithoutResult`).
 
 Battery types Marstek and BYD: a charge request passes the gate and writes the
-setpoint as the fork's own charging does, so a Marstek gets the request `grid_charge`, the
-script of the battery mode of a BYD sets the request `grid_charge`. These types are
+setpoint as the fork's own charging does, the script of the battery mode sets
+the request `grid_charge`. These types are
 not written a discharge power (the controller regulates itself, see 11). A Marstek
-holds with its request `hold`. For a BYD with
+holds with the request `hold` of that script alone. For a BYD with
 peak shaving on, a hold raises the soc threshold of the peak shaving to 100 %
 (`core/site_peak_omni_hold.go`, `TestBydOptimizerHold`): the controller then only discharges for
 a peak above the limit. The value before is
@@ -1815,7 +1793,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 | List | Routes |
 |---|---|
 | `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge`, `trips`, `tripsset`, `tripskip`, `tripskipclear`, `tripsource` (absences and trips of a vehicle, [section 25](#25-absences-and-trips)) |
-| `customConfigRoutes` (login or api key): limits, entities, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingbatterytype`, `gapfillauto`, `peakshavingwindow` and the `peakshaving…entity` routes (entity, manual, mode, protswitch, protlimit, protsoc, windowswitch, charge, energy, each with delete) |
+| `customConfigRoutes` (login or api key): limits, entities, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingbatterytype`, `gapfillauto`, `peakshavingwindow` and the `peakshaving…entity` routes (protswitch, protlimit, protsoc, windowswitch, charge, each with delete) |
 
 ## Upstream touch points
 
@@ -1883,7 +1861,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | switch devices, stages | `charger/switchsocket_lm.go`, `charger/switchstages.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
 | grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go`, `core/site_lm_grid_blocked.go` (soc-based in `core/site_lm.go`) |
-| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_request.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
+| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |

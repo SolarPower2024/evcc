@@ -191,6 +191,19 @@ func TestPeakStatusStorage(t *testing.T) {
 		assert.True(t, sc.site.peakStatusNow().StorageOk, "connected again")
 	})
 
+	t.Run("grid charge power", func(t *testing.T) {
+		sc, ha := charging(t)
+		require.True(t, sc.site.peakStatusNow().StorageOk)
+
+		ha.fail["number/set_value"] = http.StatusInternalServerError
+		sc.cycle(90, 1000, 0) // charged: the 0 does not land
+		assert.False(t, sc.site.peakStatusNow().StorageOk)
+
+		delete(ha.fail, "number/set_value")
+		sc.cycle(90, 1000, 0)
+		assert.True(t, sc.site.peakStatusNow().StorageOk)
+	})
+
 	t.Run("battery values", func(t *testing.T) {
 		sc, _ := newOmni(t)
 		sc.cycle(25, 8000, 0)
