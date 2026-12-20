@@ -30,24 +30,24 @@
 				</label>
 			</div>
 
-			<div v-if="isFeedInSection(s.name)" class="d-flex gap-2 mb-2">
+			<div v-if="s.name === 'gapFill'" class="d-flex gap-2 mb-2">
 				<div class="flex-fill min-w-0">
 					<label class="form-label mb-1" :for="`debug-${s.name}-from`">
-						{{ $t("config.lmdebug.feedIn.from") }}
+						{{ $t("config.lmdebug.gapFill.from") }}
 					</label>
 					<input
 						:id="`debug-${s.name}-from`"
 						v-model="from"
 						type="date"
 						class="form-control"
-						:max="maxDay(s.name)"
+						:max="latest"
 						:data-testid="`debug-${s.name.toLowerCase()}-from`"
 						@change="rangeChanged"
 					/>
 				</div>
 				<div class="flex-fill min-w-0">
 					<label class="form-label mb-1" :for="`debug-${s.name}-to`">
-						{{ $t("config.lmdebug.feedIn.to") }}
+						{{ $t("config.lmdebug.gapFill.to") }}
 					</label>
 					<input
 						:id="`debug-${s.name}-to`"
@@ -55,7 +55,7 @@
 						type="date"
 						class="form-control"
 						:min="from"
-						:max="maxDay(s.name)"
+						:max="latest"
 						:data-testid="`debug-${s.name.toLowerCase()}-to`"
 						@change="rangeChanged"
 					/>
@@ -82,42 +82,14 @@
 			</button>
 
 			<form v-else class="border rounded p-3" @submit.prevent="submit(s.name)">
-				<template v-if="isFeedInSection(s.name)">
+				<template v-if="s.name === 'gapFill'">
 					<PasswordInput
 						v-if="!authDisabled"
 						v-model:password="password"
 						:error="passwordError"
 						:iframe-hint="iframeHint"
 					/>
-					<p
-						v-if="s.name === 'feedInRecalc' && recalcPreview"
-						class="fw-bold"
-						data-testid="debug-feedinrecalc-preview"
-					>
-						{{
-							$t("config.lmdebug.feedInRecalc.preview", {
-								old: fmtKWh(recalcPreview.oldEnergy),
-								new: fmtKWh(recalcPreview.newEnergy),
-								oldPrice: fmtMoneyWithSymbol(recalcPreview.oldRevenue, currency),
-								newPrice: fmtMoneyWithSymbol(recalcPreview.newRevenue, currency),
-							})
-						}}
-					</p>
-					<p
-						v-if="s.name === 'feedInRecalc' && recalcPreview?.skipped"
-						data-testid="debug-feedinrecalc-skipped"
-					>
-						{{
-							$t("config.lmdebug.feedInRecalc.skipped", {
-								count: recalcPreview.skipped,
-							})
-						}}
-					</p>
-					<div
-						v-if="s.name === 'gapFill' && gapPreview"
-						class="mb-3"
-						data-testid="debug-gapfill-preview"
-					>
+					<div v-if="gapPreview" class="mb-3" data-testid="debug-gapfill-preview">
 						<p
 							v-if="!gapPreview.length"
 							class="fw-bold mb-0"
@@ -147,7 +119,10 @@
 						</div>
 					</div>
 				</template>
-				<p v-if="(!isFeedInSection(s.name) || hasPreview) && !noGaps(s.name)" class="mb-3">
+				<p
+					v-if="(s.name !== 'gapFill' || gapPreview) && !(s.name === 'gapFill' && noGaps)"
+					class="mb-3"
+				>
 					{{ $t("config.lmdebug.confirm") }}
 				</p>
 
@@ -161,7 +136,7 @@
 						{{ $t("config.general.cancel") }}
 					</button>
 					<button
-						v-if="!noGaps(s.name)"
+						v-if="!(s.name === 'gapFill' && noGaps)"
 						type="submit"
 						class="btn btn-danger"
 						:disabled="busy"
@@ -174,8 +149,8 @@
 							aria-hidden="true"
 						></span>
 						{{
-							isFeedInSection(s.name) && !hasPreview
-								? $t("config.lmdebug.feedIn.check")
+							s.name === "gapFill" && !gapPreview
+								? $t("config.lmdebug.gapFill.check")
 								: $t(`config.lmdebug.${s.name}.action`)
 						}}
 					</button>
@@ -196,32 +171,26 @@ import formatter from "@/mixins/formatter";
 import store from "@/store";
 import api from "@/api";
 import { isLoggedIn } from "../Auth/auth";
-import type { FeedInRecalcSummary, Gap, GapEnergy } from "@/types/evcc-lm";
+import type { Gap, GapEnergy } from "@/types/evcc-lm";
 import {
-	feedInAnswer,
-	feedInRequest,
-	isFeedInSection,
-	loginMissing,
-	type FeedInSection,
-} from "@/utils/debugFeedIn";
-import {
+	gapFillAnswer,
 	gapSeconds,
 	hasBothDirections,
 	isKnownGapGroup,
+	loginMissing,
 	sortGapGroups,
 } from "@/utils/debugGapFill";
 import { addDays, dayKey, fromKeys } from "@/utils/time";
 
-type Section = "peakReset" | FeedInSection | "events" | "guard";
+type Section = "peakReset" | "gapFill" | "events" | "guard";
 
 // 200 and the errors answered here, so the global handler neither opens the login
 // nor raises a message for a wrong password
 const validateStatus = (code: number) => [200, 204, 400, 401, 403].includes(code);
 
-// The latest day to recalculate: today is still being stored, see core/metrics/feedin_recalc_custom.go
 const yesterday = () => dayKey(addDays(new Date(), -1));
 
-// The gap fill takes today as well: the slots of a restart are complete
+// The latest day: the slots of a restart are complete today as well
 const today = () => dayKey(new Date());
 
 // Midnight of a YYYY-MM-DD day as the RFC 3339 time the api takes. The days are in
@@ -231,7 +200,7 @@ const dayStart = (day: string, plus = 0) => addDays(fromKeys(day), plus).toISOSt
 
 // Custom extension: corrections for faulty readings and tests, under
 // Konfiguration → System → Debug, see core/lm/README.md. Every function asks
-// before it runs; the feed-in cannot be undone and asks for the admin password
+// before it runs; the gap fill cannot be undone and asks for the admin password
 // as the backup dialog does (api/db).
 export default defineComponent({
 	name: "DebugModal",
@@ -239,8 +208,7 @@ export default defineComponent({
 	mixins: [formatter],
 	data() {
 		return {
-			latest: yesterday(),
-			latestGap: today(),
+			latest: today(),
 			from: yesterday(),
 			to: yesterday(),
 			confirming: "" as Section | "",
@@ -250,7 +218,6 @@ export default defineComponent({
 			passwordError: "",
 			iframeHint: false,
 			password: "",
-			recalcPreview: null as FeedInRecalcSummary | null,
 			gapPreview: null as Gap[] | null,
 			guardCount: 0,
 		};
@@ -259,23 +226,18 @@ export default defineComponent({
 		authDisabled(): boolean {
 			return store.state?.authDisabled || false;
 		},
-		currency() {
-			return store.state?.currency;
-		},
 		limit(): string {
 			return this.fmtW(store.state?.gridPeakBaseline ?? 0);
 		},
 		gapFillAuto(): boolean {
 			return store.state?.gapFillAuto !== false;
 		},
-		hasPreview(): boolean {
-			return !!this.recalcPreview || !!this.gapPreview;
-		},
 		rangeValid(): boolean {
 			return !!this.from && !!this.to && this.from <= this.to && this.to <= this.latest;
 		},
-		gapRangeValid(): boolean {
-			return !!this.from && !!this.to && this.from <= this.to && this.to <= this.latestGap;
+		// the preview has nothing to write
+		noGaps(): boolean {
+			return this.gapPreview?.length === 0;
 		},
 		sections(): { name: Section; description: string; enabled: boolean }[] {
 			const t = (key: string, p: Record<string, unknown> = {}) =>
@@ -286,12 +248,7 @@ export default defineComponent({
 					description: t("peakReset", { limit: this.limit }),
 					enabled: true,
 				},
-				{
-					name: "feedInRecalc",
-					description: t("feedInRecalc"),
-					enabled: this.rangeValid,
-				},
-				{ name: "gapFill", description: t("gapFill"), enabled: this.gapRangeValid },
+				{ name: "gapFill", description: t("gapFill"), enabled: this.rangeValid },
 				{ name: "events", description: t("events"), enabled: true },
 				{
 					name: "guard",
@@ -302,16 +259,8 @@ export default defineComponent({
 		},
 	},
 	methods: {
-		isFeedInSection,
 		gapSeconds,
 		sortGapGroups,
-		maxDay(name: string): string {
-			return name === "gapFill" ? this.latestGap : this.latest;
-		},
-		// the gap preview has nothing to write
-		noGaps(name: string): boolean {
-			return name === "gapFill" && this.gapPreview?.length === 0;
-		},
 		groupLabel(group: string): string {
 			if (!isKnownGapGroup(group)) return group;
 			return this.$t(`config.lmdebug.gapFill.group.${group}`);
@@ -334,9 +283,8 @@ export default defineComponent({
 			}
 		},
 		open() {
-			this.latest = yesterday();
-			this.latestGap = today();
-			this.from = this.to = this.latest;
+			this.latest = today();
+			this.from = this.to = yesterday();
 			this.reset();
 			this.done = "";
 			this.loadGuardCount();
@@ -348,7 +296,6 @@ export default defineComponent({
 			this.passwordError = "";
 			this.iframeHint = false;
 			this.password = "";
-			this.recalcPreview = null;
 			this.gapPreview = null;
 		},
 		async loadGuardCount() {
@@ -361,7 +308,7 @@ export default defineComponent({
 		},
 		rangeChanged() {
 			// another range, another preview
-			if (isFeedInSection(this.confirming)) this.reset();
+			if (this.confirming === "gapFill") this.reset();
 		},
 		ask(name: Section) {
 			this.reset();
@@ -369,7 +316,7 @@ export default defineComponent({
 			this.confirming = name;
 
 			// without a password there is nothing to ask first
-			if (isFeedInSection(name) && this.authDisabled) this.submit(name);
+			if (name === "gapFill" && this.authDisabled) this.submit(name);
 		},
 		cancel() {
 			this.reset();
@@ -379,8 +326,8 @@ export default defineComponent({
 			this.error = "";
 
 			try {
-				if (isFeedInSection(name)) {
-					await this.feedIn(name);
+				if (name === "gapFill") {
+					await this.fillGaps();
 				} else {
 					await this.run(name);
 				}
@@ -391,7 +338,7 @@ export default defineComponent({
 
 			this.busy = false;
 		},
-		async run(name: Exclude<Section, FeedInSection>) {
+		async run(name: Exclude<Section, "gapFill">) {
 			if (name === "peakReset") {
 				await api.post("peakreset");
 			} else if (name === "events") {
@@ -403,8 +350,8 @@ export default defineComponent({
 
 			this.finish(name);
 		},
-		// the preview first, the second submit recalculates the feed-in or fills the gaps
-		async feedIn(name: FeedInSection) {
+		// the preview first, the second submit fills the gaps
+		async fillGaps() {
 			// checked before sending, a change that went through must not end in a hint
 			if (loginMissing(isLoggedIn(), this.authDisabled)) {
 				this.iframeHint = true;
@@ -415,11 +362,11 @@ export default defineComponent({
 			const headers = { "X-Admin-Password": this.password };
 			const config = { params, headers, validateStatus };
 
-			const confirmed = this.hasPreview;
-			const { method, url } = feedInRequest(name, confirmed);
-			// one call for all methods: post takes a body before the config
-			const res = await api.request({ method, url, ...config });
-			const answer = feedInAnswer(res.status);
+			const confirmed = !!this.gapPreview;
+			const url = "/db/metrics/gapfill";
+			// one call for both methods: post takes a body before the config
+			const res = await api.request({ method: confirmed ? "post" : "get", url, ...config });
+			const answer = gapFillAnswer(res.status);
 			if (answer === "password") {
 				this.passwordError = this.$t("loginModal.invalid");
 				return;
@@ -430,11 +377,9 @@ export default defineComponent({
 			}
 
 			if (confirmed) {
-				this.finish(name);
-			} else if (name === "gapFill") {
-				this.gapPreview = res.data?.gaps ?? [];
+				this.finish("gapFill");
 			} else {
-				this.recalcPreview = res.data;
+				this.gapPreview = res.data?.gaps ?? [];
 			}
 		},
 		finish(name: Section) {

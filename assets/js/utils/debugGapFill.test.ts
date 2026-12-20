@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vite-plus/test";
-import { gapSeconds, hasBothDirections, isKnownGapGroup, sortGapGroups } from "./debugGapFill";
+import {
+  gapFillAnswer,
+  gapSeconds,
+  hasBothDirections,
+  isKnownGapGroup,
+  loginMissing,
+  sortGapGroups,
+} from "./debugGapFill";
 
 const g = (group: string) => ({ group, energy: 1, returnEnergy: 0 });
 
@@ -24,5 +31,23 @@ describe("debugGapFill", () => {
   test("length of a gap", () => {
     expect(gapSeconds(1)).toBe(900);
     expect(gapSeconds(8)).toBe(7200);
+  });
+
+  test("a missing login is told before the request", () => {
+    expect(loginMissing(false, false)).toBe(true);
+    expect(loginMissing(true, false)).toBe(false);
+    expect(loginMissing(false, true)).toBe(false);
+  });
+
+  test("a 200 is always a success", () => {
+    expect(gapFillAnswer(200)).toBe("ok");
+    expect(gapFillAnswer(204)).toBe("ok");
+  });
+
+  test("wrong password and errors", () => {
+    expect(gapFillAnswer(401)).toBe("password");
+    expect(gapFillAnswer(403)).toBe("password");
+    expect(gapFillAnswer(400)).toBe("error");
+    expect(gapFillAnswer(500)).toBe("error");
   });
 });

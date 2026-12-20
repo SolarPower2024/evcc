@@ -35,3 +35,17 @@ export function isKnownGapGroup(group: string): boolean {
 export function gapSeconds(slots: number): number {
   return slots * SLOT_SECONDS;
 }
+
+/** Without a login (e.g. the add-on's ingress frame, which holds no cookie) the request cannot succeed: say so before sending it. */
+export function loginMissing(loggedIn: boolean, authDisabled: boolean): boolean {
+  return !authDisabled && !loggedIn;
+}
+
+export type GapFillAnswer = "password" | "error" | "ok";
+
+/** What an answer of the api means; any 200 is a success, whatever the login looks like now. */
+export function gapFillAnswer(status: number): GapFillAnswer {
+  if (status === 401 || status === 403) return "password";
+  if (status >= 400) return "error";
+  return "ok";
+}

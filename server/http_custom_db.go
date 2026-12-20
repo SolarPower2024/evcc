@@ -14,16 +14,12 @@ import (
 )
 
 // customDbRoutes are the fork's routes below api/db: the stored EEG prices of a
-// time range can be deleted or set anew, the feed-in of a time range can be
-// recalculated from the energy balance, the gaps a restart left can be listed and
-// filled (Debug, see core/metrics/feedin_recalc_custom.go and gap_fill_custom.go)
+// time range can be deleted or set anew, the gaps a restart left can be listed and
+// filled (Debug, see core/metrics/gap_fill_custom.go)
 func customDbRoutes() map[string]route {
 	routes := map[string]route{
 		"deleteeegprices": {"DELETE", "/metrics/tariffs/eeg", deleteEegPricesHandler},
 		"seteegprices":    {"PUT", "/metrics/tariffs/eeg", setEegPricesHandler},
-
-		"feedinrecalcsummary": {"GET", "/metrics/feedinrecalc", feedInRecalcSummaryHandler},
-		"feedinrecalc":        {"POST", "/metrics/feedinrecalc", feedInRecalcHandler},
 
 		"gapfillsummary": {"GET", "/metrics/gapfill", gapFillSummaryHandler},
 		"gapfill":        {"POST", "/metrics/gapfill", gapFillHandler},
@@ -97,76 +93,6 @@ func setEegPricesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jsonWrite(w, deleteResult{rows})
-}
-
-// feedInStatus is 400 for a range that cannot be taken, 500 for a failing database
-func feedInStatus(err error) int {
-	if errors.Is(err, metrics.ErrFeedInRange) {
-		return http.StatusBadRequest
-	}
-	return http.StatusInternalServerError
-}
-
-// feedInRecalcSummaryResult is what a recalculation of the feed-in changes
-type feedInRecalcSummaryResult struct {
-	OldEnergy  float64 `json:"oldEnergy"`  // kWh
-	NewEnergy  float64 `json:"newEnergy"`  // kWh
-	OldRevenue float64 `json:"oldRevenue"` // currency
-	NewRevenue float64 `json:"newRevenue"` // currency
-	Skipped    int     `json:"skipped"`    // slots without home consumption, left as stored
-}
-
-// feedInRecalcSummaryHandler answers the feed-in of from/to before and after a
-// recalculation without changing it: the preview of feedInRecalcHandler
-func feedInRecalcSummaryHandler(w http.ResponseWriter, r *http.Request) {
-	if db.Instance == nil {
-		jsonError(w, http.StatusBadRequest, errors.New("database offline"))
-		return
-	}
-
-	from, to, err := timeRange(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, err)
-		return
-	}
-
-	res, err := metrics.FeedInRecalcSummary(from, to)
-	if err != nil {
-		jsonError(w, feedInStatus(err), err)
-		return
-	}
-
-	jsonWrite(w, feedInRecalcSummaryResult{res.OldEnergy, res.NewEnergy, res.OldRevenue, res.NewRevenue, res.Skipped})
-}
-
-// feedInRecalcResult is the number of changed slots
-type feedInRecalcResult struct {
-	Changed int64 `json:"changed"`
-}
-
-// feedInRecalcHandler sets the feed-in of from/to to the balance of each slot
-func feedInRecalcHandler(w http.ResponseWriter, r *http.Request) {
-	if db.Instance == nil {
-		jsonError(w, http.StatusBadRequest, errors.New("database offline"))
-		return
-	}
-
-	from, to, err := timeRange(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, err)
-		return
-	}
-
-	rows, err := metrics.RecalcFeedIn(from, to)
-	if err != nil {
-		jsonError(w, feedInStatus(err), err)
-		return
-	}
-
-	// invalidate cached values derived from the history, as evcc's own deletion does
-	util.ResetCached()
-
-	jsonWrite(w, feedInRecalcResult{rows})
 }
 
 // gapFillStatus is 400 for a range that cannot be taken, 500 for a failing database

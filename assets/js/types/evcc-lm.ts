@@ -376,20 +376,6 @@ export interface LogFileState {
   error?: string;
 }
 
-/** The feed-in of a time range before and after a recalculation from the energy balance, see Konfiguration → System → Debug. */
-export interface FeedInRecalcSummary {
-  /** kWh */
-  oldEnergy: number;
-  /** kWh */
-  newEnergy: number;
-  /** In the configured currency. */
-  oldRevenue: number;
-  /** In the configured currency. */
-  newRevenue: number;
-  /** Quarter hours without home consumption, left as stored. */
-  skipped: number;
-}
-
 /** The energy of a group spread over a gap, see Konfiguration → System → Debug. */
 export interface GapEnergy {
   group: string;

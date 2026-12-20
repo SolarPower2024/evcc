@@ -189,14 +189,13 @@
       ]
     },
     {
-      "name": "Debug: Peak des Monats zurücksetzen, Einspeisung neu berechnen",
+      "name": "Debug: Peak des Monats zurücksetzen",
       "files": [
         "core/site_peak_reset.go",
         "core/metrics/peak_reset_custom.go",
-        "core/metrics/feedin_recalc_custom.go",
         "assets/js/components/Config/DebugModal.vue"
       ],
-      "keywords": ["dailyPeakEnergy", "DailyPeakEnergy", "ResetPeak", "resetPeak", "metrics/feedin", "RecalcFeedIn", "sinkSlots"],
+      "keywords": ["dailyPeakEnergy", "DailyPeakEnergy", "ResetPeak", "resetPeak"],
       "paths": ["core/metrics/stats.go", "server/http_db_metrics_handler.go", "core/metrics/db_flow.go"]
     },
     {

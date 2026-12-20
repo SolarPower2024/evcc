@@ -1532,7 +1532,7 @@ See `templates/definition/tariff/fixed-netz.yaml`, `GridFeeZonesField.vue`,
 *Konfiguration → System → Debug* (`DebugModal.vue`, button next to *Sichern & Wiederherstellen*)
 holds corrections for faulty readings and tests. Each function asks before it runs
 ("Wirklich ausführen?"). The site routes need a login like the configuration routes, the
-feed-in and gap routes the admin password like evcc's own deletion routes (`api/db`).
+gap routes the admin password like evcc's own deletion routes (`api/db`).
 
 - **Reset the month's peak** (`POST /api/peakreset`, `ResetMonthPeak` in `core/site_peak_reset.go`):
   the quarter hours of the running month up to now no longer count. evcc's grid peak limit
@@ -1549,21 +1549,6 @@ feed-in and gap routes the admin password like evcc's own deletion routes (`api/
   evcc's `dailyPeakEnergy` with a start (`since`, hook in `core/metrics/stats.go`),
   `DailyPeakEnergySince` in `core/metrics/peak_reset_custom.go`. The grid operator still
   bills the real peak. Tests `TestResetMonthPeak*`, `TestDailyPeakEnergySince`.
-- **Recalculate feed-in** (`GET`/`POST /api/db/metrics/feedinrecalc?from&to`, `core/metrics/feedin_recalc_custom.go`):
-  for a feed-in stored wrong (e.g. the export sensor of the grid meter held the import sensor). The
-  dialog takes a first and a last day (local time, last day at most yesterday; the client sends
-  `[first 00:00, last + 1 day 00:00)`), asks for the admin password (a missing login is told before anything is sent, a 200 always ends in "Erledigt"; `utils/debugFeedIn.ts`); the preview
-  shows "Einspeisung alt → neu, Erlös alt → neu" and changes nothing (pure calculation, the write is
-  one transaction). Per stored grid slot the feed-in becomes
-  `max(0, min(PV + battery discharge, PV + battery discharge + import - home - battery charge - loadpoints))`,
-  capped by production and discharge so the metering difference at night is no feed-in (battery:
-  `energy` is the charge, `return_energy` the discharge; loadpoints: sum of the group, home
-  excludes them); remainders below 1e-9 are 0, with several grid meters in a slot the first takes
-  the value, the others 0. A slot without a home consumption row has no balance and stays as
-  stored, only capped at its production plus discharge when it has a PV row (a counter jump after a
-  sensor change, first grid row first), the preview counts these slots. Only `return_energy` of the grid changes, no slot is created; the EEG
-  counter stays, the revenue, EEG split and flow follow. The write goes through evcc's `writeDays`, which drops the rolled up days (`meters_daily`, `meters_flows_daily`) of the range (`TestFeedInToolsDropRollup`). Cannot be undone,
-  download a backup first. Tests `TestRecalcFeedIn`, `TestRecalcFeedInWithoutHome`, `TestRecalcFeedInWithoutHomeCapped`, `TestBalanceFeedIn`, `TestRecalcFeedInNotToday`, `TestFeedInRecalcRoutes`.
 - **Fill gaps** (`GET`/`POST /api/db/metrics/gapfill?from&to`): the gaps a restart left, spread from the catch-up slot, see [24](#24-statistics-gaps).
 - **Clear event list** (`DELETE /api/lmevents`): empties the event log of the peak shaving dialog
   and what is stored (`TestClearLmEvents`).
@@ -1691,12 +1676,12 @@ a hole and then one big bar. The fork spreads that energy over the missing slots
   `gapFillAuto` (default on) switches it (`POST /api/gapfillauto/{true|false}`, login, state
   `gapFillAuto`).
 - **By hand for the past** (*Konfiguration → System → Debug → Lücken berechnen*,
-  `GET`/`POST /api/db/metrics/gapfill?from&to`, admin password like the feed-in routes): a range
-  of at most 366 days (today included, unlike the feed-in functions). `GET` lists each gap with
+  `GET`/`POST /api/db/metrics/gapfill?from&to`, admin password like evcc's deletion routes): a range
+  of at most 366 days (today included). `GET` lists each gap with
   its start, length (`slots`) and the energy spread per group (`groups`) and changes nothing,
   `POST` writes and answers the number of written slots. A range that cannot be taken is a 400.
-  The section shares the date fields, password and two steps of the feed-in functions (*Prüfen*
-  shows each gap with its start, length and the energy per group, handy at 360 px; *Berechnen*
+  The section takes a first and a last day (local time) and the admin password (a missing login
+  is told before anything is sent), in two steps (*Prüfen* shows each gap with its start, length and the energy per group, handy at 360 px; *Berechnen*
   writes; without a gap the section says so and offers nothing to write). Download a backup
   first. The switch *Nach Neustart automatisch* under the description sets `gapFillAuto`.
 
@@ -1706,7 +1691,7 @@ single slot, temperature/forecast/home), `TestGapFillHome`, `TestGapFillHomeFloo
 `TestGapFillApply` (preview changes nothing, rollup dropped, second run changes nothing),
 `TestGapFillRange`, `TestGapFillNotInProfileAndPeak`, `TestGapFillRoutes`;
 `TestGapFillAfterRestart`, `TestGapFillWaitsAtMostTwoSlots`, `TestGapFillSwitchOff`,
-`TestGapFillRestore`, `TestGapFillRetries`, `TestGapFillGivesUp`; `TestGapFillNoShapeNoNight`, `TestGapFillMissingReferenceSlot`, `TestGapFillHomeNeedsAllCounters`, `TestGapFillPreviewInternalCounters`, `TestGapFillSummaryHomePerGap`; ui: `utils/debugGapFill.test.ts`, `debugFeedIn.test.ts`, steps
+`TestGapFillRestore`, `TestGapFillRetries`, `TestGapFillGivesUp`; `TestGapFillNoShapeNoNight`, `TestGapFillMissingReferenceSlot`, `TestGapFillHomeNeedsAllCounters`, `TestGapFillPreviewInternalCounters`, `TestGapFillSummaryHomePerGap`; ui: `utils/debugGapFill.test.ts`, steps
 `testtools/steps_luecken.mjs` (scenario `luecken`, a gap in the seed data).
 
 ## 25. Absences and trips
@@ -1878,7 +1863,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `cmd/root.go` | `logstash.CloseFile()` in `runRoot`, `forkUpdateCheck()` | [18](#18-log-file) |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter | [3](#3-switch-devices) |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance` | [4](#4-heater-in-stages) |
-| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth`, `addCustomDbRoutes` (`TestLogFileDownloadNotCompressed`, `TestFeedInRecalcRoutes`, `TestGapFillRoutes`) | [Rules](#rules), [15](#15-energy-community-eeg), [18](#18-log-file), [24](#24-statistics-gaps) |
+| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth`, `addCustomDbRoutes` (`TestLogFileDownloadNotCompressed`, `TestGapFillRoutes`) | [Rules](#rules), [15](#15-energy-community-eeg), [18](#18-log-file), [24](#24-statistics-gaps) |
 | `assets/js/views/App.vue` | `LoadManagement/GlobalModals.vue` | [8](#8-loads-and-events-in-the-dialog) |
 | `assets/js/views/Battery.vue` | battery cards, profile selection, `priceCardVisible`, `socCardShown`, `chargeSupported` (`gridChargeMode.test.ts`) | [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [12](#12-battery-profiles) |
 | `assets/js/views/Log.vue` | `LogFile/LogFileButton.vue` | [18](#18-log-file) |
@@ -1916,7 +1901,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | switch devices, stages | `charger/switchsocket_lm.go`, `charger/switchstages.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
 | grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go`, `core/site_lm_grid_blocked.go` (soc-based in `core/site_lm.go`) |
-| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/metrics/feedin_recalc_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
+| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
