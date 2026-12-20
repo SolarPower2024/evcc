@@ -1,18 +1,15 @@
 package core
 
 // Custom extension: peak shaving and grid charging with a Marstek battery behind the Home
-// Assistant integration Omnibattery. At the end of each cycle (applyOmni) evcc does two
-// independent things: grid charging via manual control, forced mode and charge power
-// (applyOmniCharge), and peak shaving as the input of Omnibattery's own capacity protection,
-// i.e. reserve as threshold, allowed power as limit, switch on (applyOmniProtection). Below
-// the reserve evcc never takes the battery into manual control.
+// Assistant integration Omnibattery. At the end of each cycle (applyOmni) evcc writes the
+// request with the grid charge power (applyOmniRequest, see site_peak_request.go) and then
+// drives Omnibattery's own capacity protection: reserve as threshold, allowed power as
+// limit, switch on (applyOmniProtection).
 // BYD works the same way via site_peak_byd.go, the shared part is in site_peak_ext.go.
 // Why: wiki fork/peak-marstek-omnibattery.md.
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/db/settings"
@@ -23,35 +20,12 @@ const (
 	batteryTypeMarstek = "marstek"
 )
 
-// omniMode is an option of the select "force mode" of Omnibattery
-type omniMode string
-
-const (
-	omniIdle      omniMode = "None"
-	omniCharge    omniMode = "Charge"
-	omniDischarge omniMode = "Discharge"
-)
-
-// omniModes are the options the select has to offer
-var omniModes = []omniMode{omniIdle, omniCharge, omniDischarge}
-
 // minOmniProtSoc is the lowest threshold the soc threshold entity of Omnibattery
 // takes
 const minOmniProtSoc = 20.0
 
-// omniEnabled reports whether grid charging with the battery type Marstek through the
-// manual control is set up: the type, the manual control switch and the force mode select
-func (site *Site) omniEnabled() bool {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.batteryType == batteryTypeMarstek && !s.requestControl() && s.manualEntity != "" && s.modeEntity != ""
-}
-
-// omniType reports whether the battery type is Marstek, set up or not. For this
-// type evcc never writes a power without the manual control.
+// omniType reports whether the battery type is Marstek, set up or not: it is driven
+// through the request, see site_peak_request.go
 func (site *Site) omniType() bool {
 	s := site.peak()
 
@@ -59,11 +33,6 @@ func (site *Site) omniType() bool {
 	defer s.mu.Unlock()
 
 	return s.batteryType == batteryTypeMarstek
-}
-
-// omniOwned reports whether evcc controls the battery through the manual control
-func (site *Site) omniOwned() bool {
-	return site.omniType() && site.peakOwned()
 }
 
 // effectiveReserve is the reserve peak shaving works with: for Marstek at least Omnibattery's
@@ -92,8 +61,8 @@ func (site *Site) omniWant() (charge bool, power float64) {
 	return false, 0
 }
 
-// applyOmni brings the external controller to what evcc wants: Omnibattery (grid
-// charging and peak shaving independent of each other) or the integration for BYD
+// applyOmni brings the external controller to what evcc wants: Omnibattery
+// (the request, then peak shaving) or the integration for BYD
 // (peak shaving)
 func (site *Site) applyOmni() {
 	s := site.peak()
@@ -106,126 +75,19 @@ func (site *Site) applyOmni() {
 		return
 	}
 
-	if site.omniRequestMode() {
-		// the limit is the sign of life: not written while the request is not in place,
-		// the controller lets go without it rather than keep an old grid_charge
-		if !site.applyOmniRequest() {
-			return
-		}
-	} else {
-		site.applyOmniCharge()
+	// the limit is the sign of life: not written while the request is not in place,
+	// the controller lets go without it rather than keep an old grid_charge
+	if site.omniType() && !site.applyOmniRequest() {
+		return
 	}
 	site.applyOmniProtection()
-}
-
-// applyOmniCharge brings the battery to grid charging: switch, then mode, then power, each
-// only if Home Assistant shows something else; a failing step stops the rest of the cycle.
-// Not charging, it releases what evcc held. Called with s.out held.
-func (site *Site) applyOmniCharge() {
-	if !site.omniEnabled() {
-		return
-	}
-
-	s := site.peak()
-
-	charge, power := site.omniWant()
-	if !charge {
-		site.releaseOmni()
-		return
-	}
-
-	s.mu.Lock()
-	manual, modeEntity, out := s.manualEntity, s.modeEntity, s.chargeSet
-	s.mu.Unlock()
-
-	conn, err := site.haConnection()
-	if !site.logWrite("marstek connect", "connect", err) {
-		return
-	}
-
-	// 1. manual control: nothing else is accepted before
-	state, _, err := omniRead(conn, manual)
-	if !site.logWrite("marstek switch read", "read "+manual, err) {
-		return
-	}
-	if !strings.EqualFold(state, "on") {
-		if !site.logWrite("marstek switch", "switch on", conn.CallSwitchService(manual, true)) {
-			return
-		}
-	}
-
-	// from here evcc forces mode and power, also into a switch turned on by hand,
-	// so it releases the switch afterwards rather than leaving a forced charge
-	site.setPeakOwned(true)
-
-	// 2. mode
-	state, _, err = omniRead(conn, modeEntity)
-	if !site.logWrite("marstek mode read", "read "+modeEntity, err) {
-		return
-	}
-	if state != string(omniCharge) {
-		if !site.logWrite("marstek mode", "mode "+string(omniCharge), conn.CallSelectService(modeEntity, string(omniCharge))) {
-			return
-		}
-	}
-
-	// 3. power
-	if !site.writeOutput("grid charge power", out, power) {
-		return
-	}
-
-	site.omniShow(string(omniCharge))
-}
-
-// releaseOmni zeroes the charge power and then switches the manual control off, if evcc
-// switched it on, and reports whether it is released. A zero that fails keeps the switch on,
-// the next cycle tries again. Called with s.out held.
-func (site *Site) releaseOmni() bool {
-	if !site.omniOwned() {
-		site.omniShow("")
-		return true
-	}
-
-	s := site.peak()
-
-	s.mu.Lock()
-	manual, chargeSet := s.manualEntity, s.chargeSet
-	s.mu.Unlock()
-
-	if chargeSet != nil && !site.releaseOutput("grid charge power", chargeSet, 0) {
-		return false
-	}
-
-	if manual != "" && !site.omniSwitchOff("marstek switch", manual) {
-		return false
-	}
-
-	site.setPeakOwned(false)
-	site.omniShow("")
-
-	return true
-}
-
-// omniShow publishes the forced mode evcc holds, empty = not controlling
-func (site *Site) omniShow(mode string) {
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := s.omniShown != mode
-	s.omniShown = mode
-	s.mu.Unlock()
-
-	if changed {
-		site.log.DEBUG.Printf("marstek: manual control %q", mode)
-		site.publish(keys.PeakShavingManual, mode)
-	}
 }
 
 func (site *Site) publishOmniSettings() {
 	s := site.peak()
 
 	s.mu.Lock()
-	typ, manual, mode, shown := s.batteryType, s.manualEntity, s.modeEntity, s.omniShown
+	typ := s.batteryType
 	protSwitch, protLimit, protSoc := s.protSwitch, s.protLimit, s.protSoc
 	s.mu.Unlock()
 
@@ -234,9 +96,6 @@ func (site *Site) publishOmniSettings() {
 	}
 
 	site.publish(keys.PeakShavingBatteryType, typ)
-	site.publish(keys.PeakShavingManualEntity, manual)
-	site.publish(keys.PeakShavingModeEntity, mode)
-	site.publish(keys.PeakShavingManual, shown)
 	site.publish(keys.PeakShavingProtSwitch, protSwitch)
 	site.publish(keys.PeakShavingProtLimit, protLimit)
 	site.publish(keys.PeakShavingProtSoc, protSoc)
@@ -288,22 +147,12 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	previous := s.batteryType
 	s.mu.Unlock()
 
-	released := true
-
-	switch {
-	case previous == batteryTypeMarstek:
-		// all are tried, the one failing stays for the next attempt
-		omni := site.releaseOmni()
-		req := !site.omniRequestMode() || site.releaseRequest()
-		prot := site.releaseProt()
-		released = omni && req && prot
-
-	default:
-		released = site.releaseProt()
-	}
+	// both are tried, the one failing stays for the next attempt
+	req := previous != batteryTypeMarstek || site.releaseRequest()
+	prot := site.releaseProt()
 
 	// what evcc holds would otherwise be left with the previous type
-	if !released {
+	if !req || !prot {
 		s.out.Unlock()
 		return errHandBack
 	}
@@ -314,7 +163,7 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	s.chargeSetpoint = 0
 	s.mu.Unlock()
 
-	// the grid charge output of a Marstek driven through the request is its own
+	// the grid charge output of a Marstek is its own
 	if err := site.rebuildChargeSetter(); err != nil {
 		site.log.ERROR.Printf("grid charge power: %v", err)
 	}
@@ -327,121 +176,4 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	site.publish(keys.PeakShavingReserve, reserve) // the reserve in effect depends on the type
 
 	return nil
-}
-
-// GetPeakShavingManualEntity returns the switch of the manual control
-func (site *Site) GetPeakShavingManualEntity() string {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.manualEntity
-}
-
-// SetPeakShavingManualEntity sets the switch of the manual control of Omnibattery,
-// used for grid charging. A switch evcc turned on is turned off first.
-func (site *Site) SetPeakShavingManualEntity(entity string) error {
-	if entity != "" && !strings.HasPrefix(entity, "switch.") && !strings.HasPrefix(entity, "input_boolean.") {
-		return fmt.Errorf("must be a switch or input_boolean entity: %s", entity)
-	}
-
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := s.manualEntity != entity
-	s.mu.Unlock()
-
-	if !changed {
-		return nil
-	}
-
-	// a switch evcc holds is released before it is forgotten
-	s.out.Lock()
-	if !site.releaseOmni() {
-		s.out.Unlock()
-		return errHandBack
-	}
-	s.mu.Lock()
-	s.manualEntity = entity
-	s.mu.Unlock()
-	s.out.Unlock()
-
-	site.log.DEBUG.Println("set peak shaving manual entity:", entity)
-	settings.SetString(keys.PeakShavingManualEntity, entity)
-	site.publish(keys.PeakShavingManualEntity, entity)
-
-	return nil
-}
-
-// GetPeakShavingModeEntity returns the select of the forced mode
-func (site *Site) GetPeakShavingModeEntity() string {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.modeEntity
-}
-
-// SetPeakShavingModeEntity sets the select of the forced mode of Omnibattery. It
-// has to offer the options None, Charge and Discharge, as written here.
-func (site *Site) SetPeakShavingModeEntity(entity string) error {
-	if entity != "" {
-		if !strings.HasPrefix(entity, "select.") && !strings.HasPrefix(entity, "input_select.") {
-			return fmt.Errorf("must be a select or input_select entity: %s", entity)
-		}
-
-		conn, err := site.haConnection()
-		if err != nil {
-			return err
-		}
-
-		_, options, err := omniRead(conn, entity)
-		if err != nil {
-			return fmt.Errorf("%s: %w", entity, err)
-		}
-		for _, m := range omniModes {
-			if !slices.Contains(options, string(m)) {
-				return fmt.Errorf("%s has to offer the options %s, it offers %s", entity, joinModes(omniModes), strings.Join(options, ", "))
-			}
-		}
-	}
-
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := s.modeEntity != entity
-	s.mu.Unlock()
-
-	if !changed {
-		return nil
-	}
-
-	// a mode that cannot be forced any more: the manual control is released while
-	// the switch is still known
-	s.out.Lock()
-	if entity == "" && !site.releaseOmni() {
-		s.out.Unlock()
-		return errHandBack
-	}
-	s.mu.Lock()
-	s.modeEntity = entity
-	s.mu.Unlock()
-	s.out.Unlock()
-
-	site.log.DEBUG.Println("set peak shaving mode entity:", entity)
-	settings.SetString(keys.PeakShavingModeEntity, entity)
-	site.publish(keys.PeakShavingModeEntity, entity)
-
-	return nil
-}
-
-func joinModes(modes []omniMode) string {
-	var s []string
-	for _, m := range modes {
-		s = append(s, string(m))
-	}
-
-	return strings.Join(s, ", ")
 }

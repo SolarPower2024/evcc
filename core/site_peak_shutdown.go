@@ -1,7 +1,7 @@
 package core
 
 // Custom extension: hand the battery back when evcc stops, see releasePeak. Best effort
-// within peakShutdownBudget; after a crash or kill the stored peakShavingOwned makes the
+// within peakShutdownBudget; after a crash or kill the stored peakShavingProtOwned makes the
 // first cycle after the next start hand back.
 // Why: wiki fork/peak-shaving.md, Zurückgeben, was evcc hielt.
 
@@ -65,8 +65,8 @@ func (site *Site) releasePeakOnShutdown() {
 	}
 }
 
-// releasePeak hands back what the fork holds (grid charge power, manual control, limit and
-// switch of the peak shaving), see wiki fork/peak-marstek-omnibattery.md. What does not
+// releasePeak hands back what the fork holds (request, grid charge power, limit and switch of
+// the peak shaving), see wiki fork/peak-marstek-omnibattery.md. What does not
 // land stays marked as held.
 func (site *Site) releasePeak() {
 	s := site.peak()
@@ -81,17 +81,11 @@ func (site *Site) releasePeak() {
 	s.mu.Unlock()
 
 	if typ == batteryTypeMarstek {
-		if site.omniRequestMode() && !site.releaseRequest() {
+		if !site.releaseRequest() {
 			// no limit either: it would renew the sign of life of the request left
 			site.log.INFO.Println("peak shaving: the request stays, the controller lets go without the sign of life")
 			return
 		}
-
-		if !site.releaseOmni() {
-			site.log.INFO.Println("peak shaving: the manual control stays on, released with the next start")
-		}
-
-		site.restoreOmniThreshold()
 
 		if protOwned && limitEntity != "" && limit > 0 {
 			if conn, err := site.haConnection(); err == nil {

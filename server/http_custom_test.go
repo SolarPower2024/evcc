@@ -137,11 +137,6 @@ var customRouteSamples = map[string]string{
 	"peaktariff":                          "/peaktariff/price/40",
 	"peakshavingreserve":                  "/peakshavingreserve/40",
 	"peakshavingbatterytype":              "/peakshavingbatterytype/marstek",
-	"peakshavingmanualentity":             "/peakshavingmanualentity/switch.marstek_manual",
-	"peakshavingmanualentitydelete":       "/peakshavingmanualentity",
-	"peakshavingmodeentity":               "/peakshavingmodeentity/select.marstek_mode",
-	"peakshavingmodeentitydelete":         "/peakshavingmodeentity",
-	"peakshavingmarstekcontrol":           "/peakshavingmarstekcontrol/request",
 	"peakshavingrequestentity":            "/peakshavingrequestentity/select.omnibattery_evcc_request",
 	"peakshavingrequestentitydelete":      "/peakshavingrequestentity",
 	"peakshavingrequestpowerentity":       "/peakshavingrequestpowerentity/number.omnibattery_evcc_grid_charge_power",
@@ -247,15 +242,10 @@ func TestPeakMarstekRoutes(t *testing.T) {
 	assert.Equal(t, http.StatusOK, do(http.MethodPost, "/peakshavingbatterytype/byd"))
 	assert.Equal(t, "byd", site.GetPeakShavingBatteryType())
 
-	assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/peakshavingmanualentity/sensor.x"))
-	assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/peakshavingmodeentity/sensor.x"))
-	assert.Empty(t, site.GetPeakShavingManualEntity())
-	assert.Empty(t, site.GetPeakShavingModeEntity())
-
-	assert.Equal(t, http.StatusOK, do(http.MethodPost, "/peakshavingmanualentity/switch.manual"))
-	assert.Equal(t, "switch.manual", site.GetPeakShavingManualEntity())
-	assert.Equal(t, http.StatusOK, do(http.MethodDelete, "/peakshavingmanualentity"))
-	assert.Empty(t, site.GetPeakShavingManualEntity())
+	assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/peakshavingrequestentity/sensor.x"))
+	assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/peakshavingrequestpowerentity/sensor.x"))
+	assert.Empty(t, site.GetPeakShavingRequestEntity())
+	assert.Empty(t, site.GetPeakShavingRequestPowerEntity())
 
 	// the entities of Omnibattery's peak shaving: a switch and two numbers
 	assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/peakshavingprotswitch/sensor.x"))

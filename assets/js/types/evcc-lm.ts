@@ -255,12 +255,8 @@ export interface LmState {
   peakShavingActive?: boolean;
   /** Battery power in W currently requested by peak shaving, or the free-discharge signal. */
   peakShavingPower?: number;
-  /** Battery type: marstek drives Omnibattery and switches it to manual control while grid charging, byd drives the integration evcc Peak Fronius. Its scripts of the battery modes set the request of the integration. */
+  /** Battery type: marstek drives Omnibattery through its request, byd drives the integration evcc Peak Fronius. Its scripts of the battery modes set the request of the integration. */
   peakShavingBatteryType?: "byd" | "marstek";
-  /** Home Assistant switch of the manual control (marstek). */
-  peakShavingManualEntity?: string;
-  /** Home Assistant select of the forced mode None, Charge, Discharge (marstek). */
-  peakShavingModeEntity?: string;
   /** Home Assistant switch of the peak shaving controller (Omnibattery, evcc Peak Fronius). */
   peakShavingProtSwitch?: string;
   /** Home Assistant number entity of its limit, receives the allowed grid power. */
@@ -271,10 +267,9 @@ export interface LmState {
   peakShavingWindowSource?: "evcc" | "ha";
   /** Optional Home Assistant switch of the window, set by evcc to match. */
   peakShavingWindowSwitch?: string;
-  /** Forced mode evcc holds on a marstek battery, empty = not controlling. */
-  peakShavingManual?: "" | "None" | "Charge" | "Discharge";
-  peakShavingMarstekControl?: "manual" | "request";
+  /** Home Assistant select of the request normal, grid_charge, hold (marstek). */
   peakShavingRequestEntity?: string;
+  /** Home Assistant number entity of the grid charge power of the request (marstek). */
   peakShavingRequestPowerEntity?: string;
   /** Average grid power in W of the running 15 minute metering window. */
   peakShavingWindowAvg?: number;

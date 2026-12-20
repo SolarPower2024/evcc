@@ -95,12 +95,6 @@ type CustomAPI interface {
 
 	GetPeakShavingBatteryType() string
 	SetPeakShavingBatteryType(string) error
-	GetPeakShavingManualEntity() string
-	SetPeakShavingManualEntity(string) error
-	GetPeakShavingModeEntity() string
-	SetPeakShavingModeEntity(string) error
-	GetPeakShavingMarstekControl() string
-	SetPeakShavingMarstekControl(string) error
 	GetPeakShavingRequestEntity() string
 	SetPeakShavingRequestEntity(string) error
 	GetPeakShavingRequestPowerEntity() string

@@ -22,7 +22,7 @@ func externalControl(s *peakState) {
 
 // newByd is newOmni with the battery type BYD, set up as the integration evcc Peak
 // Fronius offers it: the limit shows 0 until evcc writes it, in steps of 1 W, and
-// the request is a select. Neither the manual control nor the mode exist.
+// evcc writes no request.
 func newByd(t *testing.T) (*scenario, *fakeHA) {
 	t.Helper()
 
@@ -35,7 +35,8 @@ func newByd(t *testing.T) (*scenario, *fakeHA) {
 
 	s := sc.site.peak()
 	s.batteryType = batteryTypeBYD
-	s.manualEntity, s.modeEntity = "", ""
+	s.requestEntity, s.requestPowerEntity = "", ""
+	require.NoError(t, sc.site.rebuildChargeSetter())
 
 	return sc, ha
 }
@@ -55,7 +56,6 @@ func bydCharging(t *testing.T) (*scenario, *fakeHA) {
 
 	require.True(t, sc.cycle(20, 1000, 0))
 	require.Equal(t, append([]string{"set_value " + haChargeNum + " 4000"}, bydOn("30", "5000")...), ha.take())
-	require.False(t, sc.site.peakOwned(), "no manual control, no request: evcc holds nothing else")
 	require.True(t, sc.site.peak().protOwned)
 
 	return sc, ha
@@ -71,7 +71,6 @@ func TestBydProtection(t *testing.T) {
 	sc.cycle(25, 8000, 0)
 	assert.Equal(t, bydOn("30", "5000"), ha.take())
 	assert.Equal(t, "on", ha.get(haProtSwitch))
-	assert.False(t, sc.site.peakOwned(), "no request held")
 	assert.True(t, sc.site.peak().protOwned)
 	assert.Equal(t, 3000.0, val(sc.peak), "the setpoint is shown, not written")
 
@@ -221,17 +220,6 @@ func TestBydLimitWithoutPeakShaving(t *testing.T) {
 	assert.Empty(t, ha.take())
 }
 
-// TestBydMarstekWithoutPeakShavingWritesNothing verifies the Marstek has no sign of life
-func TestBydMarstekWithoutPeakShavingWritesNothing(t *testing.T) {
-	sc, ha := newOmni(t)
-	require.NoError(t, sc.site.SetPeakShaving(false))
-	ha.take()
-
-	sc.cycle(50, 1000, 0)
-	sc.site.applyOmni()
-	assert.Empty(t, ha.take())
-}
-
 // TestBydPeakShavingOffReleasesSwitch verifies that switching peak shaving off
 // turns the integration's switch off, limit and threshold stay
 func TestBydPeakShavingOffReleasesSwitch(t *testing.T) {
@@ -340,8 +328,7 @@ func TestBydOptimizerHold(t *testing.T) {
 }
 
 // TestBydHeldMarkStored verifies that the mark of the switch is in the database right
-// away: a crash within the minute would lose it. The mark of the manual control
-// (peakShavingOwned) is never set for this type.
+// away: a crash within the minute would lose it
 func TestBydHeldMarkStored(t *testing.T) {
 	sc, _ := newByd(t)
 	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
@@ -350,11 +337,7 @@ func TestBydHeldMarkStored(t *testing.T) {
 	sc.site.lms().socChargeEnabled = true
 
 	require.True(t, sc.cycle(20, 1000, 0))
-	assert.Empty(t, stored(t, keys.PeakShavingOwned), "no manual control")
 	assert.Equal(t, "true", stored(t, keys.PeakShavingProtOwned), "peak shaving")
-
-	require.False(t, sc.cycle(90, 1000, 0))
-	assert.Empty(t, stored(t, keys.PeakShavingOwned))
 
 	require.NoError(t, sc.site.SetPeakShaving(false))
 	assert.Equal(t, "false", stored(t, keys.PeakShavingProtOwned))

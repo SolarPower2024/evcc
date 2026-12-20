@@ -34,13 +34,9 @@ func TestPeakHeldMarksStoredAtOnce(t *testing.T) {
 	sc.site.lms().socChargeEnabled = true
 
 	require.True(t, sc.cycle(20, 1000, 0))
-	assert.Equal(t, "true", stored(t, keys.PeakShavingOwned), "manual control")
 	assert.Equal(t, "true", stored(t, keys.PeakShavingProtOwned), "peak shaving of Omnibattery")
 
 	// and the release
-	require.False(t, sc.cycle(90, 1000, 0))
-	assert.Equal(t, "false", stored(t, keys.PeakShavingOwned))
-
 	require.NoError(t, sc.site.SetPeakShaving(false))
 	assert.Equal(t, "false", stored(t, keys.PeakShavingProtOwned))
 }

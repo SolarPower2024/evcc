@@ -107,10 +107,11 @@ export default defineComponent({
 		},
 		// an entity needs a known charge power, grid charging stays off without it
 		chargePowerMissing(): boolean {
-			return (
-				!!store.state.peakShavingChargeEntity &&
-				(store.state.peakShavingChargePowerEffective ?? 0) <= 0
-			);
+			const entity =
+				store.state.peakShavingBatteryType === "marstek"
+					? store.state.peakShavingRequestPowerEntity
+					: store.state.peakShavingChargeEntity;
+			return !!entity && (store.state.peakShavingChargePowerEffective ?? 0) <= 0;
 		},
 	},
 	methods: { openModal },

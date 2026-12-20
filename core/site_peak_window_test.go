@@ -178,7 +178,6 @@ func TestPeakWindowSettings(t *testing.T) {
 	assert.Equal(t, peakWindowEvcc, site.GetPeakShavingWindowSource())
 	assert.Error(t, site.SetPeakShavingWindowSwitch("number.window"))
 	assert.Error(t, site.SetPeakShavingWindowSwitch(haProtSwitch), "the peak shaving switch")
-	assert.Error(t, site.SetPeakShavingWindowSwitch(haSwitch), "the manual control")
 	assert.Empty(t, site.GetPeakShavingWindowSwitch())
 
 	require.NoError(t, site.SetPeakShavingWindowSource(peakWindowHA))

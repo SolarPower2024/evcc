@@ -39,7 +39,7 @@
 				data-testid="gridcharge-entity"
 			/>
 		</FormRow>
-		<!-- custom: Omnibattery is switched to manual control through it, see core/site_peak_omni.go -->
+		<!-- custom: a Marstek charges through its request, see core/site_peak_request.go -->
 		<p v-if="marstek" class="small text-muted" data-testid="gridcharge-marstek">
 			{{ $t("config.gridcharge.marstekHint") }}
 		</p>
@@ -141,8 +141,11 @@ export default {
 		marstek() {
 			return store.state?.peakShavingBatteryType === "marstek";
 		},
+		// a Marstek charges with the power of its request, see Peak Shaving
 		dynamic() {
-			return !!store.state?.peakShavingChargeEntity;
+			return !!(this.marstek
+				? store.state?.peakShavingRequestPowerEntity
+				: store.state?.peakShavingChargeEntity);
 		},
 		chargeUnknown() {
 			return (store.state?.peakShavingChargePowerEffective ?? 0) <= 0;

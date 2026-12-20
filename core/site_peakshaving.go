@@ -62,9 +62,6 @@ type peakState struct {
 	shaving  bool // hysteresis state: below the reserve
 	covering bool // covering a peak right now, for the event log
 
-	// owned is set once evcc took the battery into its control (manual control for Marstek, a
-	// request other than normal for BYD) and cleared once handed back. Persisted.
-	owned    bool
 	writeErr map[string]string // the last error logged per output, see writeOutput
 
 	// evcc is stopping: the cycle writes nothing any more while the shutdown
@@ -73,27 +70,22 @@ type peakState struct {
 	shutdownOnce sync.Once
 
 	// external peak control, see site_peak_ext.go: evcc drives the peak shaving of Omnibattery
-	// (Marstek) or of the integration evcc Peak Fronius (BYD) and holds the battery with the
-	// manual control or a request while grid charging
-	batteryType  string // "" and byd, or marstek
-	manualEntity string // switch of the manual control
-	modeEntity   string // select of the forced mode
-	omniShown    string // the forced mode published, empty = not controlling
+	// (Marstek) or of the integration evcc Peak Fronius (BYD)
+	batteryType string // "" and byd, or marstek
 
-	// the request instead of manual control and forced mode, see site_peak_request.go
-	marstekControl     string // "" and manual, or request
+	// the request of a Marstek, see site_peak_request.go
 	requestEntity      string // select of the request
 	requestPowerEntity string // number of the grid charge power, the charge output then
 	requestShown       string // the request last seen written, for the log
 
 	protSwitch string              // switch of the external peak shaving
 	protLimit  string              // number entity of its limit, see omniWriteLimit
-	bydWritten time.Time           // the limit last written to the integration (BYD), see bydLimitRule
+	bydWritten time.Time           // the limit last written, see bydLimitRule
 	protSoc    string              // number entity of its soc threshold
 	protSocSet func(float64) error // resolved from protSoc
-	protOwned  bool                // evcc turned the switch on, persisted like owned
+	protOwned  bool                // evcc turned the switch on, persisted
 	holdSoc    float64             // threshold before the optimizer's hold raised it, 0 = not raised, persisted, see site_peak_omni_hold.go
-	omniWarned bool                // grid charging without manual control logged, until it is set up again
+	omniWarned bool                // grid charging without the request entity logged, until it is set up again
 
 	// who measures the 15 minute window, see site_peak_window.go
 	windowSource string // "" and evcc, or ha
@@ -174,22 +166,7 @@ func (site *Site) restorePeakSettings() {
 		s.batteryType = v
 		s.mu.Unlock()
 	}
-	if v, err := settings.String(keys.PeakShavingManualEntity); err == nil {
-		s.mu.Lock()
-		s.manualEntity = v
-		s.mu.Unlock()
-	}
-	if v, err := settings.String(keys.PeakShavingModeEntity); err == nil {
-		s.mu.Lock()
-		s.modeEntity = v
-		s.mu.Unlock()
-	}
 	site.restoreMarstekRequest()
-	if v, err := settings.Bool(keys.PeakShavingOwned); err == nil {
-		s.mu.Lock()
-		s.owned = v
-		s.mu.Unlock()
-	}
 	if v, err := settings.String(keys.PeakShavingProtSwitch); err == nil {
 		s.mu.Lock()
 		s.protSwitch = v
@@ -251,7 +228,7 @@ func (site *Site) peakURI() (string, error) {
 }
 
 // rebuildChargeSetter resolves the grid charge power output from its entity, the one of
-// the request for a Marstek driven by it, see chargeOutput
+// the request for a Marstek, see chargeOutput
 func (site *Site) rebuildChargeSetter() error {
 	s := site.peak()
 
@@ -539,36 +516,10 @@ func (site *Site) updatePeakShaving(state siteState) {
 	site.publish(keys.PeakShavingPower, value)
 }
 
-// setPeakOwned records whether evcc holds the battery back through the entity,
-// see peakState.owned
-func (site *Site) setPeakOwned(owned bool) {
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := s.owned != owned
-	s.owned = owned
-	s.mu.Unlock()
-
-	if changed {
-		settings.SetBool(keys.PeakShavingOwned, owned)
-		site.persistHeld()
-	}
-}
-
 // persistHeld stores the mark of what evcc holds at once, as SetBool only keeps it in memory
 // until the next flush and a crash would lose it. Called with s.out held, only on a change.
 func (site *Site) persistHeld() {
 	site.logWrite("peak shaving mark", "save", settings.Persist())
-}
-
-// peakOwned reports whether evcc holds the battery back, see peakState.owned
-func (site *Site) peakOwned() bool {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.owned
 }
 
 // writeChargeValue writes the grid charge power setpoint
@@ -589,24 +540,8 @@ func (site *Site) writeChargeValue(value float64) {
 
 	site.publish(keys.PeakShavingChargeSetpoint, value)
 
-	// the battery type Marstek is written by applyOmni; without manual control and mode the
-	// power is not sent at all, the log says why once
+	// a Marstek is written by applyOmni, see applyOmniRequest
 	if site.omniType() {
-		// the request warns itself, see applyOmniRequest
-		if site.omniRequestMode() {
-			return
-		}
-
-		enabled := site.omniEnabled()
-
-		s.mu.Lock()
-		warn := value > 0 && !enabled && !s.omniWarned
-		s.omniWarned = !enabled && (s.omniWarned || warn)
-		s.mu.Unlock()
-
-		if warn {
-			site.log.WARN.Println("grid charge power: battery type Marstek needs the manual control switch and the force mode for grid charging (Lastmanagement-Details → Peak Shaving)")
-		}
 		return
 	}
 
@@ -1023,9 +958,9 @@ func (site *Site) SetPeakShavingChargeEntity(entity string) error {
 
 	err := site.rebuildChargeSetter()
 	if err == nil {
-		// the previous target would otherwise keep charging at the last setpoint,
-		// which the battery type Marstek only accepted in manual control
-		if !site.omniType() || site.peakOwned() {
+		// the previous target would otherwise keep charging at the last setpoint;
+		// a Marstek charges with the power of its request
+		if !site.omniType() {
 			site.writeOutput("grid charge power", previousSet, 0)
 		}
 

@@ -10,13 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// omniHold is newOmni with the optimizer in automatic mode holding the battery
-func omniHold(t *testing.T) (*scenario, *fakeHA) {
+// bydHold is newByd with the optimizer in automatic mode holding the battery
+func bydHold(t *testing.T) (*scenario, *fakeHA) {
 	t.Helper()
 
 	// a threshold before the hold another test left behind would count as held
 	freshSettings(t)
-	sc, ha := newOmni(t)
+	sc, ha := newByd(t)
 	holdOptimizer(t, sc.site)
 	enableAutomatic(t)
 	sc.suggest(api.BatteryHoldDischarge.String())
@@ -37,8 +37,8 @@ func heldSoc(t *testing.T) float64 {
 
 // While the optimizer holds, the threshold goes to 100 % and the value before is
 // kept; the end of the hold writes the reserve again.
-func TestOmniHoldRaisesThreshold(t *testing.T) {
-	sc, ha := omniHold(t)
+func TestBydHoldRaisesThreshold(t *testing.T) {
+	sc, ha := bydHold(t)
 	ha.set(haProtSoc, "30")
 
 	sc.cycle(50, 3000, 0)
@@ -60,8 +60,8 @@ func TestOmniHoldRaisesThreshold(t *testing.T) {
 
 // A changed reserve during the hold is what the end of the hold writes, as every
 // cycle with peak shaving on does.
-func TestOmniHoldEndsWithCurrentReserve(t *testing.T) {
-	sc, ha := omniHold(t)
+func TestBydHoldEndsWithCurrentReserve(t *testing.T) {
+	sc, ha := bydHold(t)
 
 	sc.cycle(50, 3000, 0)
 	require.Equal(t, "100", ha.get(haProtSoc))
@@ -74,8 +74,8 @@ func TestOmniHoldEndsWithCurrentReserve(t *testing.T) {
 
 // Turning peak shaving off during the hold writes the value before back, then
 // turns the switch off.
-func TestOmniHoldRestoreOnPeakOff(t *testing.T) {
-	sc, ha := omniHold(t)
+func TestBydHoldRestoreOnPeakOff(t *testing.T) {
+	sc, ha := bydHold(t)
 	ha.set(haProtSoc, "35")
 
 	sc.cycle(50, 3000, 0)
@@ -90,8 +90,8 @@ func TestOmniHoldRestoreOnPeakOff(t *testing.T) {
 
 // A failing write back keeps the switch on and the value kept, the next cycle
 // tries again.
-func TestOmniHoldRestoreFails(t *testing.T) {
-	sc, ha := omniHold(t)
+func TestBydHoldRestoreFails(t *testing.T) {
+	sc, ha := bydHold(t)
 	ha.set(haProtSoc, "30")
 	sc.cycle(50, 3000, 0)
 
@@ -109,8 +109,8 @@ func TestOmniHoldRestoreFails(t *testing.T) {
 }
 
 // A shutdown during the hold writes the value before back.
-func TestOmniHoldRestoreOnShutdown(t *testing.T) {
-	sc, ha := omniHold(t)
+func TestBydHoldRestoreOnShutdown(t *testing.T) {
+	sc, ha := bydHold(t)
 	ha.set(haProtSoc, "30")
 	sc.cycle(50, 3000, 0)
 	require.Equal(t, "100", ha.get(haProtSoc))
@@ -122,12 +122,12 @@ func TestOmniHoldRestoreOnShutdown(t *testing.T) {
 
 // After a crash during the hold, the next start writes the value before back,
 // also with peak shaving off by then.
-func TestOmniHoldRestoreAfterRestart(t *testing.T) {
-	sc, ha := newOmni(t)
+func TestBydHoldRestoreAfterRestart(t *testing.T) {
+	sc, ha := newByd(t)
 	keepSettings(t)
 	ha.set(haProtSoc, "100")
 
-	settings.SetString(keys.PeakShavingBatteryType, batteryTypeMarstek)
+	settings.SetString(keys.PeakShavingBatteryType, batteryTypeBYD)
 	settings.SetString(keys.PeakShavingProtSwitch, haProtSwitch)
 	settings.SetString(keys.PeakShavingProtLimit, haProtLimit)
 	settings.SetString(keys.PeakShavingProtSoc, haProtSoc)
@@ -147,8 +147,8 @@ func TestOmniHoldRestoreAfterRestart(t *testing.T) {
 
 // Without peak shaving the hold is evcc's battery mode, the threshold is not
 // touched.
-func TestOmniHoldWithoutPeakShaving(t *testing.T) {
-	sc, ha := omniHold(t)
+func TestBydHoldWithoutPeakShaving(t *testing.T) {
+	sc, ha := bydHold(t)
 	sc.site.peak().enabled = false
 	ha.set(haProtSoc, "30")
 
@@ -158,8 +158,8 @@ func TestOmniHoldWithoutPeakShaving(t *testing.T) {
 }
 
 // Without automatic mode a hold suggestion changes nothing.
-func TestOmniHoldInertWithoutAutomatic(t *testing.T) {
-	sc, ha := newOmni(t)
+func TestBydHoldInertWithoutAutomatic(t *testing.T) {
+	sc, ha := newByd(t)
 	sc.suggest(api.BatteryHoldDischarge.String())
 
 	sc.cycle(50, 3000, 0)
@@ -169,8 +169,8 @@ func TestOmniHoldInertWithoutAutomatic(t *testing.T) {
 
 // Another soc threshold entity during the hold: the old one gets its value back
 // first.
-func TestOmniHoldRestoreOnEntityChange(t *testing.T) {
-	sc, ha := omniHold(t)
+func TestBydHoldRestoreOnEntityChange(t *testing.T) {
+	sc, ha := bydHold(t)
 	ha.set(haProtSoc, "30")
 	sc.cycle(50, 3000, 0)
 	require.Equal(t, "100", ha.get(haProtSoc))
@@ -184,8 +184,8 @@ func TestOmniHoldRestoreOnEntityChange(t *testing.T) {
 }
 
 // A peak covered during the hold is recorded like one below the reserve.
-func TestOmniHoldRecordsPeak(t *testing.T) {
-	sc, _ := omniHold(t)
+func TestBydHoldRecordsPeak(t *testing.T) {
+	sc, _ := bydHold(t)
 
 	sc.cycle(50, 8000, 0)
 	assert.True(t, sc.site.peak().covering, "peak covered")

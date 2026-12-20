@@ -102,48 +102,23 @@ func TestBatteryChargeCircuitPhases(t *testing.T) {
 // With grid charging held by evcc's circuit check, a Marstek gets no charge request and
 // no charge power, whether evcc starts or stops it.
 func TestCircuitHoldsMarstek(t *testing.T) {
-	t.Run("manual control", func(t *testing.T) {
-		sc, ha := newOmni(t)
-		sc.site.lms().socChargeEnabled = true
-		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
-		sc.withCircuit(9000, wallbox)
+	sc, ha := newOmni(t)
+	sc.site.lms().socChargeEnabled = true
+	wallbox := &scenarioLoad{title: "wallbox", power: 7000}
+	sc.withCircuit(9000, wallbox)
 
-		require.True(t, sc.cycle(20, 1000, 0), "requested")
-		require.Equal(t, api.BatteryHoldDischarge, sc.mode())
-		assert.Empty(t, withoutProt(ha.take()))
+	require.True(t, sc.cycle(20, 1000, 0), "requested")
+	require.Equal(t, api.BatteryHoldDischarge, sc.mode())
+	assert.Equal(t, "hold", ha.get(haRequest))
+	assert.Equal(t, "0", ha.get(haRequestPower))
 
-		wallbox.power = 0
-		sc.cycle(20, 1000, 0)
-		require.Equal(t, api.BatteryCharge, sc.mode())
-		assert.Equal(t, "Charge", ha.get(haSelect))
-		assert.Equal(t, "4000", ha.get(haChargeNum))
+	wallbox.power = 0
+	sc.cycle(20, 1000, 0)
+	assert.Equal(t, "grid_charge", ha.get(haRequest))
+	assert.Equal(t, "4000", ha.get(haRequestPower))
 
-		wallbox.power = 7000
-		sc.cycle(20, 5000, -4000)
-		require.Equal(t, api.BatteryHoldDischarge, sc.mode())
-		assert.Equal(t, "0", ha.get(haChargeNum))
-		assert.Equal(t, "off", ha.get(haSwitch), "manual control released")
-	})
-
-	t.Run("request", func(t *testing.T) {
-		sc, ha := newRequest(t)
-		sc.site.lms().socChargeEnabled = true
-		wallbox := &scenarioLoad{title: "wallbox", power: 7000}
-		sc.withCircuit(9000, wallbox)
-
-		require.True(t, sc.cycle(20, 1000, 0), "requested")
-		require.Equal(t, api.BatteryHoldDischarge, sc.mode())
-		assert.Equal(t, "hold", ha.get(haRequest))
-		assert.Equal(t, "0", ha.get(haRequestPower))
-
-		wallbox.power = 0
-		sc.cycle(20, 1000, 0)
-		assert.Equal(t, "grid_charge", ha.get(haRequest))
-		assert.Equal(t, "4000", ha.get(haRequestPower))
-
-		wallbox.power = 7000
-		sc.cycle(20, 5000, -4000)
-		assert.Equal(t, "hold", ha.get(haRequest))
-		assert.Equal(t, "0", ha.get(haRequestPower))
-	})
+	wallbox.power = 7000
+	sc.cycle(20, 5000, -4000)
+	assert.Equal(t, "hold", ha.get(haRequest))
+	assert.Equal(t, "0", ha.get(haRequestPower))
 }

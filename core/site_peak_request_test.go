@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,71 +14,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	haRequest      = "select.request"
-	haRequestPower = "number.request_power"
-)
-
-// newRequest is newOmni with the Marstek driven through the request of the
-// Marstek-Steuerung: the request a select, the grid charge power a number, both as
-// the integration offers them. Manual control, forced mode and the charge power of
-// the manual way stay set up, they must stay untouched.
-func newRequest(t *testing.T) (*scenario, *fakeHA) {
-	t.Helper()
-
-	sc, ha := newOmni(t)
-
-	ha.mu.Lock()
-	ha.states[haRequest] = &haEntity{"normal", map[string]any{"options": []string{"normal", "grid_charge", "hold"}}}
-	ha.states[haRequestPower] = &haEntity{"0", map[string]any{"min": 0.0, "max": 20000.0, "step": 10.0}}
-	ha.mu.Unlock()
-
-	s := sc.site.peak()
-	s.marstekControl = marstekControlRequest
-	s.requestEntity = haRequest
-	s.requestPowerEntity = haRequestPower
-	require.NoError(t, sc.site.rebuildChargeSetter())
-
-	return sc, ha
-}
-
-// requestCharging runs the first cycle of grid charging through the request: the power,
-// then the request, then the peak shaving
-func requestCharging(t *testing.T) (*scenario, *fakeHA) {
-	t.Helper()
-
-	sc, ha := newRequest(t)
-	sc.site.lms().socChargeEnabled = true
-
-	require.True(t, sc.cycle(20, 1000, 0))
-	require.Equal(t, append([]string{
-		"set_value " + haRequestPower + " 4000",
-		"select_option " + haRequest + " grid_charge",
-	}, protOn("30", "5000")...), ha.take())
-	require.False(t, sc.site.peakOwned(), "no manual control")
-
-	return sc, ha
-}
-
-// untouched asserts that the manual way was not used
+// untouched asserts that the charge power entity of a BYD was not written
 func untouched(t *testing.T, ha *fakeHA) {
 	t.Helper()
 
-	assert.Equal(t, "off", ha.get(haSwitch), "no manual control")
-	assert.Equal(t, "None", ha.get(haSelect), "no forced mode")
-	assert.Equal(t, "0", ha.get(haChargeNum), "no charge power of the manual way")
+	assert.Equal(t, "0", ha.get(haChargeNum))
 }
 
 // TestOmniRequestGridCharge verifies grid charging through the request: power, then
 // grid_charge; written once; at the end normal, then the power 0
 func TestOmniRequestGridCharge(t *testing.T) {
-	sc, ha := requestCharging(t)
+	sc, ha := charging(t)
 	untouched(t, ha)
 
 	for range 3 {
 		sc.cycle(20, 1000, 0)
 	}
 	assert.Empty(t, ha.take(), "written once while Home Assistant shows it")
+
+	// the room below the peak limit changes
+	require.True(t, sc.cycle(20, 2000, 0))
+	assert.Equal(t, []string{"set_value " + haRequestPower + " 3000"}, ha.take())
 
 	require.False(t, sc.cycle(90, 1000, 0))
 	assert.Equal(t, []string{
@@ -90,7 +47,7 @@ func TestOmniRequestGridCharge(t *testing.T) {
 // TestOmniRequestHold verifies a hold of evcc's battery mode as the request hold, and
 // back to normal
 func TestOmniRequestHold(t *testing.T) {
-	sc, ha := newRequest(t)
+	sc, ha := newOmni(t)
 	sc.site.lms().socChargeEnabled = false
 	sc.cycle(50, 1000, 0)
 	ha.take()
@@ -111,7 +68,7 @@ func TestOmniRequestHold(t *testing.T) {
 // through the request: the threshold stays the reserve, nothing is kept to restore
 func TestOmniRequestOptimizerHoldKeepsThreshold(t *testing.T) {
 	freshSettings(t)
-	sc, ha := newRequest(t)
+	sc, ha := newOmni(t)
 	holdOptimizer(t, sc.site)
 	enableAutomatic(t)
 	sc.suggest(api.BatteryHoldDischarge.String())
@@ -130,10 +87,9 @@ func TestOmniRequestOptimizerHoldKeepsThreshold(t *testing.T) {
 }
 
 // TestOmniRequestSignOfLife verifies the limit as sign of life of evcc, as for BYD: once
-// per quarter hour, also with the same value and without peak shaving. The manual way
-// has none, see TestBydMarstekWithoutPeakShavingWritesNothing.
+// per quarter hour, also with the same value and without peak shaving.
 func TestOmniRequestSignOfLife(t *testing.T) {
-	sc, ha := newRequest(t)
+	sc, ha := newOmni(t)
 	sc.site.lms().socChargeEnabled = false
 	clk := mockClock(sc)
 
@@ -161,7 +117,7 @@ func TestOmniRequestSignOfLife(t *testing.T) {
 // TestOmniRequestBeforeLimit verifies the order: a request left from before a restart is
 // set back before the sign of life lets it act
 func TestOmniRequestBeforeLimit(t *testing.T) {
-	sc, ha := newRequest(t)
+	sc, ha := newOmni(t)
 	sc.site.lms().socChargeEnabled = false
 	ha.set(haRequest, "grid_charge")
 	ha.set(haRequestPower, "3000")
@@ -176,7 +132,7 @@ func TestOmniRequestBeforeLimit(t *testing.T) {
 // TestOmniRequestFailedNoSignOfLife verifies that no limit is written while the request
 // cannot be set: the sign of life would keep an old grid_charge acting
 func TestOmniRequestFailedNoSignOfLife(t *testing.T) {
-	sc, ha := requestCharging(t)
+	sc, ha := charging(t)
 	clk := mockClock(sc)
 	ha.fail["select/select_option"] = http.StatusInternalServerError
 
@@ -199,7 +155,7 @@ func TestOmniRequestFailedNoSignOfLife(t *testing.T) {
 // TestOmniRequestShutdownFails verifies that a failed hand back at shutdown writes no
 // limit, which would renew the sign of life
 func TestOmniRequestShutdownFails(t *testing.T) {
-	sc, ha := requestCharging(t)
+	sc, ha := charging(t)
 	ha.set(haProtLimit, "6700")
 	ha.fail["select/select_option"] = http.StatusInternalServerError
 
@@ -209,99 +165,52 @@ func TestOmniRequestShutdownFails(t *testing.T) {
 }
 
 // TestOmniRequestWithoutEntity verifies that grid charging without the request entity
-// sends nothing and warns once; the manual way is not taken instead
+// sends nothing and warns once
 func TestOmniRequestWithoutEntity(t *testing.T) {
-	sc, ha := newRequest(t)
+	sc, ha := newOmni(t)
 	sc.site.lms().socChargeEnabled = true
 	sc.site.peak().requestEntity = ""
+
+	var buf strings.Builder
+	sc.site.log = testLogger(&buf)
 
 	sc.cycle(20, 1000, 0)
 	sc.cycle(20, 1000, 0)
 	assert.Empty(t, withoutProt(ha.take()))
-	assert.True(t, sc.site.peak().omniWarned)
+	assert.Equal(t, 1, strings.Count(buf.String(), "marstek: grid charging needs"), buf.String())
 	untouched(t, ha)
 }
 
-// TestOmniRequestSwitchControl verifies the hand over between the two ways: to the request
-// the manual control is released, back the request is set to normal and the power to 0
-func TestOmniRequestSwitchControl(t *testing.T) {
-	t.Run("manual to request", func(t *testing.T) {
-		sc, ha := charging(t)
-		ha.mu.Lock()
-		ha.states[haRequest] = &haEntity{"normal", map[string]any{"options": []string{"normal", "grid_charge", "hold"}}}
-		ha.states[haRequestPower] = &haEntity{"0", map[string]any{"min": 0.0, "max": 20000.0, "step": 10.0}}
-		ha.mu.Unlock()
-		s := sc.site.peak()
-		s.requestEntity, s.requestPowerEntity = haRequest, haRequestPower
+// TestOmniRequestMissingEntityWarns verifies that a hold without the request and grid charging
+// without its charge power are not dropped silently, each warns once
+func TestOmniRequestMissingEntityWarns(t *testing.T) {
+	for _, tc := range []struct {
+		mode  api.BatteryMode
+		unset func(*peakState)
+		warns int
+	}{
+		{api.BatteryHoldDischarge, func(s *peakState) { s.requestEntity = "" }, 1},
+		{api.BatteryHoldDischarge, func(s *peakState) { s.chargeSet = nil }, 0},
+		{api.BatteryCharge, func(s *peakState) { s.chargeSet = nil }, 1},
+		{api.BatteryNormal, func(s *peakState) { s.requestEntity, s.chargeSet = "", nil }, 0},
+	} {
+		sc, _ := newOmni(t)
+		tc.unset(sc.site.peak())
 
-		require.NoError(t, sc.site.SetPeakShavingMarstekControl(marstekControlRequest))
-		assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "turn_off " + haSwitch}, ha.take())
-		assert.False(t, sc.site.peakOwned())
-		assert.Equal(t, marstekControlRequest, sc.site.GetPeakShavingMarstekControl())
+		var buf strings.Builder
+		sc.site.log = testLogger(&buf)
+		sc.site.batteryMode = tc.mode
 
-		v, err := settings.String(keys.PeakShavingMarstekControl)
-		require.NoError(t, err)
-		assert.Equal(t, marstekControlRequest, v)
-
-		sc.cycle(20, 1000, 0)
-		assert.Equal(t, []string{
-			"set_value " + haRequestPower + " 4000",
-			"select_option " + haRequest + " grid_charge",
-		}, withoutProt(ha.take()))
-		assert.Equal(t, "off", ha.get(haSwitch))
-		assert.Equal(t, "0", ha.get(haChargeNum))
-	})
-
-	t.Run("a raised threshold goes back", func(t *testing.T) {
-		sc, ha := newOmni(t)
-		ha.mu.Lock()
-		ha.states[haRequest] = &haEntity{"normal", map[string]any{"options": []string{"normal", "grid_charge", "hold"}}}
-		ha.mu.Unlock()
-		s := sc.site.peak()
-		s.holdSoc = 30
-		ha.set(haProtSoc, "100")
-
-		require.NoError(t, sc.site.SetPeakShavingMarstekControl(marstekControlRequest))
-		assert.Equal(t, "30", ha.get(haProtSoc))
-		assert.Zero(t, s.holdSoc)
-	})
-
-	t.Run("request to manual", func(t *testing.T) {
-		sc, ha := requestCharging(t)
-
-		require.NoError(t, sc.site.SetPeakShavingMarstekControl(marstekControlManual))
-		assert.Equal(t, []string{
-			"select_option " + haRequest + " normal",
-			"set_value " + haRequestPower + " 0",
-		}, ha.take())
-
-		sc.cycle(20, 1000, 0)
-		assert.Equal(t, []string{
-			"turn_on " + haSwitch,
-			"select_option " + haSelect + " Charge",
-			"set_value " + haChargeNum + " 4000",
-		}, withoutProt(ha.take()))
-		assert.Equal(t, "normal", ha.get(haRequest))
-	})
-
-	t.Run("refused when not handed back", func(t *testing.T) {
-		sc, ha := requestCharging(t)
-		ha.fail["select/select_option"] = http.StatusInternalServerError
-
-		require.ErrorIs(t, sc.site.SetPeakShavingMarstekControl(marstekControlManual), errHandBack)
-		assert.Equal(t, marstekControlRequest, sc.site.GetPeakShavingMarstekControl())
-	})
-
-	t.Run("unknown", func(t *testing.T) {
-		sc, _ := newRequest(t)
-		assert.Error(t, sc.site.SetPeakShavingMarstekControl("auto"))
-	})
+		sc.site.applyOmni()
+		sc.site.applyOmni()
+		assert.Equal(t, tc.warns, strings.Count(buf.String(), "marstek: grid charging needs"), "%s: %s", tc.mode, buf.String())
+	}
 }
 
 // TestOmniRequestTypeChange verifies that a change of the battery type sets the request
 // back and the charge output to the entity of the type
 func TestOmniRequestTypeChange(t *testing.T) {
-	sc, ha := requestCharging(t)
+	sc, ha := charging(t)
 
 	require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeBYD))
 	assert.Equal(t, []string{
@@ -317,7 +226,7 @@ func TestOmniRequestTypeChange(t *testing.T) {
 // TestOmniRequestShutdown verifies the hand back when evcc stops: normal and power 0,
 // Omnibattery's peak shaving stays on with the peak limit
 func TestOmniRequestShutdown(t *testing.T) {
-	sc, ha := requestCharging(t)
+	sc, ha := charging(t)
 
 	sc.site.releasePeakOnShutdown()
 	assert.Equal(t, []string{
@@ -331,7 +240,7 @@ func TestOmniRequestShutdown(t *testing.T) {
 // TestOmniRequestEntityChecks verifies the checks of the two entities and the hand back
 // of a replaced one
 func TestOmniRequestEntityChecks(t *testing.T) {
-	sc, ha := requestCharging(t)
+	sc, ha := charging(t)
 
 	ha.mu.Lock()
 	ha.states["select.other"] = &haEntity{"normal", map[string]any{"options": []string{"normal", "hold"}}}

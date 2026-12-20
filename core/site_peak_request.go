@@ -1,12 +1,11 @@
 package core
 
-// Custom extension: a Marstek driven through the request of the Marstek-Steuerung (Omnibattery
-// fork 2.0.1) instead of manual control and forced mode, chosen with the setting Ansteuerung
-// (manual, the default, or request). evcc writes the request (normal, grid_charge, hold) and
-// the grid charge power, the controller regulates itself; the limit is its sign of life as
-// with BYD, see bydLimitRule. No manual control, no forced mode and no threshold raised for a
-// hold. What evcc asked for is set back to normal and 0 on a change and when stopping.
-// Why: wiki fork/peak-marstek-omnibattery.md, Ansteuerung über die Anforderung.
+// Custom extension: a Marstek is driven through the request of the Marstek-Steuerung
+// (Omnibattery fork 2.0.1). evcc writes the request (normal, grid_charge, hold) and the
+// grid charge power, the controller regulates itself; the limit is its sign of life as with
+// BYD, see bydLimitRule. What evcc asked for is set back to normal and 0 on a change and
+// when stopping.
+// Why: wiki fork/peak-marstek-omnibattery.md, Anforderung.
 
 import (
 	"fmt"
@@ -16,11 +15,6 @@ import (
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/db/settings"
-)
-
-const (
-	marstekControlManual  = "manual"  // manual control and forced mode, see site_peak_omni.go
-	marstekControlRequest = "request" // the request of the Marstek-Steuerung
 )
 
 // omniRequest is an option of the request select, as in evcc Peak Fronius
@@ -35,35 +29,13 @@ const (
 // omniRequests are the options the select has to offer
 var omniRequests = []string{string(requestNormal), string(requestGridCharge), string(requestHold)}
 
-// requestControl reports whether a Marstek is driven through the request. Called with
-// s.mu held.
-func (s *peakState) requestControl() bool {
-	return s.batteryType == batteryTypeMarstek && s.marstekControl == marstekControlRequest
-}
-
-// signOfLife reports whether the limit is the sign of life of the controller: always for
-// BYD, for a Marstek driven through the request. Called with s.mu held.
-func (s *peakState) signOfLife() bool {
-	return s.batteryType != batteryTypeMarstek || s.requestControl()
-}
-
 // chargeOutput is the entity the grid charge power is written to. Called with s.mu held.
 func (s *peakState) chargeOutput() string {
-	if s.requestControl() {
+	if s.batteryType == batteryTypeMarstek {
 		return s.requestPowerEntity
 	}
 
 	return s.chargeEntity
-}
-
-// omniRequestMode reports whether a Marstek is driven through the request
-func (site *Site) omniRequestMode() bool {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.requestControl()
 }
 
 // omniWantRequest is the request for this cycle: grid charging with a setpoint, a hold of
@@ -93,12 +65,14 @@ func (site *Site) applyOmniRequest() bool {
 
 	s.mu.Lock()
 	entity, out := s.requestEntity, s.chargeSet
-	warn := req == requestGridCharge && entity == "" && !s.omniWarned
-	s.omniWarned = entity == "" && (s.omniWarned || warn)
+	charge := site.GetBatteryMode() == api.BatteryCharge
+	missing := entity == "" || out == nil
+	warn := !s.omniWarned && (entity == "" && req != requestNormal || missing && charge)
+	s.omniWarned = missing && (s.omniWarned || warn)
 	s.mu.Unlock()
 
 	if warn {
-		site.log.WARN.Println("grid charge power: battery type Marstek needs the request entity for grid charging (Lastmanagement-Details → Peak Shaving)")
+		site.log.WARN.Println("marstek: grid charging needs the request and its grid charge power, holding the battery the request (Lastmanagement-Details → Peak Shaving)")
 	}
 
 	if entity == "" {
@@ -194,12 +168,11 @@ func (site *Site) releaseRequest() bool {
 	return true
 }
 
-// restoreMarstekRequest restores the setting and the entities of the request
+// restoreMarstekRequest restores the entities of the request
 func (site *Site) restoreMarstekRequest() {
 	s := site.peak()
 
 	for key, v := range map[string]*string{
-		keys.PeakShavingMarstekControl:     &s.marstekControl,
 		keys.PeakShavingRequestEntity:      &s.requestEntity,
 		keys.PeakShavingRequestPowerEntity: &s.requestPowerEntity,
 	} {
@@ -211,9 +184,8 @@ func (site *Site) restoreMarstekRequest() {
 	}
 }
 
-// publishMarstekRequest publishes the setting and the entities of the request
+// publishMarstekRequest publishes the entities of the request
 func (site *Site) publishMarstekRequest() {
-	site.publish(keys.PeakShavingMarstekControl, site.GetPeakShavingMarstekControl())
 	site.publish(keys.PeakShavingRequestEntity, site.GetPeakShavingRequestEntity())
 	site.publish(keys.PeakShavingRequestPowerEntity, site.GetPeakShavingRequestPowerEntity())
 }
@@ -221,67 +193,6 @@ func (site *Site) publishMarstekRequest() {
 //
 // api
 //
-
-// GetPeakShavingMarstekControl returns how a Marstek is driven, manual or request
-func (site *Site) GetPeakShavingMarstekControl() string {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.marstekControl == marstekControlRequest {
-		return marstekControlRequest
-	}
-
-	return marstekControlManual
-}
-
-// SetPeakShavingMarstekControl sets how a Marstek is driven. What evcc held the other way
-// is handed back first: the manual control and a raised threshold, or the request.
-func (site *Site) SetPeakShavingMarstekControl(control string) error {
-	if control != marstekControlManual && control != marstekControlRequest {
-		return fmt.Errorf("unknown marstek control: %s", control)
-	}
-
-	if site.GetPeakShavingMarstekControl() == control {
-		return nil
-	}
-
-	s := site.peak()
-
-	// handed back and swapped in one go, a cycle in between would write the old way
-	s.out.Lock()
-
-	released := true
-	if site.omniType() {
-		if control == marstekControlRequest {
-			// both are tried, the one failing stays for the next attempt
-			omni := site.releaseOmni()
-			released = site.restoreOmniThreshold() && omni
-		} else {
-			released = site.releaseRequest()
-		}
-	}
-
-	if !released {
-		s.out.Unlock()
-		return errHandBack
-	}
-
-	s.mu.Lock()
-	s.marstekControl = control
-	s.chargeSetpoint = 0
-	s.mu.Unlock()
-
-	err := site.rebuildChargeSetter()
-	s.out.Unlock()
-
-	site.log.DEBUG.Println("set peak shaving marstek control:", control)
-	settings.SetString(keys.PeakShavingMarstekControl, control)
-	site.publish(keys.PeakShavingMarstekControl, control)
-
-	return err
-}
 
 // GetPeakShavingRequestEntity returns the select of the request
 func (site *Site) GetPeakShavingRequestEntity() string {
@@ -328,7 +239,7 @@ func (site *Site) SetPeakShavingRequestEntity(entity string) error {
 	}
 
 	s.out.Lock()
-	if site.omniRequestMode() && !site.releaseRequest() {
+	if site.omniType() && !site.releaseRequest() {
 		s.out.Unlock()
 		return errHandBack
 	}
@@ -378,7 +289,7 @@ func (site *Site) SetPeakShavingRequestPowerEntity(entity string) error {
 	}
 
 	s.out.Lock()
-	if site.omniRequestMode() && !site.releaseRequest() {
+	if site.omniType() && !site.releaseRequest() {
 		s.out.Unlock()
 		return errHandBack
 	}

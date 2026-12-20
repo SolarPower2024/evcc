@@ -21,7 +21,7 @@ func shutdownBudget(t *testing.T, d time.Duration) {
 }
 
 // TestPeakReleasedOnShutdown verifies that stopping evcc hands back what the fork
-// holds: the grid charge power and the manual control of a Marstek, the limit of
+// holds: the request and the grid charge power of a Marstek, the limit of
 // Omnibattery's peak shaving (it stays on, with the peak limit instead of the
 // allowed power of the window), the charge power and the peak shaving of a BYD. The
 // cycle writes nothing any more afterwards.
@@ -31,12 +31,8 @@ func TestPeakReleasedOnShutdown(t *testing.T) {
 		ha.set(haProtLimit, "6700") // the window raised it, the peak limit is 5000
 
 		sc.site.releasePeakOnShutdown()
-		assert.Equal(t, []string{
-			"set_value " + haChargeNum + " 0",
-			"turn_off " + haSwitch,
-			"set_value " + haProtLimit + " 5000",
-		}, ha.take())
-		assert.False(t, sc.site.peakOwned())
+		assert.Equal(t, append(requestEnd(), "set_value "+haProtLimit+" 5000"), ha.take())
+		assert.False(t, requestHeld(sc.site))
 		assert.True(t, sc.site.peak().protOwned, "the peak shaving of Omnibattery stays on")
 		assert.Equal(t, "on", ha.get(haProtSwitch))
 
@@ -54,7 +50,6 @@ func TestPeakReleasedOnShutdown(t *testing.T) {
 			"turn_off " + haProtSwitch,
 			"set_value " + haProtLimit + " 0",
 		}, ha.take())
-		assert.False(t, sc.site.peakOwned())
 		assert.False(t, sc.site.peak().protOwned)
 		assert.Equal(t, "0", ha.get(haProtLimit), "evcc is gone")
 
@@ -96,8 +91,8 @@ func TestPeakShutdownRegisteredOnce(t *testing.T) {
 	require.Len(t, registered, 1)
 
 	registered[0]()
-	assert.False(t, sc.site.peakOwned())
-	assert.Contains(t, ha.take(), "turn_off "+haSwitch)
+	assert.False(t, requestHeld(sc.site))
+	assert.Contains(t, ha.take(), "select_option "+haRequest+" normal")
 }
 
 // TestPeakShutdownDoesNotBlock verifies that the stop is not held up by a Home
@@ -116,15 +111,15 @@ func TestPeakShutdownDoesNotBlock(t *testing.T) {
 		start := time.Now()
 		sc.site.releasePeakOnShutdown()
 		assert.Less(t, time.Since(start), 900*time.Millisecond)
-		assert.True(t, sc.site.peakOwned(), "still held, released with the next start")
+		assert.True(t, requestHeld(sc.site), "still held, set back with the next start")
 	})
 
 	t.Run("refused", func(t *testing.T) {
 		sc, ha := charging(t)
-		ha.fail["switch/turn_off"] = http.StatusBadRequest
+		ha.fail["select/select_option"] = http.StatusBadRequest
 
 		sc.site.releasePeakOnShutdown()
-		assert.True(t, sc.site.peakOwned(), "still held, released with the next start")
+		assert.True(t, requestHeld(sc.site), "still held, set back with the next start")
 
 		s := sc.site.peak()
 		s.mu.Lock()
@@ -160,12 +155,8 @@ func TestPeakReleasedAfterTimeout(t *testing.T) {
 		timedOut(t, sc)
 
 		sc.site.releasePeakOnShutdown()
-		assert.Equal(t, []string{
-			"set_value " + haChargeNum + " 0",
-			"turn_off " + haSwitch,
-		}, ha.take())
-		assert.False(t, sc.site.peakOwned())
-		assert.Equal(t, "off", ha.get(haSwitch))
+		assert.Equal(t, requestEnd(), ha.take())
+		assert.False(t, requestHeld(sc.site))
 	})
 
 	t.Run("byd", func(t *testing.T) {
@@ -179,7 +170,6 @@ func TestPeakReleasedAfterTimeout(t *testing.T) {
 			"turn_off " + haProtSwitch,
 			"set_value " + haProtLimit + " 0",
 		}, ha.take())
-		assert.False(t, sc.site.peakOwned())
 	})
 
 	t.Run("guard of a connection built while stopping", func(t *testing.T) {

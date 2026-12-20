@@ -55,7 +55,7 @@
     },
     {
       "name": "Marstek über Omnibattery (Netzladen, Spitzenlastkappung)",
-      "files": ["core/site_peak_omni.go", "core/site_peak_omni_hold.go"],
+      "files": ["core/site_peak_omni.go", "core/site_peak_request.go"],
       "keywords": ["Omnibattery", "omnibattery", "Spitzenlastkappung", "capacity protection"]
     },
     {
@@ -224,7 +224,7 @@
     },
     {
       "name": "BYD über Fronius (Peak Shaving)",
-      "files": ["core/site_peak_byd.go"],
+      "files": ["core/site_peak_byd.go", "core/site_peak_omni_hold.go"],
       "keywords": ["byd", "BYD", "fronius", "Fronius"],
       "paths": ["core/site_battery.go", "meter/"]
     },

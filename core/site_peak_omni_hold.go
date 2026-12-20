@@ -1,6 +1,6 @@
 package core
 
-// Custom extension: the optimizer's hold on a Marstek or BYD battery. While the optimizer
+// Custom extension: the optimizer's hold on a BYD battery. While the optimizer
 // in automatic mode holds the battery (see site_optimizer_gate.go) and peak shaving is on,
 // the soc threshold of the external peak shaving goes to its maximum, so it only discharges
 // for a peak above the limit. The value before is kept, persisted, and written back when
@@ -20,8 +20,8 @@ const omniHoldThreshold = 100.0
 // optimizer holds. ok is false if reading the entity failed, the next cycle tries again.
 // Called with s.out held.
 func (site *Site) omniThreshold(reserve float64) (threshold float64, hold, ok bool) {
-	// a Marstek driven through the request holds with the request, see site_peak_request.go
-	if !site.optimizerHolds() || site.omniRequestMode() {
+	// a Marstek holds with the request, see site_peak_request.go
+	if !site.optimizerHolds() || site.omniType() {
 		return reserve, false, true
 	}
 

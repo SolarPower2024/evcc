@@ -77,7 +77,7 @@ func (site *Site) applyOmniProtection() {
 	s.mu.Lock()
 	configured := site.batteryConfigured()
 	want := s.enabled && s.configured() && configured
-	keepAlive := !want && s.signOfLife() && s.protLimit != "" && configured
+	keepAlive := !want && s.protLimit != "" && configured
 	owned, raised, sw, limitEntity, socSet := s.protOwned, s.holdSoc > 0, s.protSwitch, s.protLimit, s.protSocSet
 	threshold := s.effectiveReserve()
 
@@ -167,10 +167,10 @@ func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, 
 		return false
 	}
 
-	floor, byd, due := site.bydLimitRule()
+	floor, due := site.bydLimitRule()
 
 	limit = r.Fit(math.Floor(max(limit, floor)), false)
-	if v, perr := strconv.ParseFloat(current, 64); perr == nil && !(byd && (v == 0 || due)) &&
+	if v, perr := strconv.ParseFloat(current, 64); perr == nil && v != 0 && !due &&
 		(limit == v || !exact && limit > v && (limit < v+minOmniLimitRise || gated && !site.omniRiseNeeded(v))) {
 		// nothing to write, the entity shows the limit: an earlier failed write is over, see peakStatus
 		site.logWrite("peak shaving limit", "limit in place", nil)
@@ -181,9 +181,7 @@ func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, 
 		return false
 	}
 
-	if byd {
-		site.setBydWritten()
-	}
+	site.setBydWritten()
 
 	if basis != "" {
 		basis = " (" + basis + ")"

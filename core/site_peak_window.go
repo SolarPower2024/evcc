@@ -196,9 +196,9 @@ func (site *Site) SetPeakShavingWindowSwitch(entity string) error {
 
 	s.mu.Lock()
 	// evcc would turn it off and on again in every cycle
-	if entity != "" && (entity == s.protSwitch || entity == s.manualEntity) {
+	if entity != "" && entity == s.protSwitch {
 		s.mu.Unlock()
-		return fmt.Errorf("must not be the peak shaving or manual control switch: %s", entity)
+		return fmt.Errorf("must not be the peak shaving switch: %s", entity)
 	}
 	s.windowSwitch = entity
 	s.mu.Unlock()
