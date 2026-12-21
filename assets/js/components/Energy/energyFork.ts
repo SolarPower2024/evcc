@@ -136,6 +136,7 @@ export default defineComponent({
     loadFork(req: ForkRequest) {
       this.forkRequest = req;
       this.eegSummary = null;
+      this.feedInSplit = [];
       this.gridCharge = [];
       this.forkLoadFailed = false;
       this.loadFeedInSplit(req);

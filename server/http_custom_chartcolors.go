@@ -21,7 +21,7 @@ func chartColorHandler(site site.API) http.HandlerFunc {
 			Key   string `json:"key"`
 			Color string `json:"color"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 			jsonError(w, http.StatusBadRequest, err)
 			return
 		}

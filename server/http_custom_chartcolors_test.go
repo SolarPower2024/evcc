@@ -42,6 +42,7 @@ func TestChartColorRoute(t *testing.T) {
 		`{"key":"grid","color":"blue"}`,
 		`{"key":"grid","color":"#2563EB00"}`,
 		`not json`,
+		`{"key":"grid","x":"` + strings.Repeat("a", 5000) + `","color":"#2563EB"}`,
 	} {
 		assert.Equal(t, http.StatusBadRequest, do(body), body)
 	}
