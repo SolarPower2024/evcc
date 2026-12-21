@@ -421,7 +421,7 @@ func TestSocPass(t *testing.T) {
 
 	req := &optimizer.OptimizationInput{Batteries: []optimizer.BatteryConfig{
 		{SCapacity: 10000, SMax: 10000, SInitial: 9000, SMin: 2500, CMax: 5000, DMax: 5000, ChargeFromGrid: true},
-		{SMax: 50000, SInitial: 20000, CMax: 11000, PDemand: []float32{1, 2, 3, 4, 5, 6}},
+		{SMax: 50000, SInitial: 20000, CMax: 11000, PDemand: []float32{1, 2, 3, 4, 5, 6}, SCap: []float32{0, 0, 0, 0, 40000, 0}},
 	}}
 	req.TimeSeries = optimizer.TimeSeries{Dt: []int{900, 900, 900, 900, 900, 900}, Gt: []float32{1, 2, 3, 4, 5, 6}, Ft: []float32{0, 0, 0, 0, 0, 0}, PN: []float32{1, 1, 1, 1, 1, 1}, PE: []float32{0, 0, 0, 0, 0, 0}}
 	details := requestDetails{BatteryDetails: []batteryDetail{{Type: batteryTypeBattery}, {Type: batteryTypeVehicle}}}
@@ -443,6 +443,8 @@ func TestSocPass(t *testing.T) {
 	assert.Equal(t, float32(23000), req2.Batteries[1].SInitial)
 	assert.True(t, req2.Batteries[1].CActive, "the vehicle was charging")
 	assert.Equal(t, []float32{4, 5, 6}, req2.Batteries[1].PDemand)
+	assert.Equal(t, []float32{0, 40000, 0}, req2.Batteries[1].SCap, "every series has the length of the rest")
+	assert.Nil(t, req2.Batteries[0].SCap)
 	assert.Equal(t, float32(9000), req.Batteries[0].SInitial, "the first request is unchanged")
 
 	res2 := optimizer.OptimizationResult{Status: optimizer.Optimal, Batteries: []optimizer.BatteryResult{

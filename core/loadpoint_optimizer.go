@@ -285,7 +285,7 @@ func (lp *Loadpoint) optimizerSetpoint(power float64) error {
 	// instead of scaling up to a 3p minimum that draws unplanned power, e.g. from grid.
 	full := power >= lp.EffectiveMaxPower()-suggestionThreshold
 	scaleUp := power > grid.CurrentToPower(lp.effectiveMaxCurrent(), lp.ActivePhases()) &&
-		power >= grid.CurrentToPower(lp.effectiveMinCurrent(), 3)
+		power >= grid.CurrentToPower(lp.effectiveMinCurrentFor(3), 3) // custom: the 3p min, not the 1p one, see core/loadpoint_phasecurrents.go
 	if full || scaleUp {
 		lp.log.DEBUG.Printf("optimizer: charge (%.0fW), max current", power)
 		return lp.fastCharging()

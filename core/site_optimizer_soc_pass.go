@@ -83,6 +83,7 @@ func socPassRequest(req optimizer.OptimizationInput, res *optimizer.Optimization
 		b.SMax = max(b.SMax, b.SInitial)
 		b.PDemand = cut(b.PDemand)
 		b.SGoal = cut(b.SGoal)
+		b.SCap = cut(b.SCap)
 		out.Batteries[j] = b
 	}
 

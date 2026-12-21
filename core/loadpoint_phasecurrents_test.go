@@ -532,3 +532,28 @@ func TestPvEnablePhases1pMaxBelow3pMin(t *testing.T) {
 	assert.Zero(t, lp.pvEnablePhases(-grid.CurrentToPower(10, 3), 0, 10, 16), "stays on 3p")
 	assert.Equal(t, 1, lp.pvEnablePhases(-grid.CurrentToPower(6, 1), 0, 10, 16), "too little for 3p")
 }
+
+// TestOptimizerSetpointScalesWith3pMin: whether the optimizer's setpoint goes to 3p
+// is judged with the 3p min current (8 A: 5520 W), not with the 1p one
+func TestOptimizerSetpointScalesWith3pMin(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		min1p float64
+		power float64
+		want  float64
+	}{
+		{"1p min below, setpoint in the gap stays on 1p", 6, 5000, 16},
+		{"1p min above, setpoint above the 3p min goes to 3p", 10, 6000, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lp := phaseCurrentsLoadpoint(t, 1, tc.min1p, 16)
+			require.NoError(t, lp.optimizerSetpoint(tc.power))
+			if tc.want == 3 {
+				assert.Equal(t, 3, lp.GetPhases())
+				return
+			}
+			assert.Equal(t, 1, lp.GetPhases())
+			assert.Equal(t, tc.want, lp.offeredCurrent)
+		})
+	}
+}
