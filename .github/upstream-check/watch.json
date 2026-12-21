@@ -19,6 +19,7 @@
     {
       "name": "Lastmanagement-Prioritäten (Abwurf nach Priorität)",
       "files": ["core/lm/lm.go", "core/loadpoint_lm.go", "core/site_lm.go"],
+      "prs": [37350],
       "keywords": ["shed", "Shed", "pending", "ramp", "reserved"],
       "paths": ["core/circuit/", "core/loadpoint.go", "core/site_circuits.go"]
     },
@@ -97,6 +98,7 @@
         "assets/js/utils/lmEnergyflow.ts",
         "templates/definition/charger/homeassistant-stages.yaml"
       ],
+      "prs": [36147],
       "keywords": ["stagepower", "stages:", "Heizstab in Stufen", "chargerStages"]
     },
     {
@@ -107,12 +109,14 @@
     {
       "name": "Batterie-Vermessung (Kapazität, Wirkungsgrad)",
       "files": ["core/site_battery_ident.go"],
+      "prs": [37348, 37349],
       "keywords": ["roundtrip efficiency", "round trip efficiency", "round-trip efficiency", "RoundTripEfficiency", "roundTripEfficiency", "RoundtripEfficiency", "usable capacity", "UsableCapacity"],
       "paths": ["core/", "api/", "assets/js/components/Battery/"]
     },
     {
       "name": "Energiegemeinschaft (EEG): Bezug und Einspeisung / Energieseite",
       "files": ["core/site_eeg.go", "core/site_feedin_eeg.go", "core/site_import_eeg.go", "core/site_battery_price.go", "core/site_eeg_price.go", "core/site_optimizer_eeg.go", "core/metrics/feedin_eeg_custom.go", "core/metrics/eeg_summary_custom.go", "core/metrics/eeg_flow_custom.go"],
+      "prs": [37188, 37237],
       "keywords": ["feedInEeg", "energy community", "Energiegemeinschaft"],
       "paths": ["core/metrics/db_flow.go", "core/site_tariffs.go", "core/site_optimizer_request.go", "assets/js/components/Energy/Summary.vue", "assets/js/views/Optimize.vue"]
     },
@@ -136,6 +140,7 @@
         "core/site_optimizer_reserve_pass.go",
         "core/site_optimizer_soc_pass.go"
       ],
+      "prs": [34417],
       "keywords": ["automatic", "ledger", "requiredBatteryMode", "batterySuggestionMode", "suggestionMaxAge"],
       "paths": ["core/site_optimizer.go", "core/site_optimizer_request.go", "core/site_optimizer_result.go", "core/site_optimizer_suggestions.go", "core/planner/"]
     },
@@ -149,7 +154,7 @@
     {
       "name": "Schnee auf PV (Schalter, Optimizer ohne PV-Ertrag, Erkennung aus dem Wetter)",
       "files": ["core/site_snow.go", "core/site_snow_auto.go", "assets/js/components/Forecast/SnowCoverSwitch.vue", "assets/js/components/Config/DebugSnow.vue"],
-      "prs": [36667],
+      "prs": [36667, 36875, 37050],
       "keywords": ["Schnee", "snowCover", "snowfall"],
       "paths": ["core/site_tariffs.go", "core/site_optimizer.go", "core/site_optimizer_request.go", "core/site_optimizer_result.go", "assets/js/views/Forecast.vue"]
     },
