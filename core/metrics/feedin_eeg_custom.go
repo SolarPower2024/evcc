@@ -79,6 +79,9 @@ type FeedInSplit struct {
 	EegPriced       float64   `json:"eegPriced"` // kWh with a known EEG price
 	StandardPriced  float64   `json:"standardPriced"`
 	ImportEeg       float64   `json:"importEeg"` // kWh, import from the energy community, display only
+	// where the import went, slot by slot as in the summary: home and loadpoints, battery
+	ImportEegDirect  float64 `json:"importEegDirect"`
+	ImportEegBattery float64 `json:"importEegBattery"`
 	// ExportCounted is the export of the slots that have a row of the EEG counter: the
 	// export before the counter was recorded is no part of an EEG share (not in the route)
 	ExportCounted float64 `json:"-"`
@@ -134,6 +137,7 @@ func QueryFeedInSplit(from, to time.Time, aggregate string) ([]FeedInSplit, erro
 		return nil, err
 	}
 
+	var imported bool
 	var res []FeedInSplit
 	for _, s := range slots {
 		start := aggregateStarts[aggregate](time.Unix(s.Ts, 0))
@@ -151,6 +155,7 @@ func QueryFeedInSplit(from, to time.Time, aggregate string) ([]FeedInSplit, erro
 		}
 		if s.ImportEeg != nil {
 			b.ImportEeg += *s.ImportEeg
+			imported = imported || *s.ImportEeg > 0
 		}
 
 		if s.Price != nil {
@@ -163,6 +168,14 @@ func QueryFeedInSplit(from, to time.Time, aggregate string) ([]FeedInSplit, erro
 		}
 	}
 
+	if imported {
+		// only as far as there are slots: the request may ask for any range
+		first, last := time.Unix(slots[0].Ts, 0), time.Unix(slots[len(slots)-1].Ts+slotSeconds, 0)
+		if err := splitImportEeg(res, first, last, aggregate); err != nil {
+			return nil, err
+		}
+	}
+
 	out := make([]FeedInSplit, 0, len(res))
 	for _, b := range res {
 		if b.Export > 0 || b.Eeg > 0 || b.ImportEeg > 0 {
@@ -171,6 +184,47 @@ func QueryFeedInSplit(from, to time.Time, aggregate string) ([]FeedInSplit, erro
 	}
 
 	return out, nil
+}
+
+// splitImportEeg adds to the buckets where the EEG import went. Only the slots tell: in
+// the sums of a day or month nothing says which part charged the battery. Days and longer
+// buckets take it from the summary, which keeps its completed days (eeg_daily_custom.go).
+func splitImportEeg(res []FeedInSplit, from, to time.Time, aggregate string) error {
+	if aggregate == "day" || aggregate == "month" {
+		for i := range res {
+			b := &res[i]
+			start, end := b.Start, b.End
+			if start.Before(from) {
+				start = from
+			}
+			if end.After(to) {
+				end = to
+			}
+			sum, err := QueryEegSummary(start, end)
+			if err != nil {
+				return err
+			}
+			b.ImportEegDirect = sum.ImportHome + sum.ImportLoadpoint
+			b.ImportEegBattery = sum.ImportBattery
+		}
+		return nil
+	}
+
+	buckets := make(map[int64]*FeedInSplit, len(res))
+	for i := range res {
+		buckets[res[i].Start.Unix()] = &res[i]
+	}
+
+	return eegSlots(from, to, func(s eegSlot) {
+		if s.ImportCount == nil || *s.ImportCount <= 0 {
+			return
+		}
+		if b := buckets[aggregateStarts[aggregate](time.Unix(s.Ts, 0)).Unix()]; b != nil {
+			home, lp, bat := slotPv(s.flowSlot).eegImport(*s.ImportCount)
+			b.ImportEegDirect += home + lp
+			b.ImportEegBattery += bat
+		}
+	})
 }
 
 // ErrInvalidPrice is returned for a price that is not finite or negative

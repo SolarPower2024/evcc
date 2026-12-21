@@ -992,9 +992,12 @@ the grid import only, as evcc's. The savings use the EEG import
 price for that energy: evcc's savings minus `costDelta`, "x statt y ct/kWh" with
 the same cost (`components/Energy/eegSummary.ts`). Without a complete pair the
 page is as evcc's, except for the word *Verbrauch*.
-The chart *Übersicht* splits *Eigenverbrauch* per bar: the EEG import counter (the
-counter is enough, no price needed) gives *EEG-Bezug* in blue right above it, at most
-the bar's self-consumption; what went into the battery stays in *Batterie laden*.
+The chart *Übersicht* shows the whole EEG import per bar as *EEG-Bezug* in blue (the
+counter is enough, no price needed), a band between *Direktverbrauch* and *Batterieladung*:
+each gives up its part of it, split per quarter hour as in the summary (home, loadpoints,
+the rest battery; `importEegDirect`, `importEegBattery` of `/api/feedinsplit`). *Batterieladung*
+is the charging without EEG and grid. What the battery gives stays
+*Batterieentladung*, else the energy would count twice.
 The chart *Energiefluss* (sankey) gets *EEG-Bezug* as a blue source of its own: the
 summary's split (home, loadpoints in the share of their pv between charging and heating,
 battery) is taken out of the pv links, the pv node's total gives it up.

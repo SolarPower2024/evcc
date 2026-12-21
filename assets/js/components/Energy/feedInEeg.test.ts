@@ -32,6 +32,8 @@ const split = (eeg: number): FeedInSplit[] => [
     eegPriced: 0,
     standardPriced: 0,
     importEeg: 0,
+    importEegDirect: 0,
+    importEegBattery: 0,
   },
 ];
 

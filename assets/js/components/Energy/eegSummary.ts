@@ -185,40 +185,44 @@ export function eegStats(
 const overviewEeg = new WeakSet<HistorySeries>();
 
 /**
- * The overview's self-consumption (first series) split into the own pv and the EEG
- * import (blue, as in the rings), right above it. Per bucket the EEG import counts at
- * most up to the self-consumption: the rest went into the battery and stays in its
- * band, as the summary's import into the battery. Unchanged without EEG import.
+ * The overview's self-consumption and battery charging (first two series) split into the
+ * own pv and the EEG import (blue, as in the rings), a band between the two: each gives up
+ * what the EEG import brought it, at most all of it, so the stack keeps its height. The
+ * discharge stays the battery's. Unchanged without EEG import.
  */
 export function eegOverview(
   flow: HistorySeries[],
-  split: { start: string; importEeg: number }[],
+  split: { start: string; importEegDirect: number; importEegBattery: number }[],
   title: string
 ): HistorySeries[] {
-  const self = flow[0];
-  const part = new Map(split.map((b) => [new Date(b.start).getTime(), b.importEeg]));
-  if (!self || ![...part.values()].some((v) => v > 0)) return flow;
+  const [self, battery] = flow;
+  const part = new Map(split.map((b) => [new Date(b.start).getTime(), b]));
+  if (!self || !battery || !split.some((b) => b.importEegDirect > 0 || b.importEegBattery > 0))
+    return flow;
 
-  const take = (slot: { start: string; energy: number }) =>
-    Math.max(0, Math.min(slot.energy, part.get(new Date(slot.start).getTime()) || 0));
+  const cut = (s: HistorySeries, key: "importEegDirect" | "importEegBattery") => {
+    const taken = s.data.map((slot) =>
+      Math.max(0, Math.min(slot.energy, part.get(new Date(slot.start).getTime())?.[key] || 0))
+    );
+    const data = s.data.map((slot, i) => ({ ...slot, energy: slot.energy - taken[i]! }));
+    return { taken, rest: { ...s, data } };
+  };
+  const direct = cut(self, "importEegDirect");
+  const charge = cut(battery, "importEegBattery");
   const eeg: HistorySeries = {
     title,
     group: self.group,
     color: eegColor(),
-    data: self.data.map((slot) => ({
+    data: self.data.map((slot, i) => ({
       start: slot.start,
       end: slot.end,
-      energy: take(slot),
+      energy: direct.taken[i]! + charge.taken[i]!,
       returnEnergy: 0,
     })),
   };
   overviewEeg.add(eeg);
   tagChartColor(eeg, "eeg");
-  const own: HistorySeries = {
-    ...self,
-    data: self.data.map((slot) => ({ ...slot, energy: slot.energy - take(slot) })),
-  };
-  return [own, eeg, ...flow.slice(1)];
+  return [direct.rest, eeg, charge.rest, ...flow.slice(2)];
 }
 
 /** The overview's series without the EEG part of eegOverview, and that part. */

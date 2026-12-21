@@ -185,30 +185,34 @@ describe("eegOverview", () => {
   test("without EEG import nothing changes", () => {
     const f = flow();
     expect(eegOverview(f, [], "EEG")).toBe(f);
-    expect(eegOverview(f, [{ start: a, importEeg: 0 }], "EEG")).toBe(f);
+    expect(eegOverview(f, [{ start: a, importEegDirect: 0, importEegBattery: 0 }], "EEG")).toBe(f);
   });
 
-  test("the EEG import comes out of the self-consumption, at most all of it", () => {
+  test("the EEG import comes out of self-consumption and charging, at most all of it", () => {
     // the bucket start as the feed-in split sends it, another notation of the same time
     const res = eegOverview(
       flow(),
       [
-        { start: "2026-05-31T22:00:00Z", importEeg: 0.5 },
-        { start: b, importEeg: 4 },
+        { start: "2026-05-31T22:00:00Z", importEegDirect: 0.5, importEegBattery: 0.75 },
+        { start: b, importEegDirect: 4, importEegBattery: 2 },
       ],
       "EEG"
     );
     expect(res.map((s) => s.title)).toEqual(["self", "EEG", "charge", "grid"]);
     expect(res[0]!.data.map((d) => d.energy)).toEqual([1.5, 0]);
-    expect(res[1]!.data.map((d) => d.energy)).toEqual([0.5, 1]);
+    expect(res[1]!.data.map((d) => d.energy)).toEqual([1.25, 1]);
     expect(res[1]!.data.map((d) => d.returnEnergy)).toEqual([0, 0]);
     // the stack keeps its height
-    expect(res[0]!.data[0]!.energy + res[1]!.data[0]!.energy).toBe(2);
-    expect(res[2]).toEqual(flow()[1]);
+    expect(res[2]!.data.map((d) => d.energy)).toEqual([0.25, 0]);
+    const height = (s: HistorySeries[], i: number) =>
+      s.reduce((acc, x) => acc + x.data[i]!.energy, 0);
+    expect(height(res, 0)).toBe(height(flow(), 0));
+    expect(height(res, 1)).toBe(height(flow(), 1));
+    expect(res[3]).toEqual(flow()[2]);
   });
 
   test("the legend finds the part again", () => {
-    const res = eegOverview(flow(), [{ start: a, importEeg: 1 }], "EEG");
+    const res = eegOverview(flow(), [{ start: a, importEegDirect: 1, importEegBattery: 0 }], "EEG");
     const { flow: rest, eeg } = eegOverviewPart(res);
     expect(eeg?.title).toBe("EEG");
     expect(rest.map((s) => s.title)).toEqual(["self", "charge", "grid"]);

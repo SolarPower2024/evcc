@@ -186,3 +186,48 @@ func TestQueryEegSummaryNoPrice(t *testing.T) {
 	require.InDelta(t, 5, res.ImportHome, 1e-9)
 	require.InDelta(t, 1, res.ExportEeg, 1e-9)
 }
+
+// TestFeedInSplitImportEeg: a bucket says how much of the EEG import was used directly
+// and how much charged the battery, as each slot has it and as the summary counts it
+func TestFeedInSplitImportEeg(t *testing.T) {
+	f := newEegFixture(t)
+
+	f.put(0, eegSlotData{pv: 5, home: 1, batIn: 4, importEeg: val(3)}) // 1 home, 2 battery
+	f.put(1, eegSlotData{pv: 6, home: 6})                              // own pv only
+	f.put(2, eegSlotData{pv: 4, home: 1, lp: 2, batIn: 1, importEeg: val(3.5)})
+	f.put(3, eegSlotData{pv: 1, home: 1, importEeg: val(2)}) // counter above the pv
+
+	from, to := eegSlotTime(0), eegSlotTime(4)
+	split, err := QueryFeedInSplit(from, to, "day")
+	require.NoError(t, err)
+	require.Len(t, split, 1)
+	require.InDelta(t, 8.5, split[0].ImportEeg, 1e-9)
+	require.InDelta(t, 1+3+1, split[0].ImportEegDirect, 1e-9)
+	require.InDelta(t, 2+0.5, split[0].ImportEegBattery, 1e-9)
+
+	sum, err := eegSummarySlots(from, to)
+	require.NoError(t, err)
+	require.InDelta(t, sum.ImportHome+sum.ImportLoadpoint, split[0].ImportEegDirect, 1e-9)
+	require.InDelta(t, sum.ImportBattery, split[0].ImportEegBattery, 1e-9)
+
+	split, err = QueryFeedInSplit(from, to, "15m")
+	require.NoError(t, err)
+	require.InDelta(t, 2, split[0].ImportEegBattery, 1e-9)
+}
+
+// TestFeedInSplitImportEegBounds: a request without a start does not walk through all
+// months since the year one
+func TestFeedInSplitImportEegBounds(t *testing.T) {
+	f := newEegFixture(t)
+	f.put(0, eegSlotData{pv: 5, home: 1, batIn: 4, importEeg: val(3)})
+
+	for _, aggregate := range []string{"15m", "hour", "day", "month"} {
+		start := time.Now()
+		split, err := QueryFeedInSplit(time.Time{}, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), aggregate)
+		require.NoError(t, err)
+		require.Len(t, split, 1)
+		require.InDelta(t, 1, split[0].ImportEegDirect, 1e-9, aggregate)
+		require.InDelta(t, 2, split[0].ImportEegBattery, 1e-9, aggregate)
+		require.Less(t, time.Since(start), 5*time.Second, aggregate)
+	}
+}

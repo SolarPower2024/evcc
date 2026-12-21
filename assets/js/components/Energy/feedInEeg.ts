@@ -25,6 +25,8 @@ export interface FeedInSplit {
   eegPriced: number; // kWh with a known EEG price
   standardPriced: number;
   importEeg: number; // kWh, import from the energy community, display only
+  importEegDirect: number; // ... of it to home and loadpoints
+  importEegBattery: number; // ... into the battery
 }
 
 export type FeedInSplitTotals = Omit<FeedInSplit, "start" | "end">;
@@ -59,6 +61,8 @@ export function feedInSplitTotals(split: FeedInSplit[]): FeedInSplitTotals {
     eegPriced: sum("eegPriced"),
     standardPriced: sum("standardPriced"),
     importEeg: sum("importEeg"),
+    importEegDirect: sum("importEegDirect"),
+    importEegBattery: sum("importEegBattery"),
   };
 }
 
