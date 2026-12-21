@@ -1859,6 +1859,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `assets/js/components/Vehicles/SettingsModal.vue` | `LmVehicleTripFields` | [25](#25-absences-and-trips) |
 | `assets/js/components/Optimize/SocChart.vue`, `assets/js/components/Optimize/BatteryConfigurationTable.vue`, `assets/js/views/Optimize.vue` | trips in `SocChart`, `TripRaisedHint` | [25](#25-absences-and-trips) |
 | `core/loadpoint_circuit_test.go`, `core/metrics/stats_test.go`, `assets/js/utils/version.test.ts` | evcc tests with the fork in them (circuit calls of `core/lm`, month peak, tag with a v) | [Tests](#tests) |
+| `plugin/socket_test.go` | evcc's websocket test no longer fails when it ends in the middle of a write | [Tests](#tests) |
 | `i18n/de.json`, `i18n/en.json` | added texts only | |
 
 ## Own files

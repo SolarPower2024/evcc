@@ -26,6 +26,10 @@ func TestSockePlugin(t *testing.T) {
 			json := fmt.Sprintf(`{"data":{"uuid":"%s","tuples":[[1682319567986,%d]]}}`, uuids[i%2], i%2)
 
 			if err := c.Write(ctx, websocket.MessageText, []byte(json)); err != nil {
+				// custom: the end of the test cancels ctx, also in the middle of a write
+				if ctx.Err() != nil {
+					return
+				}
 				require.NoError(t, err)
 			}
 
