@@ -1019,3 +1019,78 @@ func TestNoResumedAfterUnplugging(t *testing.T) {
 		assert.Zero(t, resumed(lp))
 	})
 }
+
+// TestSwitchCurrentUnmetered: a circuit without a meter counts a switch with its
+// offered 16 A although it draws 13 A. One that fits stays on, one that does not is
+// shed, also at a metered parent.
+func TestSwitchCurrentUnmetered(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		limit    float64 // of the circuit without a meter
+		other    float64 // current of another load on it
+		parent   float64 // measured current of a parent with a 32 A fuse, 0 = no parent
+		on       bool
+		charging float64 // measured switch power
+		wantOn   bool
+		rated    float64 // switch power, 0 = 3 kW
+	}{
+		// 3 kW on one phase = 13.04 A
+		{"off, fits", 16, 2, 0, false, 0, true, 0},
+		{"off, does not fit", 16, 4, 0, false, 0, false, 0},
+		{"running, fits by its draw", 16, 2, 0, true, 3000, true, 0},
+		{"running, over current", 16, 4, 0, true, 3000, false, 0},
+		{"on without a draw, fits", 16, 2, 0, true, 0, true, 0},
+		{"running, parent has room", 16, 2, 31, true, 3000, true, 0},
+		{"running, parent over its fuse", 16, 2, 33, true, 3000, false, 0},
+		{"off, parent full", 16, 2, 20, false, 0, false, 0},
+		// 5 kW on one phase = 21.7 A, more than the 16 A offered
+		{"draws more than offered, parent has room", 40, 2, 30, true, 5000, true, 5000},
+		{"draws more than offered, parent over its fuse", 40, 2, 33, true, 5000, false, 5000},
+		{"draws more than offered, circuit full", 18, 2, 30, true, 5000, false, 5000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rated := tc.rated
+			if rated == 0 {
+				rated = 3000
+			}
+			top, err := circuit.New(util.NewLogger("test"), "sub", tc.limit, 0, nil, 0)
+			require.NoError(t, err)
+			var c api.Circuit = top
+
+			if tc.parent > 0 {
+				top, err = circuit.New(util.NewLogger("test"), "main", 32, 0, &lmPhaseMeter{current: tc.parent}, 0)
+				require.NoError(t, err)
+
+				config.Reset()
+				t.Cleanup(config.Reset)
+				require.NoError(t, config.Circuits().Add(config.NewStaticDevice(config.Named{Name: "main"}, api.Circuit(top))))
+				c, err = circuit.NewFromConfig(t.Context(), api.Custom, map[string]any{"title": "sub", "maxCurrent": tc.limit, "parent": "main"})
+				require.NoError(t, err)
+			}
+
+			lp := &Loadpoint{
+				log:        util.NewLogger("lp"),
+				clock:      clock.NewMock(),
+				circuit:    c,
+				charger:    &lmSwitch{rated: rated},
+				maxCurrent: 16,
+				phases:     1,
+			}
+			lp.chargePower = tc.charging
+			if lp.enabled = tc.on; tc.on {
+				lp.offeredCurrent = 16
+			}
+			other := &Loadpoint{circuit: c, offeredCurrent: tc.other}
+			require.NoError(t, top.Update([]api.CircuitLoad{lp, other}))
+
+			got := lp.lmLimit(16)
+			assert.Equal(t, tc.wantOn, got > 0, "limit %.3gA", got)
+
+			// a refused switch shows as waiting: allowed less than it asked for
+			d, ok := lp.lmm().LastDecision(lp)
+			require.True(t, ok)
+			assert.Equal(t, rated, d.Requested)
+			assert.Equal(t, !tc.wantOn, d.Allowed < d.Requested, "allowed %.0fW", d.Allowed)
+		})
+	}
+}

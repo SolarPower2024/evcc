@@ -62,6 +62,7 @@ type lmCircuit struct {
 
 	// what was asked and allowed, for the overview
 	requested, allowedPower, allowedCurrent float64
+	refused                                 bool // a switch refused by its current
 }
 
 // lmCircuit returns the circuit for one setLimit call
@@ -131,10 +132,36 @@ func (c *lmCircuit) ValidateCurrent(old, new float64) float64 {
 
 	// what the switch draws, not the nominal current offered to it
 	phases := c.lp.ActivePhases()
-	old = grid.PowerToCurrent(c.lp.chargePower, phases)
+	drawn := grid.PowerToCurrent(c.lp.chargePower, phases)
 	need := grid.PowerToCurrent(c.lp.lmSwitchPower(), phases)
 
-	if allowed := c.lp.lmm().ValidateCurrent(c.lp, c.Circuit, old, need); allowed < need {
+	// a circuit without a meter counts the switch with the offered current (old), a
+	// metered one measures the draw: ask each with the value it has in its sum
+	metered := c.Circuit
+	for metered != nil && !metered.HasMeter() {
+		metered = metered.GetParent()
+	}
+	offered := old
+	switch {
+	case metered == c.Circuit:
+		old = drawn
+	case metered != nil:
+		// one value for all levels: the higher one, the levels are checked below
+		old = max(offered, drawn)
+	}
+
+	allowed := c.lp.lmm().ValidateCurrent(c.lp, c.Circuit, old, need)
+	if metered != nil && metered != c.Circuit {
+		allowed = min(allowed, c.lp.lmm().PeekCurrent(c.lp, metered, drawn, need))
+		for l := c.Circuit; l != metered; l = l.GetParent() {
+			if limit := l.GetMaxCurrent(); limit > 0 {
+				allowed = min(allowed, max(0, offered+limit-l.GetMaxPhaseCurrent()))
+			}
+		}
+	}
+
+	if allowed < need {
+		c.refused, c.allowedCurrent = true, allowed
 		c.logStartCurrent(need, allowed)
 		if c.lp.enabled {
 			c.lp.log.DEBUG.Printf("circuit allows %.3gA, switch needs %.3gA: off", allowed, need)
@@ -283,6 +310,9 @@ func (c *lmCircuit) done(current, limited float64) {
 	var shed bool
 	if c.switchDevice {
 		shed = current > 0 && limited == 0
+		if c.refused {
+			allowed = min(allowed, grid.CurrentToPower(c.allowedCurrent, lp.ActivePhases()))
+		}
 	} else {
 		allowed = min(allowed, grid.CurrentToPower(c.allowedCurrent, lp.ActivePhases()))
 		minCurrent := lp.effectiveMinCurrent()

@@ -1593,6 +1593,8 @@ func (lp *Loadpoint) circuitAllowsPhases(phases int, minCurrent float64) bool {
 
 // fastCharging scales to 3p if available and sets maximum current
 func (lp *Loadpoint) fastCharging() error {
+	lp.stageTimer = time.Time{} // custom: no shortfall of a heater in stages at full power, see core/loadpoint_stages.go
+
 	waiting, err := lp.fastChargingPhases()
 
 	if !waiting {

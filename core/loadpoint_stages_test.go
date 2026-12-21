@@ -637,3 +637,27 @@ func TestSyncChargerStagesNoMismatchWarning(t *testing.T) {
 		})
 	}
 }
+
+// TestStagesTimerEndsWithFastCharging: a shortfall timed before charging at full
+// power is over, back in pv mode the disable delay starts anew
+func TestStagesTimerEndsWithFastCharging(t *testing.T) {
+	lp, c, _ := newStagesLoadpoint(t, "stagestimerfast")
+	lp.circuit = nil
+	lp.Disable.Delay = 3 * time.Minute
+	clk := lp.clock.(*clock.Mock)
+
+	require.NoError(t, lp.setLimit(lp.effectiveMaxCurrent()))
+	require.NoError(t, c.Enable(true))
+	lp.enabled = true
+	lp.chargePower = 9000
+
+	full := lp.effectiveMaxCurrent()
+	require.InDelta(t, full, lp.pvMaxCurrent(500, 0, false, false), 1e-6, "timer starts")
+
+	clk.Add(time.Hour)
+	require.NoError(t, lp.fastCharging())
+
+	assert.InDelta(t, full, lp.pvMaxCurrent(500, 0, false, false), 1e-6, "the delay starts anew")
+	clk.Add(3 * time.Minute)
+	assert.Less(t, lp.pvMaxCurrent(500, 0, false, false), full)
+}
