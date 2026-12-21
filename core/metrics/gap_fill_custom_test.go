@@ -446,8 +446,8 @@ func TestGapFillHomeNeedsAllCounters(t *testing.T) {
 	assert.Len(t, plan.home, 2)
 }
 
-// TestGapFillPreviewInternalCounters: the peak counter, the EEG counters, forecast
-// and temperature are neither spread nor shown
+// TestGapFillPreviewInternalCounters: the peak counter, forecast and temperature are
+// neither spread nor shown, nor are EEG counters without their parent
 func TestGapFillPreviewInternalCounters(t *testing.T) {
 	gapDB(t)
 

@@ -168,5 +168,15 @@ func (site *Site) gapFillWaiting() bool {
 			return true
 		}
 	}
+
+	// the EEG counters follow their parents, see metrics/gap_fill_eeg_custom.go
+	for _, s := range []*feedInEegState{site.eeg(), site.importEeg()} {
+		s.mu.Lock()
+		c := s.collector
+		s.mu.Unlock()
+		if c != nil && c.Recovering() {
+			return true
+		}
+	}
 	return false
 }

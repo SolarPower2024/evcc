@@ -64,6 +64,7 @@ type Gap struct {
 type gapFound struct {
 	meter     int
 	group     string
+	name      string
 	slots     int   // missing slots
 	start     int64 // first missing slot
 	recovered int64 // the catch-up slot
@@ -89,6 +90,7 @@ type gapHome struct {
 type gapPlan struct {
 	parts   []gapPart
 	home    []gapHome
+	eeg     []gapPart // the EEG counters, see gap_fill_eeg_custom.go
 	gaps    []Gap
 	skipped map[int64]bool // slots of the gaps left out, the catch-up slot included
 }
@@ -116,8 +118,9 @@ type gapRow struct {
 	ReturnEnergy float64
 }
 
-// findGaps returns the gaps before the catch-up slots in [from,to), oldest first
-func findGaps(from, to time.Time) ([]gapFound, error) {
+// findGaps returns the gaps before the catch-up slots in [from,to), oldest first:
+// those of the EEG counters or those of all others
+func findGaps(from, to time.Time, eeg bool) ([]gapFound, error) {
 	// the slot before each one in a single pass; a gap longer than gapMaxSlots has none
 	// in the window and is left out
 	window := from.Unix() - (gapMaxSlots+1)*slotSeconds
@@ -125,23 +128,24 @@ func findGaps(from, to time.Time) ([]gapFound, error) {
 	var recovered []struct {
 		Meter        int
 		Group        string
+		Name         string
 		Ts           int64
 		Energy       float64
 		ReturnEnergy float64
 		Prev         *int64
 	}
 	if err := db.Instance.Raw(`
-		SELECT meter, "group", ts, energy, return_energy, prev FROM (
+		SELECT meter, "group", name, ts, energy, return_energy, prev FROM (
 			SELECT m.meter AS meter, e."group" AS "group", m.ts AS ts,
 				COALESCE(m.energy, 0) AS energy, COALESCE(m.return_energy, 0) AS return_energy,
-				COALESCE(m.recovered, 0) AS recovered,
+				COALESCE(m.recovered, 0) AS recovered, e.name AS name,
 				LAG(m.ts) OVER (PARTITION BY m.meter ORDER BY m.ts) AS prev
 			FROM meters m JOIN entities e ON e.id = m.meter
 			WHERE m.ts >= ? AND m.ts < ? AND e."group" NOT IN ?
-				AND NOT (e."group" = ? AND e.name IN ?)
+				AND (e."group" = ? AND e.name IN ?) = ?
 		) WHERE ts >= ? AND recovered = ?
 		ORDER BY ts, meter`,
-		window, to.Unix(), gapInternal, Meter, []string{FeedInEeg, ImportEeg},
+		window, to.Unix(), gapInternal, Meter, []string{FeedInEeg, ImportEeg}, eeg,
 		from.Unix(), slotRecovered).Scan(&recovered).Error; err != nil {
 		return nil, err
 	}
@@ -155,7 +159,7 @@ func findGaps(from, to time.Time) ([]gapFound, error) {
 
 		if n := (r.Ts-*r.Prev)/slotSeconds - 1; n > 0 && n <= gapMaxSlots {
 			res = append(res, gapFound{
-				meter: r.Meter, group: r.Group, slots: int(n),
+				meter: r.Meter, group: r.Group, name: r.Name, slots: int(n),
 				start: *r.Prev + slotSeconds, recovered: r.Ts,
 				energy: r.Energy, returnE: r.ReturnEnergy,
 			})
@@ -239,7 +243,7 @@ func gapRefs(g gapFound) (map[int64]meter, error) {
 func planGapFill(from, to time.Time) (gapPlan, error) {
 	var plan gapPlan
 
-	found, err := findGaps(from, to)
+	found, err := findGaps(from, to, false)
 	if err != nil {
 		return plan, err
 	}
@@ -275,6 +279,10 @@ func planGapFill(from, to time.Time) (gapPlan, error) {
 	}
 
 	if err := plan.homeFromBalance(); err != nil {
+		return plan, err
+	}
+
+	if err := plan.eegFromParent(from, to); err != nil {
 		return plan, err
 	}
 
@@ -320,6 +328,16 @@ func (b slotBalance) home() float64 {
 	return max(0, b.pv+b.gridIn+b.batOut-b.gridOut-b.batIn-b.lp)
 }
 
+// gapRequired returns the counters of the groups that had values in the days before ts
+func gapRequired(ts int64, groups ...string) ([]int, error) {
+	var res []int
+	err := db.Instance.Raw(`
+		SELECT DISTINCT m.meter FROM meters m JOIN entities e ON e.id = m.meter
+		WHERE m.ts >= ? AND m.ts < ? AND e."group" IN ?`,
+		ts-gapBalanceDays*daySeconds, ts, groups).Scan(&res).Error
+	return res, err
+}
+
 // homeFromBalance works out the home consumption of the slots of the gaps that have
 // none from the energy of the other groups after the spread
 func (p *gapPlan) homeFromBalance() error {
@@ -346,11 +364,8 @@ func (p *gapPlan) homeFromBalance() error {
 	}
 
 	// the counters that had values in the days before the gaps: all need one in a slot
-	var required []int
-	if err := db.Instance.Raw(`
-		SELECT DISTINCT m.meter FROM meters m JOIN entities e ON e.id = m.meter
-		WHERE m.ts >= ? AND m.ts < ? AND e."group" IN ?`,
-		lo-gapBalanceDays*daySeconds, lo, []string{Grid, PV, Battery, Loadpoint}).Scan(&required).Error; err != nil {
+	required, err := gapRequired(lo, Grid, PV, Battery, Loadpoint)
+	if err != nil {
 		return err
 	}
 
@@ -416,7 +431,7 @@ func (p *gapPlan) summarize() {
 	idx := make(map[int64]int)
 	end := make(map[int]int64)
 
-	for _, part := range p.parts {
+	for _, part := range slices.Concat(p.parts, p.eeg) {
 		i, ok := idx[part.recovered]
 		if !ok {
 			i = len(p.gaps)
@@ -433,7 +448,14 @@ func (p *gapPlan) summarize() {
 			e += part.energy[j]
 			re += part.returnE[j]
 		}
-		p.gaps[i].addGroup(part.group, e, re)
+		switch part.name {
+		case ImportEeg:
+			p.gaps[i].addGroup(gapGroupEeg, e, 0)
+		case FeedInEeg:
+			p.gaps[i].addGroup(gapGroupEeg, 0, e)
+		default:
+			p.gaps[i].addGroup(part.group, e, re)
+		}
 	}
 
 	// the home belongs to the gap of the next catch-up slot at or after its slot
@@ -500,12 +522,13 @@ func FillGaps(from, to time.Time) (int64, error) {
 // apply writes the plan in one transaction. Only slots still missing are written,
 // the catch-up slot only while it is one.
 func (p gapPlan) apply() (int64, error) {
-	if len(p.parts) == 0 {
+	parts := slices.Concat(p.parts, p.eeg)
+	if len(parts) == 0 {
 		return 0, nil
 	}
 
-	lo, hi := p.parts[0].start, p.parts[0].recovered
-	for _, part := range p.parts {
+	lo, hi := parts[0].start, parts[0].recovered
+	for _, part := range parts {
 		lo, hi = min(lo, part.start), max(hi, part.recovered)
 	}
 
@@ -520,7 +543,7 @@ func (p gapPlan) apply() (int64, error) {
 			return res.Error
 		}
 
-		for _, part := range p.parts {
+		for _, part := range parts {
 			for i := range part.slots {
 				ts := part.start + int64(i)*slotSeconds
 				before := written
@@ -541,6 +564,12 @@ func (p gapPlan) apply() (int64, error) {
 
 		for _, h := range p.home {
 			if err := insert(h.meter, h.ts, h.energy, 0); err != nil {
+				return err
+			}
+		}
+
+		for _, part := range p.eeg {
+			if err := part.copyEegPrices(tx); err != nil {
 				return err
 			}
 		}

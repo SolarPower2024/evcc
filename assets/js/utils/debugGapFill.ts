@@ -3,10 +3,10 @@
 import type { GapEnergy } from "@/types/evcc-lm";
 
 /** The order of the groups in a preview: sources first, the home last. */
-const GROUP_ORDER = ["grid", "pv", "battery", "loadpoint", "meter", "consumer", "home"];
+const GROUP_ORDER = ["grid", "pv", "battery", "eeg", "loadpoint", "meter", "consumer", "home"];
 
 /** Groups with two directions: draw and feed-in, charge and discharge. */
-const BOTH_DIRECTIONS = ["grid", "battery"];
+const BOTH_DIRECTIONS = ["grid", "battery", "eeg"];
 
 const SLOT_SECONDS = 15 * 60;
 

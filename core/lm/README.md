@@ -1612,7 +1612,11 @@ a hole and then one big bar. The fork spreads that energy over the missing slots
    all of it there too); the home of that gap, catch-up slot included, is left out as well.
    The day before is 24 h back in fixed time, after a clock change one hour off. The catch-up slot
    takes the remainder, so the sum stays exactly its energy. Not spread and not shown: the
-   peak counter, the EEG counters, forecast, temperature, home.
+   peak counter, forecast, temperature, home. The EEG counters follow their
+   parent slot by slot (feed-in: the export, import: the PV energy not exported, both after
+   their spread), as a slot counts them at most up to it; the slots get the fixed EEG prices of
+   the catch-up slot. Without a value of every parent counter in every slot they stay
+   (`core/metrics/gap_fill_eeg_custom.go`, `TestGapFillEeg*`).
 3. **Home** (no meter reading, so no catch-up slot): for every slot of the gap with draw and
    production but without a home slot, and only where every counter that had values in the two
    days before the gap (grid, PV, battery, loadpoints) has one in that slot,

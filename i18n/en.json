@@ -773,6 +773,7 @@
         "group": {
           "battery": "Battery (charge / discharge)",
           "consumer": "Consumers",
+          "eeg": "Energy community (draw / feed-in)",
           "grid": "Grid (draw / feed-in)",
           "home": "Home",
           "loadpoint": "Loadpoints",

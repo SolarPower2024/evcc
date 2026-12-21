@@ -773,6 +773,7 @@
         "group": {
           "battery": "Batterie (Laden / Entladen)",
           "consumer": "Verbraucher",
+          "eeg": "EEG (Bezug / Einspeisung)",
           "grid": "Netz (Bezug / Einspeisung)",
           "home": "Haus",
           "loadpoint": "Ladepunkte",
