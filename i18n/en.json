@@ -208,7 +208,8 @@
         "optimizer": "The optimizer plans charging",
         "peak": "Paused because of a demand peak",
         "peakUntil": "Paused until {time} after a demand peak",
-        "setup": "Paused: charge power missing, set it in the battery"
+        "setup": "Paused: charge power missing, set it in the battery",
+        "soc": "Paused: no current battery soc"
       },
       "enable": "Charge the home battery from the grid based on its state of charge.",
       "off": "Inactive",

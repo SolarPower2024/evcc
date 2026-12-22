@@ -208,7 +208,8 @@
         "optimizer": "Der Optimizer plant das Laden",
         "peak": "Pausiert wegen Lastspitze",
         "peakUntil": "Pausiert bis {time} nach einer Lastspitze",
-        "setup": "Pausiert: Ladeleistung fehlt, in der Batterie eintragen"
+        "setup": "Pausiert: Ladeleistung fehlt, in der Batterie eintragen",
+        "soc": "Pausiert: kein aktueller Ladestand der Batterie"
       },
       "enable": "Hausbatterie abhängig vom Ladestand aus dem Netz laden.",
       "off": "Inaktiv",

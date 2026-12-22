@@ -396,6 +396,11 @@ values, or the optimizer in automatic mode.
 All of this acts only from the first soc read: until a battery returned one
 (after the start, or while every read fails) the soc-based charging, the order
 and peak shaving's reserve keep their state instead of deciding on a soc of 0.
+evcc keeps the last soc while reads fail. If one battery's soc has not been read
+for 5 minutes, soc-based and one-time charging pause and the card says so; they
+go on by themselves with the next read (`core/site_lm_soc_age.go`). A
+charge the optimizer wants in automatic mode becomes hold meanwhile. evcc's
+price limit is not affected.
 
 ```
 POST   /api/batterysocgridcharge/{true|false}
@@ -1808,7 +1813,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 
 | File | Hook | Section |
 | --- | --- | --- |
-| `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
+| `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `trackBatterySoc` in `updateBatteryMeters`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryStartPower`, `lmBatteryPhases` and `batteryGiveWay` in `batteryChargeExceedsCircuit` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak`, `peakResetInSlot` in `updateGridPeak` | [11](#11-peak-shaving) |

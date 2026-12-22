@@ -14,6 +14,7 @@ import (
 const (
 	gridBlockedOptimizer = "optimizer" // the optimizer in automatic mode decides
 	gridBlockedMeter     = "meter"     // no grid meter values, the demand is unknown
+	gridBlockedSoc       = "soc"       // the battery soc has not been read for too long
 	gridBlockedPeak      = "peak"      // a demand peak, without until while it lasts
 	gridBlockedSetup     = "setup"     // the charge power is unknown, for the entity or evcc's circuit check
 	gridBlockedCircuit   = "circuit"   // not enough power left on the circuit or below the peak limit
@@ -39,6 +40,10 @@ func (site *Site) publishGridChargeBlocked(soc, once, passed bool) {
 
 // gridChargeBlockedBy derives the reason in the order gridChargeGate checks
 func (site *Site) gridChargeBlockedBy() gridChargeBlocked {
+	if site.batterySocStale() {
+		return gridChargeBlocked{Reason: gridBlockedSoc}
+	}
+
 	if site.optimizerInControl() {
 		return gridChargeBlocked{Reason: gridBlockedOptimizer}
 	}

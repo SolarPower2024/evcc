@@ -55,7 +55,7 @@ export function socStopAboveReserve(
 }
 
 // Why grid charging is asked for and does not run, see core/site_lm_grid_blocked.go
-export type GridChargeBlockReason = "optimizer" | "meter" | "peak" | "setup" | "circuit";
+export type GridChargeBlockReason = "optimizer" | "soc" | "meter" | "peak" | "setup" | "circuit";
 
 export interface GridChargeBlocked {
   soc: boolean;

@@ -820,6 +820,7 @@ func (site *Site) updateBatteryMeters() {
 		// battery soc and capacity
 		if m, ok := api.Cap[api.Battery](meter); ok {
 			batSoc, err := soc.Guard(m.Soc())
+			site.trackBatterySoc(i, err) // custom: grid charging pauses without a current soc
 			if err == nil {
 				mm[i].Soc = new(batSoc)
 

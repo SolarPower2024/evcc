@@ -105,7 +105,11 @@ func (site *Site) lmGateBatteryMode(mode api.BatteryMode, gridCharge bool) api.B
 
 	switch target {
 	case api.BatteryCharge:
-		if !site.gridChargeGate() {
+		stale := site.batterySocStale() // the plan goes by the soc too
+		if stale {
+			site.releaseGridCharge()
+		}
+		if stale || !site.gridChargeGate() {
 			// a running peak needs the battery, see the hold below
 			if site.peakNeedsBattery() {
 				site.log.DEBUG.Println("battery mode: optimizer charge refused, covering a peak")

@@ -38,8 +38,9 @@ type lmState struct {
 	warnOnce sync.Once   // incomplete battery config warning
 	mu       sync.Mutex
 
-	readMu   sync.Mutex
-	lastRead map[string]float64 // last good battery limit and capacity reads, see keepRead
+	readMu     sync.Mutex
+	lastRead   map[string]float64   // last good battery limit and capacity reads, see keepRead
+	socFailing map[string]time.Time // since when the soc reads of a battery fail, see site_lm_soc_age.go
 
 	socChargeEnabled bool    // soc-based grid charging switch
 	socChargeStart   float64 // start grid charging at or below this soc
@@ -275,6 +276,7 @@ func (site *Site) batteryGridChargeRequested(rate api.Rate) (charge bool) {
 	// evaluated unconditionally so the hysteresis keeps tracking the soc
 	socActive := site.batterySocChargeActive()
 	onceActive := site.batteryGridChargeOnceActive()
+	socStale := site.batterySocStale()
 
 	defer func() { site.publishGridChargeBlocked(socActive, onceActive, charge) }()
 
@@ -284,7 +286,10 @@ func (site *Site) batteryGridChargeRequested(rate api.Rate) (charge bool) {
 		return false
 	}
 
-	if !socActive && !onceActive && !site.batteryGridChargeActive(rate) {
+	// both stop at a soc: paused while there is no current one, evcc's price limit has none
+	bySoc := (socActive || onceActive) && !socStale
+
+	if !bySoc && !site.batteryGridChargeActive(rate) {
 		site.releaseGridCharge()
 		return false
 	}
