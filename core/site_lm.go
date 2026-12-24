@@ -153,23 +153,16 @@ func (site *Site) lmm() *lm.Manager {
 func (site *Site) restoreLmSettings() {
 	s := site.lms()
 
+	// nothing in this block takes s.mu itself
 	s.mu.Lock()
-	start, stop := s.socChargeStart, s.socChargeStop
-	s.mu.Unlock()
-	start, stop = restoreSocPair(site.log, start, stop)
-	s.mu.Lock()
-	s.socChargeStart, s.socChargeStop = start, stop
-	s.mu.Unlock()
+	s.socChargeStart, s.socChargeStop = restoreSocPair(site.log, s.socChargeStart, s.socChargeStop)
 	if v, err := settings.Bool(keys.BatterySocGridCharge); err == nil {
-		s.mu.Lock()
 		s.socChargeEnabled = v
-		s.mu.Unlock()
 	}
 	if v, err := settings.Bool(keys.BatterySocGridChargeRunning); err == nil {
-		s.mu.Lock()
 		s.socChargeRunning = v
-		s.mu.Unlock()
 	}
+	s.mu.Unlock()
 
 	site.restoreGridChargeOnce()
 
@@ -577,33 +570,9 @@ func validSocPair(start, stop float64) error {
 
 // SetBatterySocGridChargeStart sets the soc at or below which grid charging starts
 func (site *Site) SetBatterySocGridChargeStart(soc float64) error {
-	if !site.hasBatteryControl() {
-		return ErrBatteryControlNotAvailable
-	}
-
-	if err := validSocStart(soc); err != nil {
-		return err
-	}
-
 	s := site.lms()
-
-	s.mu.Lock()
-	if err := validSocPair(soc, s.socChargeStop); err != nil {
-		s.mu.Unlock()
-		return err
-	}
-	changed := s.socChargeStart != soc
-	s.socChargeStart = soc
-	s.mu.Unlock()
-
-	if changed {
-		site.log.DEBUG.Println("set battery soc grid charge start:", soc)
-		settings.SetFloat(keys.BatterySocGridChargeStart, soc)
-		site.publish(keys.BatterySocGridChargeStart, soc)
-		site.Optimize() // custom: the optimizer inputs changed, see core/site_optimizer_lm.go
-	}
-
-	return nil
+	return site.setSocGridCharge(keys.BatterySocGridChargeStart, "start", &s.socChargeStart, soc, validSocStart,
+		func() error { return validSocPair(soc, s.socChargeStop) })
 }
 
 // GetBatterySocGridChargeStop returns the soc at or above which grid charging stops
@@ -618,29 +587,37 @@ func (site *Site) GetBatterySocGridChargeStop() float64 {
 
 // SetBatterySocGridChargeStop sets the soc at or above which grid charging stops
 func (site *Site) SetBatterySocGridChargeStop(soc float64) error {
+	s := site.lms()
+	return site.setSocGridCharge(keys.BatterySocGridChargeStop, "stop", &s.socChargeStop, soc, validSocStop,
+		func() error { return validSocPair(s.socChargeStart, soc) })
+}
+
+// setSocGridCharge sets one of the two thresholds, field. pair checks it against
+// the other one and runs under the lock.
+func (site *Site) setSocGridCharge(key, name string, field *float64, soc float64, valid func(float64) error, pair func() error) error {
 	if !site.hasBatteryControl() {
 		return ErrBatteryControlNotAvailable
 	}
 
-	if err := validSocStop(soc); err != nil {
+	if err := valid(soc); err != nil {
 		return err
 	}
 
 	s := site.lms()
 
 	s.mu.Lock()
-	if err := validSocPair(s.socChargeStart, soc); err != nil {
+	if err := pair(); err != nil {
 		s.mu.Unlock()
 		return err
 	}
-	changed := s.socChargeStop != soc
-	s.socChargeStop = soc
+	changed := *field != soc
+	*field = soc
 	s.mu.Unlock()
 
 	if changed {
-		site.log.DEBUG.Println("set battery soc grid charge stop:", soc)
-		settings.SetFloat(keys.BatterySocGridChargeStop, soc)
-		site.publish(keys.BatterySocGridChargeStop, soc)
+		site.log.DEBUG.Println("set battery soc grid charge "+name+":", soc)
+		settings.SetFloat(key, soc)
+		site.publish(key, soc)
 		site.Optimize() // custom: the optimizer inputs changed, see core/site_optimizer_lm.go
 	}
 

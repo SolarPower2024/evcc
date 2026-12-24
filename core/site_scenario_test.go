@@ -120,8 +120,6 @@ func newScenario(t *testing.T) *scenario {
 	sc.values = make(chan util.Param, 1<<16)
 	site.valueChan = sc.values
 
-	site.lmm().SetFollowCycles(func() int { return defaultFollowCycles })
-
 	return sc
 }
 

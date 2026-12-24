@@ -49,6 +49,14 @@ var lmAdvancedLimits = map[string]lmAdvancedLimit{
 	"gridChargeWindow": {1, 24, true},
 }
 
+// fields returns where the values are held, by the names of lmAdvancedLimits
+func (a *lmAdvanced) fields() map[string]**float64 {
+	return map[string]**float64{
+		"holdOff": &a.HoldOff, "timeout": &a.Timeout, "phases": &a.Phases,
+		"peakFreeze": &a.PeakFreeze, "gridChargeWindow": &a.GridChargeWindow,
+	}
+}
+
 // restoreLmAdvanced restores the persisted advanced settings
 func (site *Site) restoreLmAdvanced() {
 	s := site.lms()
@@ -63,7 +71,6 @@ func (site *Site) restoreLmAdvanced() {
 	}
 
 	site.lmm().SetTimeout(site.lmTimeout())
-	site.lmm().SetFollowCycles(func() int { return defaultFollowCycles })
 
 	site.publishLmAdvanced()
 }
@@ -122,18 +129,7 @@ func (site *Site) SetLmAdvanced(name string, value float64) error {
 
 	s.advMu.Lock()
 	v := value
-	switch name {
-	case "holdOff":
-		s.adv.HoldOff = &v
-	case "timeout":
-		s.adv.Timeout = &v
-	case "phases":
-		s.adv.Phases = &v
-	case "peakFreeze":
-		s.adv.PeakFreeze = &v
-	case "gridChargeWindow":
-		s.adv.GridChargeWindow = &v
-	}
+	*s.adv.fields()[name] = &v
 	adv := s.adv
 	s.advMu.Unlock()
 

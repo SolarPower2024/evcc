@@ -63,7 +63,7 @@ func (site *Site) SaveLmProfile(p profile.Profile) (profile.Profile, error) {
 	}
 
 	for name := range p.SolarShare {
-		if err := lmCheckWallbox(name); err != nil {
+		if _, err := lmRunningWallbox(name); err != nil {
 			return p, err
 		}
 	}
@@ -198,8 +198,8 @@ func (site *Site) ApplyLmProfile(id string) error {
 func (site *Site) applyProfileGridCharge(p profile.Profile, add func(string, error)) {
 	if p.GridChargeStart != nil || p.GridChargeStop != nil {
 		currentStop := site.GetBatterySocGridChargeStop()
-		start := ptrValue(p.GridChargeStart, site.GetBatterySocGridChargeStart())
-		stop := ptrValue(p.GridChargeStop, currentStop)
+		start := profile.PtrOr(p.GridChargeStart, site.GetBatterySocGridChargeStart())
+		stop := profile.PtrOr(p.GridChargeStop, currentStop)
 
 		switch {
 		case start >= stop:
@@ -229,9 +229,9 @@ func (site *Site) applyProfileBatteryUsage(p profile.Profile, add func(string, e
 		return
 	}
 
-	priority := ptrValue(p.PrioritySoc, site.GetPrioritySoc())
-	buffer := ptrValue(p.BufferSoc, site.GetBufferSoc())
-	bufferStart := ptrValue(p.BufferStartSoc, site.GetBufferStartSoc())
+	priority := profile.PtrOr(p.PrioritySoc, site.GetPrioritySoc())
+	buffer := profile.PtrOr(p.BufferSoc, site.GetBufferSoc())
+	bufferStart := profile.PtrOr(p.BufferStartSoc, site.GetBufferStartSoc())
 
 	if err := profile.CheckBatteryUsage(priority, buffer, bufferStart); err != nil {
 		add("battery usage", err)
@@ -276,12 +276,6 @@ func lmRunningWallbox(name string) (loadpoint.API, error) {
 	return lp, nil
 }
 
-// lmCheckWallbox checks that a loadpoint exists, is running and is not a heating device
-func lmCheckWallbox(name string) error {
-	_, err := lmRunningWallbox(name)
-	return err
-}
-
 // lmSetSolarShare sets a wallbox's solar share, given in %
 func lmSetSolarShare(name string, percent float64) error {
 	lp, err := lmRunningWallbox(name)
@@ -321,11 +315,4 @@ func (site *Site) publishLmWallboxes() {
 	}
 
 	site.publish(keys.LmProfileWallboxes, res)
-}
-
-func ptrValue(v *float64, def float64) float64 {
-	if v == nil {
-		return def
-	}
-	return *v
 }

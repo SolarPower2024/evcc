@@ -7,7 +7,6 @@ package ui
 
 import (
 	"errors"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -74,12 +73,10 @@ func SetChartColor(key, color string) (map[string]string, error) {
 		m[key] = strings.ToUpper(color)
 	}
 
-	clean := make(map[string]string, len(m))
-	maps.Copy(clean, m)
-	if len(clean) == 0 {
-		return clean, settings.Delete(keys.ChartColors)
+	if len(m) == 0 {
+		return m, settings.Delete(keys.ChartColors)
 	}
-	return clean, settings.SetJson(keys.ChartColors, clean)
+	return m, settings.SetJson(keys.ChartColors, m)
 }
 
 // ChartColorList is the published list, sorted by key

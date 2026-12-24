@@ -15,7 +15,6 @@ import (
 // cut once the battery was ignored for the set cycles.
 func TestNotFollowingIsNotCountedOn(t *testing.T) {
 	m := lm.New()
-	m.SetFollowCycles(func() int { return 3 })
 
 	battery := &testLoad{title: "battery", prio: 1, power: 6250}
 	heater := &testLoad{title: "heater", prio: 5, power: 3000}
@@ -46,27 +45,24 @@ func TestNotFollowingIsNotCountedOn(t *testing.T) {
 }
 
 // TestNotFollowingNeedsOverload verifies that a load above its limit only counts
-// while its circuit is overloaded, and that 0 cycles switches the check off
+// while its circuit is overloaded
 func TestNotFollowingNeedsOverload(t *testing.T) {
 	m := lm.New()
-	m.SetFollowCycles(func() int { return 1 })
 
 	battery := &testLoad{title: "battery", prio: 1, power: 6250}
 	c := newCircuit(t, 20000, battery)
 
 	m.Record(battery, 6250, m.ValidatePower(battery, c, 6250, 3000), true, time.Now())
-	assert.Empty(t, m.CheckFollowing(), "the circuit copes")
-
-	c = newCircuit(t, 5000, battery)
-	m.Record(battery, 6250, m.ValidatePower(battery, c, 6250, 3000), true, time.Now())
-	m.SetFollowCycles(func() int { return 0 })
-	assert.Empty(t, m.CheckFollowing(), "switched off")
+	for range lm.FollowCycles {
+		assert.Empty(t, m.CheckFollowing(), "the circuit copes")
+	}
 
 	// a few hundred watts above the limit are measurement, not disobedience
-	m.SetFollowCycles(func() int { return 1 })
 	battery.power = 3250
 	c = newCircuit(t, 3000, battery) // overloaded by 250W
 	m.ValidatePower(battery, c, 3250, 3000)
 	m.Record(battery, 6250, 3000, true, time.Now())
-	assert.Empty(t, m.CheckFollowing())
+	for range lm.FollowCycles {
+		assert.Empty(t, m.CheckFollowing())
+	}
 }

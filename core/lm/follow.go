@@ -1,7 +1,7 @@
 package lm
 
 // Loads that do not follow their limit are no longer counted on to give way after
-// a set number of cycles; the next load up is shed instead.
+// FollowCycles cycles; the next load up is shed instead.
 // Why: wiki fork/lm-priorities.md, Lasten, die ihre Vorgabe nicht befolgen.
 
 import (
@@ -10,11 +10,14 @@ import (
 	"github.com/evcc-io/evcc/api"
 )
 
+// FollowCycles is after how many cycles in a row a load not following its limit
+// is no longer counted on
+const FollowCycles = 3
+
 // follow is the Manager's record of loads not following their limit
 type follow struct {
-	followMu     sync.Mutex
-	followLookup func() int
-	following    map[Load]*followState
+	followMu  sync.Mutex
+	following map[Load]*followState
 }
 
 type followState struct {
@@ -28,14 +31,6 @@ type FollowChange struct {
 	Ignored bool    // true: no longer counted on, false: follows again
 	Power   float64 // what it draws in W
 	Allowed float64 // what it was allowed in W
-}
-
-// SetFollowCycles installs the lookup for the cycles after which a load not
-// following its limit is no longer counted on, 0 = never.
-func (m *Manager) SetFollowCycles(f func() int) {
-	m.followMu.Lock()
-	defer m.followMu.Unlock()
-	m.followLookup = f
 }
 
 // followTolerance is what a load may draw above its limit without counting as not
@@ -70,15 +65,6 @@ func (m *Manager) ignored(l Load) bool {
 // once per cycle, and returns the loads whose state changed. A load counts a cycle
 // while it draws more than allowed in an overloaded circuit.
 func (m *Manager) CheckFollowing() []FollowChange {
-	m.followMu.Lock()
-	f := m.followLookup
-	m.followMu.Unlock()
-
-	n := 0
-	if f != nil {
-		n = f()
-	}
-
 	// the loads' own methods are called without followMu, as below() takes it
 	type sample struct {
 		load           Load
@@ -123,7 +109,7 @@ func (m *Manager) CheckFollowing() []FollowChange {
 
 		case s.counts:
 			st.cycles++
-			if n > 0 && st.cycles >= n && !st.ignored {
+			if st.cycles >= FollowCycles && !st.ignored {
 				st.ignored = true
 				res = append(res, FollowChange{s.load, true, s.power, s.allowed})
 			}
@@ -131,11 +117,6 @@ func (m *Manager) CheckFollowing() []FollowChange {
 		default:
 			// above its limit, but the circuit copes: nothing to count
 			st.cycles = 0
-		}
-
-		if n <= 0 && st.ignored {
-			st.ignored = false
-			res = append(res, FollowChange{s.load, false, s.power, s.allowed})
 		}
 	}
 

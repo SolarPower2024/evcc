@@ -248,7 +248,7 @@ The three routes need a login like the configuration routes.
 
 Shedding from the bottom relies on the lower loads giving way. Each cycle
 compares what every load draws with what it was last allowed. A load above it
-(tolerance 300 W or 10 %) on an overloaded circuit counts a cycle; after 3 cycles (fixed, `defaultFollowCycles`)
+(tolerance 300 W or 10 %) on an overloaded circuit counts a cycle; after 3 cycles (fixed, `lm.FollowCycles`)
 it is no longer counted on and the next load up is cut. It is counted on again
 once it follows. See `core/lm/follow.go`, `core/site_lm_follow.go`.
 

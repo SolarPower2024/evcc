@@ -79,7 +79,7 @@ func (p Profile) Validate() error {
 	soc("priority soc", p.PrioritySoc, 0, 100)
 	soc("buffer soc", p.BufferSoc, 0, 100)
 	soc("buffer start soc", p.BufferStartSoc, 0, 100)
-	if err := CheckBatteryUsage(ptrOr(p.PrioritySoc, 0), ptrOr(p.BufferSoc, 0), ptrOr(p.BufferStartSoc, 0)); err != nil {
+	if err := CheckBatteryUsage(PtrOr(p.PrioritySoc, 0), PtrOr(p.BufferSoc, 0), PtrOr(p.BufferStartSoc, 0)); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -109,7 +109,8 @@ func CheckBatteryUsage(priority, buffer, bufferStart float64) error {
 	return nil
 }
 
-func ptrOr(v *float64, def float64) float64 {
+// PtrOr returns *v, or def for a value left out
+func PtrOr(v *float64, def float64) float64 {
 	if v == nil {
 		return def
 	}

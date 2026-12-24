@@ -1,6 +1,8 @@
 package core
 
 import (
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,6 +21,10 @@ func TestLmAdvancedSettings(t *testing.T) {
 	assert.Equal(t, lm.DefaultTimeout, site.lmTimeout())
 	assert.Equal(t, lm.DefaultPhases, site.lmBatteryPhases())
 	assert.Equal(t, 12*time.Minute, site.peakFreeze())
+
+	// every setting has a field to be held in
+	var adv lmAdvanced
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(lmAdvancedLimits)), slices.Collect(maps.Keys(adv.fields())))
 
 	// set in the ui
 	require.NoError(t, site.SetLmAdvanced("holdOff", 10))

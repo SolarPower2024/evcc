@@ -1,7 +1,7 @@
 package core
 
 // Custom extension: loads that do not follow their load management limit, see
-// core/lm/follow.go. After defaultFollowCycles cycles load management no longer
+// core/lm/follow.go. After lm.FollowCycles cycles load management no longer
 // counts on such a load to give way.
 
 import (
@@ -9,10 +9,6 @@ import (
 
 	"github.com/evcc-io/evcc/core/lm"
 )
-
-// defaultFollowCycles is after how many cycles a load not following its limit
-// is no longer counted on. Fixed: it was a setting, and 0 switched the check off.
-const defaultFollowCycles = 3
 
 // checkLmFollowing runs once per cycle, after every load has been limited
 func (site *Site) checkLmFollowing() {

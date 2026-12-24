@@ -52,7 +52,7 @@ func TestLmNotFollowingEvent(t *testing.T) {
 
 	heaterAllowed := func() float64 { return sc.site.lmm().ValidatePower(heater, sc.circuit, 3000, 3000) }
 
-	for i := range defaultFollowCycles {
+	for i := range lm.FollowCycles {
 		sc.site.lmm().ValidatePower(wallbox, sc.circuit, 6250, 3000)
 		sc.site.lmm().Record(wallbox, 6250, 3000, true, time.Now())
 		sc.site.lmm().Record(heater, 3000, heaterAllowed(), true, time.Now())

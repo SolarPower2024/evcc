@@ -149,14 +149,8 @@ func restoreSocPair(log *util.Logger, start, stop float64) (float64, float64) {
 // dropInvalidLmAdvanced leaves out the fields of adv whose value the setter would
 // refuse, and reports whether it did
 func dropInvalidLmAdvanced(log *util.Logger, adv *lmAdvanced) bool {
-	fields := map[string]**float64{
-		"holdOff": &adv.HoldOff,
-		"timeout": &adv.Timeout, "phases": &adv.Phases, "peakFreeze": &adv.PeakFreeze,
-		"gridChargeWindow": &adv.GridChargeWindow,
-	}
-
 	dropped := false
-	for name, p := range fields {
+	for name, p := range adv.fields() {
 		if *p == nil {
 			continue
 		}
