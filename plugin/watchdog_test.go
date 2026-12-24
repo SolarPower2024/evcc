@@ -3,6 +3,7 @@ package plugin
 import (
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -47,6 +48,17 @@ func TestWatchdogSetterConcurrency(t *testing.T) {
 	require.NoError(t, eg.Wait())
 }
 
+// requireCalls waits for the deferred write: the mock clock runs it in a goroutine of
+// its own and gives it one millisecond only. The setter runs with p.mu held.
+func requireCalls(t *testing.T, p *watchdogPlugin, calls *[]int, want ...int) { // custom
+	t.Helper()
+	require.Eventually(t, func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return slices.Equal(want, *calls)
+	}, 10*time.Second, time.Millisecond)
+}
+
 func TestWatchdogDeferredUpdate(t *testing.T) {
 	// Test: Value 1 → 3 → 2 with delay
 	// 1 → 3: delayed (target 3 is non-reset)
@@ -81,7 +93,7 @@ func TestWatchdogDeferredUpdate(t *testing.T) {
 	c.Add(expectedDelay)
 
 	// Now value 3 should be set
-	require.Equal(t, []int{1, 3}, calls)
+	requireCalls(t, p, &calls, 1, 3)
 
 	// Value 2 (non-reset to non-reset) → should delay
 	require.NoError(t, set(2))
@@ -91,7 +103,7 @@ func TestWatchdogDeferredUpdate(t *testing.T) {
 	c.Add(expectedDelay)
 
 	// Now value 2 should be set (exactly once)
-	require.Equal(t, []int{1, 3, 2}, calls)
+	requireCalls(t, p, &calls, 1, 3, 2)
 }
 
 func TestWatchdogCancelPendingDeferredUpdate(t *testing.T) {
@@ -122,7 +134,7 @@ func TestWatchdogCancelPendingDeferredUpdate(t *testing.T) {
 	require.NoError(t, set(3))
 	require.Equal(t, []int{1}, calls, "Value 3 should not be set yet")
 	c.Add(timeout + 5*time.Second)
-	require.Equal(t, []int{1, 3}, calls)
+	requireCalls(t, p, &calls, 1, 3)
 
 	// Value 2 (deferred update)
 	require.NoError(t, set(2))
