@@ -1115,6 +1115,8 @@ func (lp *Loadpoint) setLimit(current float64) error {
 		circuit.done(requested, current) // custom
 	}
 
+	current = lp.delayStage(current) // custom: a running heater in stages waits before a higher stage, see core/loadpoint_stages.go
+
 	// https://github.com/evcc-io/evcc/issues/16309
 	effMinCurrent := lp.effectiveMinCurrent()
 	if effMaxCurrent := lp.effectiveMaxCurrent(); effMinCurrent > effMaxCurrent {

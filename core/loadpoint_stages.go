@@ -3,23 +3,25 @@ package core
 import (
 	"time"
 
+	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
 )
 
-// Custom extension: tells the ui that the charger switches a heater in stages,
-// see charger/switchstages.go. Without a power sensor its power is an assumption,
+// Custom extension: a heater switched in stages, evcc's StagedHeater with the
+// additions of charger/staged-heater_lm.go. It switches calmly, its stages count with
+// their whole current on a phase, and without a power sensor its power is an assumption,
 // used by control, circuits and load management, but not counted in the home
 // consumption, energy flow, history and sessions.
 
-// stagedCharger is implemented by charger.SwitchStages
-type stagedCharger interface {
-	Stages() int
+// stagedHeater is implemented by charger.StagedHeater
+type stagedHeater interface {
+	PowerEstimated() bool
+	StageCurrents(phases int) (running, stage float64)
+	StagePhaseCurrent() (float64, bool)
 }
 
-// powerEstimator is implemented by charger.SwitchStages
-type powerEstimator interface {
-	PowerEstimated() bool
-}
+// stageUpDelay is how old the last change has to be before a higher stage
+const stageUpDelay = time.Minute
 
 // publishStages publishes if the charger switches in stages and if its power is assumed
 func (lp *Loadpoint) publishStages() {
@@ -33,8 +35,8 @@ func (lp *Loadpoint) powerEstimated() bool {
 	if lp.chargeMeter == nil {
 		return false
 	}
-	pe, ok := lp.chargeMeter.source.(powerEstimator)
-	return ok && pe.PowerEstimated()
+	c, ok := lp.chargeMeter.source.(stagedHeater)
+	return ok && c.PowerEstimated()
 }
 
 // meteredPower returns the power for home consumption, energy and sessions: 0
@@ -56,22 +58,17 @@ func (lp *Loadpoint) publishChargePower(power float64) {
 	lp.publish(keys.ChargePowerEstimate, estimate)
 }
 
-// stageRunner is implemented by charger.SwitchStages
-type stageRunner interface {
-	RunningCurrent(phases int) float64
-}
-
 // holdStage keeps a heater in stages on the stages it runs while the pv surplus
 // falls short of them, until the grid import has stayed at the disable threshold
 // for the disable delay; a single stage is the disable timer's. The circuit limit
 // in setLimit applies at once. Why: wiki fork/switch-and-stages.md, „Heizstab in Stufen (Abschnitt 4)“.
 func (lp *Loadpoint) holdStage(target, sitePower, threshold, minCurrent float64) float64 {
-	c, ok := lp.charger.(stageRunner)
+	c, ok := lp.charger.(stagedHeater)
 	if !ok {
 		return target
 	}
 
-	running := c.RunningCurrent(lp.ActivePhases())
+	running, _ := c.StageCurrents(lp.ActivePhases())
 	if !lp.enabled || target+1e-6 >= running || running <= minCurrent+1e-6 {
 		lp.stageTimer = time.Time{}
 		return target
@@ -98,15 +95,39 @@ func (lp *Loadpoint) holdStage(target, sitePower, threshold, minCurrent float64)
 	return target
 }
 
-// stagePhaser is implemented by charger.SwitchStages
-type stagePhaser interface {
-	StagePhaseCurrent() (float64, bool)
+// delayStage keeps a running heater in stages on them until the last change is old
+// enough for a higher one. Switching on from off and down is not held. Stages found
+// running at the start of evcc stay, Prepare requests the minimum.
+func (lp *Loadpoint) delayStage(current float64) float64 {
+	c, ok := lp.charger.(stagedHeater)
+	if !ok {
+		return current
+	}
+
+	now := lp.clock.Now()
+	running, stage := c.StageCurrents(lp.ActivePhases())
+	up := current+1e-6 >= running+stage
+
+	switch {
+	case lp.enabled && running > 0 && current > 0 && lp.stageChanged.IsZero() && lp.GetStatus() == api.StatusNone: // Prepare
+		lp.stageChanged = now
+		lp.offeredCurrent = running // nothing to write
+		return running
+
+	case lp.enabled && running > 0 && up && now.Sub(lp.stageChanged) < stageUpDelay:
+		return running
+
+	case up || current < running-1e-6:
+		lp.stageChanged = now
+	}
+
+	return current
 }
 
 // stagePhaseCurrent returns the current one stage of a heater draws on its phase,
 // 0 unless the heater has one stage per phase
 func (lp *Loadpoint) stagePhaseCurrent() float64 {
-	if c, ok := lp.charger.(stagePhaser); ok {
+	if c, ok := lp.charger.(stagedHeater); ok {
 		if current, ok := c.StagePhaseCurrent(); ok {
 			return current
 		}
@@ -115,9 +136,9 @@ func (lp *Loadpoint) stagePhaseCurrent() float64 {
 }
 
 // isStagesCharger reports if the charger switches a heater in stages: it reports
-// a current of its own on purpose (it adopts running stages after a restart and
-// keeps what a failed switch left), so a mismatch to the offer is no logic error
+// a current of its own on purpose (0 after a failed switch or a start with stages
+// running), so a mismatch to the offer is no logic error
 func (lp *Loadpoint) isStagesCharger() bool {
-	_, ok := lp.charger.(stagedCharger)
+	_, ok := lp.charger.(stagedHeater)
 	return ok
 }

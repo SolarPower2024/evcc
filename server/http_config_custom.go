@@ -3,7 +3,7 @@ package server
 // Custom extension: values the fork adds to a device's status on the config
 // page, probed by testInstance through one hook.
 
-// stagesReader is implemented by charger.SwitchStages
+// stagesReader is implemented by charger.StagedHeater
 type stagesReader interface {
 	StageStates() ([]bool, error)
 }

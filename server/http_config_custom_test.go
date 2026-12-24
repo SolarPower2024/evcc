@@ -6,9 +6,12 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/charger"
 	"github.com/evcc-io/evcc/core/loadpoint"
 	"github.com/stretchr/testify/assert"
 )
+
+var _ stagesReader = (*charger.StagedHeater)(nil)
 
 type stagesDevice struct{}
 

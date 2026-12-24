@@ -158,12 +158,17 @@ session kWh include it), whereas the heater in stages carries it as an estimate
 ## 4. Heater in stages
 
 A heater with one switch per stage, e.g. 3 × 3 kW switched per phase, runs as
-one loadpoint (template *Home Assistant Heizstab in Stufen*: up to three
-switches, power per stage, optional power sensor, delay before a higher
-stage). The charger (`charger/switchstages.go`) reports one stage as minimum
-and all as maximum power and switches on as many whole stages as fit. It is no
-switch device, so load management steps it down stage by stage instead of
-shedding it whole. Down is immediate for load management and circuit limits; in
+one loadpoint: evcc's *Mehrstufiger Heizstab* (`staged-heater`, a switch device
+per stage), or the template *Home Assistant Heizstab in Stufen* with up to three
+switches and the power per stage in one form, which renders the same charger
+(empty switches are skipped, the parameters of its former own charger are ignored,
+`TestStagedHeaterStoredConfig`). The config page shows each stage's switch.
+evcc's charger reports one stage as minimum and all as maximum power and switches on
+as many whole stages as fit. It is no switch device, so load management steps it down
+stage by stage instead of shedding it whole. The fork adds what follows
+(`charger/staged-heater_lm.go`, `core/loadpoint_stages.go`).
+
+**Down** is immediate for load management and circuit limits; in
 pv mode a stage goes only once the grid import has stayed at the loadpoint's
 disable threshold for its disable delay, so a surplus hovering around a stage
 boundary does not toggle the relays (`holdStage`, `TestStagesPvHysteresis`,
@@ -174,23 +179,26 @@ there evcc's own disable timer decides with the grid import it measures at one
 stage, so with a solar share below 1 or a disable threshold of its own the heater
 may run on at one stage instead of going off (`TestStagesPvDisableHold`,
 `TestStagesPvDisableHoldThreshold`, `TestStagesPvDisableHoldPartialSolar`).
-A higher stage waits until the last change is the delay old (default 1 min),
-switching on from off follows the loadpoint's enable delay. The loadpoint's phases must match the wiring. A
-thermostat that cut out (draw up to the standby power, default 15 W) reports
-ready and counts as 0 W. Without a power sensor the power is assumed (stages
-on × stage power): control, circuits and load management use it, but the home
+
+**Up** from a running heater waits in every mode until the last change is a minute
+old (`delayStage`, `TestStagesDelayUp`), switching on from off follows the
+loadpoint's enable delay. The loadpoint's phases must match the wiring.
+
+**Assumed power**: with a switch that does not measure (configured power, see 3)
+the heater's power is an assumption, its thermostat may have cut out. Control,
+circuits and load management use it, but the home
 consumption, energy flow, energy history and sessions count only measured
 power, so the heater's real draw is part of the home consumption and the
 energy flow leaves the loadpoint out (`chargePowerEstimated`); the
-loadpoint card shows the assumption as "≈ 6 kW" (whole kW, fits a phone) (`chargePowerEstimate`,
-`core/loadpoint_stages.go`). Its session energy stays 0, so a kWh charge limit does
-not apply there. `TestStagesCircuitStepsDown`,
-`TestStagesGiveWayToHigherPriority`, `TestStagesEstimatedPower`.
+loadpoint card shows the assumption as "≈ 6 kW" (whole kW, fits a phone) (`chargePowerEstimate`).
+Its session energy stays 0, so a kWh charge limit does
+not apply there. A meter on the loadpoint measures. `TestStagesCircuitStepsDown`,
+`TestStagesGiveWayToHigherPriority`, `TestStagesEstimatedPower`, `TestStagedHeaterPowerEstimated`.
 
-Current per phase: a stage draws its whole current on its own phase, not a third
+**Current per phase**: a stage draws its whole current on its own phase, not a third
 of it on each. With one stage per phase (the loadpoint's phases = the number of
-stages) the charger reports the current of one stage (power / 230 V) as phase
-current on every phase as soon as a stage is on (`api.PhaseCurrents`), so
+stages) and switches that do not measure their current, the charger reports the current
+of one stage (power / 230 V) on every phase as soon as a stage is on, so
 circuits and load management count the real highest phase current. It is
 reported on every phase, not only on the phases of the stages that are on, else
 evcc would take the phases with a current for the active phases and convert the
@@ -200,35 +208,21 @@ the mean over the phases: a stage that does not fit on its phase is not
 switched on, and a running heater goes off when the circuit has no room left,
 as fewer stages would not draw less on a phase. The power limit still decides
 how many stages fit. With another number of stages than phases, evcc keeps the
-offered current (`TestSwitchStagesPhaseCurrents`,
-`TestSwitchStagesPhaseCurrentsMismatch`, `TestStagesPhaseCurrent`,
+offered current (`TestStagedHeaterPhaseCurrents`, `TestStagesPhaseCurrent`,
 `TestStagesPhaseCurrentKeepsPhases`).
 
-Failing switches: a failed switch leaves the setting as it was, so a failed
-enable never turns the heater on later by itself, and a failed current stays
-unset (evcc reads the old one back and sets the new one again; the level is
-what is really on after a partial switch, `TestSwitchStagesFailure`,
-`TestSwitchStagesFailureStepUp`). The catch-up of a held back step up only runs
-on a heater that is on and tries again after the delay at the earliest; a
-repeated cause is logged once (`TestSwitchStagesCatchUpAfterFailedEnable`,
-`TestSwitchStagesCatchUpRetry`). After a failed step down or switch off the
-catch-up does not step up again, evcc asked for less and retries until a write
-succeeds (`TestSwitchStagesCatchUpAfterFailedStepDown`,
-`TestSwitchStagesCatchUpAfterFailedDisable`,
-`TestSwitchStagesCatchUpAfterFailedStepDownThenUp`). If evcc wants the old
-current again and so writes nothing, this ends once no failed try has happened
-for twice the stage delay and the catch-up steps up
-(`TestSwitchStagesCatchUpAfterFailedStepDownExpires`).
-A switch that cannot be read (unavailable, deleted) makes its stage unknown, not
-the whole heater: status, enabled and switching go by the readable stages
-(an error only if none can be read), nothing is written to the unknown one, its
-power counts as on for circuits, and the outage is one WARN. The config page
-shows it as an error (`TestSwitchStagesUnreadableStage`,
-`TestSwitchStagesUnreadableStageStepUp`).
-A heater found running at start (restart of evcc) is taken over with the current
-of its stages, so evcc's first request, the minimum, does not drop it to one
-stage, and a smaller request later is written (`TestSwitchStagesRunningAtStart`).
-evcc's warning "charger logic error: current mismatch" is left out for it, as the heater reports a current different from the offer on purpose (`TestSyncChargerStagesNoMismatchWarning`).
+**Start of evcc**: a running heater keeps its stages, evcc's first request, the
+minimum, would drop it to one (`TestStagesRunningAtStart`); one found running later follows
+the limits at once (`TestStagesFoundRunningLater`). A switch that cannot be
+read then counts as off, with a warning; evcc would not start the site at all and
+retry after 15 minutes (`TestStagedHeaterUnreadableStart`). Later evcc keeps the last known
+state of an unreadable switch, with warnings in every cycle, and it is an error only if
+none can be read.
+
+evcc's warning "charger logic error: current mismatch" is left out for a heater in
+stages, as it reports a current different from the offer on purpose, 0 to have it set
+again (`TestSyncChargerStagesNoMismatchWarning`). In fast mode it does not lift the
+month's peak limit (`fastLiftsPeak`, `TestGridPeakFastHeater`, see [11](#11-peak-shaving)).
 
 ## 5. Shed guard
 
@@ -1805,7 +1799,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `assets/js/components/Config/HemsModal.vue` | `experimental`, `peakLimitAvailable` also on the static tab | [11](#11-peak-shaving) |
 | `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff`, `eegFeedInRates`, `applyLmOptimizerInputs`, `lmOptimizerResult`, `lmForecastLowest`; field `Trips` of `batteryDetail` (`TestEegFeedInRatesHookBeforePE`, `TestTripOptimizerHookRuns`, `watch.json`); `applyLmOptimizerInputs` before evcc caps the fixed loadpoint demand at `PMaxImp` (`TestForkOptimizerRequestOrder`, `TestLmPeakLimitCapsFixedDemand`) | [15](#15-energy-community-eeg), [16](#16-optimizer-inputs), [25](#25-absences-and-trips) |
 | `core/site/api.go` | embeds `CustomAPI` | [Rules](#rules) |
-| `core/loadpoint.go` | `loadpointCustom`, `lmCircuit`/`keepsMin`/`done` in `setLimit`, `lmm().Peek*`, `pvEnablePhases`/`enablePhaseCurrents`, `effectiveMin/MaxCurrentFor`, `min1pCurrentOr`, `minCurrentScaleUp`, `projectPhaseSwitch1p`, `holdStage`, `stageTimer` in `fastCharging` (`TestStagesTimerEndsWithFastCharging`), `phaseScaleDelay(1p)`, `publishPhaseSwitch`/`publishStages`, `publishChargePower`, `meteredPower`, `warnPollMode` for the poll warning (text mark, `TestWarnPollMode*`), no mismatch warning in `syncCharger` for a heater in stages (`TestSyncChargerStagesNoMismatchWarning`) | [4](#4-heater-in-stages), [7](#7-circuit-limits), [9](#9-phase-switching-1p-currents-and-delays), [11](#11-peak-shaving) |
+| `core/loadpoint.go` | `loadpointCustom`, `lmCircuit`/`keepsMin`/`done` in `setLimit`, `lmm().Peek*`, `pvEnablePhases`/`enablePhaseCurrents`, `effectiveMin/MaxCurrentFor`, `min1pCurrentOr`, `minCurrentScaleUp`, `projectPhaseSwitch1p`, `holdStage`, `delayStage` in `setLimit` (`TestStagesDelayUp`), `stageTimer` in `fastCharging` (`TestStagesTimerEndsWithFastCharging`), `phaseScaleDelay(1p)`, `publishPhaseSwitch`/`publishStages`, `publishChargePower`, `meteredPower`, `warnPollMode` for the poll warning (text mark, `TestWarnPollMode*`), no mismatch warning in `syncCharger` for a heater in stages (`TestSyncChargerStagesNoMismatchWarning`) | [4](#4-heater-in-stages), [7](#7-circuit-limits), [9](#9-phase-switching-1p-currents-and-delays), [11](#11-peak-shaving) |
 | `core/loadpoint_effective.go` | `effectiveMin/MaxCurrent` per phase count, `tripPlans` in `vehiclePlans` (`TestTripPlan*`, `watch.json`) | [9](#9-phase-switching-1p-currents-and-delays), [25](#25-absences-and-trips) |
 | `core/loadpoint_optimizer.go` | `effectiveMinCurrentFor(3)` in `optimizerSetpoint` (`TestOptimizerSetpointScalesWith3pMin`) | [9](#9-phase-switching-1p-currents-and-delays) |
 | `core/loadpoint_plan.go` | `PlanPower` in `GetPlanRequiredDuration` (`TestGetPlanRequiredDurationPlanPower`) | [23](#23-charge-planner-power) |
@@ -1813,6 +1807,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `core/loadpoint/config.go`, `server/http_config_loadpoint_handler.go` | `PhaseSwitchConfig` applied and read back | [9](#9-phase-switching-1p-currents-and-delays) |
 | `core/circuit/circuit.go` | `overPowerLog()` | [7](#7-circuit-limits) |
 | `charger/switchsocket.go` | `RatedPower` config field | [3](#3-switch-devices) |
+| `charger/staged-heater.go` | `startRelay` (`TestStagedHeaterUnreadableStart`), `addStageCurrents` (`TestStagedHeaterPhaseCurrents`) | [4](#4-heater-in-stages) |
 | `util/log.go` | `newLogger` writes to `logstash.Output` | [18](#18-log-file) |
 | `util/homeassistant/zeroconf.go` | `init` skips the discovery in test binaries | [Tests](#tests) |
 | `cmd/root.go` | `logstash.CloseFile()` in `runRoot`, `forkUpdateCheck()` | [18](#18-log-file) |
@@ -1854,7 +1849,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | Area | Files |
 | --- | --- |
 | load management | `core/lm/` (`lm.go`, `guard.go`, `status.go`, `follow.go`, `start.go`), `core/loadpoint_lm.go`, `core/site_lm.go`, `core/site_lm_guard.go`, `core/site_lm_follow.go`, `core/site_lm_status.go`, `core/site_lm_advanced.go`, `core/site_restore.go`, `core/circuit/circuit_custom.go` |
-| switch devices, stages | `charger/switchsocket_lm.go`, `charger/switchstages.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
+| switch devices, stages | `charger/switchsocket_lm.go`, `charger/staged-heater_lm.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
 | grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go`, `core/site_lm_grid_blocked.go` (soc-based in `core/site_lm.go`) |
 | peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
@@ -1914,6 +1909,7 @@ tariff template; 16 plans with it only when it is the planner tariff).
 | `tariffs.Planner`, `currentRates` | 16 | planner tariff types, rates as evcc reads them | `site_optimizer_lm_test.go` |
 | zones field and zone summary of the config ui (`PropertyZonesField.vue`, `PropertyZoneSummary.vue`) | 20 | the grid fee components extend them: template and methods of the field, template and constraint text of the summary, `formattedPrice` as the shown value | `TestGridFeeZonesExtend` |
 | circuits (`config.Circuits`, `GetParent`, `GetMaxPower`, `GetMaxCurrent`) | 1, 2, 7, 11, 16 | the tree and its limits as evcc configures them | `site_lm*_test.go`, `site_peak_circuit_test.go` |
+| `StagedHeater`: whole stages of the requested power at once, 0 A read back when the switches differ, minimum and maximum power | 4 | the switching itself, the fork only holds and counts | evcc's `TestStagedHeater*`, `TestStagesUpstreamLimits` |
 | `MaxActivePhases`, `GetCircuit` of the loadpoint | 9, 16 | phases and circuit of a loadpoint | `loadpoint_phases_test.go` |
 | `homeassistant` connection of the add-on | 11, 16 (export forecast) | reads and writes states through it | local server tests |
 

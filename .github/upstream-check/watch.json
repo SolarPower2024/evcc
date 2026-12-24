@@ -93,13 +93,14 @@
     {
       "name": "Heizstab in Stufen",
       "files": [
-        "charger/switchstages.go",
+        "charger/staged-heater_lm.go",
         "core/loadpoint_stages.go",
         "assets/js/utils/lmEnergyflow.ts",
         "templates/definition/charger/homeassistant-stages.yaml"
       ],
       "prs": [36147],
-      "keywords": ["stagepower", "stages:", "Heizstab in Stufen", "chargerStages"]
+      "keywords": ["StagedHeater", "Heizstab in Stufen", "chargerStages"],
+      "paths": ["charger/staged-heater", "templates/definition/charger/staged-heater.yaml"]
     },
     {
       "name": "Abwurfschutz",

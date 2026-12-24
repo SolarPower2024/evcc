@@ -100,7 +100,7 @@ func NewStagedHeaterFromConfig(ctx context.Context, other map[string]any) (api.C
 		if err != nil {
 			return nil, fmt.Errorf("stage %d: %w", i+1, err)
 		}
-		relays = append(relays, relay)
+		relays = append(relays, &startRelay{Charger: relay, stage: i + 1}) // custom: starts with a relay that cannot be read, see staged-heater_lm.go
 	}
 
 	return NewStagedHeater(&cc.embed, relays, cc.StepPower)
@@ -166,6 +166,8 @@ func NewStagedHeater(embed *embed, relays []api.Charger, stepPower float64) (*St
 			return res[0], res[1], res[2], err
 		}))
 	}
+
+	wb.addStageCurrents() // custom: for relays without phase currents, see staged-heater_lm.go
 
 	return wb, nil
 }

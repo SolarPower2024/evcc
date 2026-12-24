@@ -72,7 +72,7 @@ race)
     # shellcheck disable=SC2086
     CGO_ENABLED=1 go test -race -count=1 -skip "^TestSessionHandlerFilter\$" $FORK_PKGS ./core/loadpoint/ &&
       CGO_ENABLED=1 go test -race -count=1 -skip "$evccRace" ./core/ &&
-      CGO_ENABLED=1 go test -race -count=1 -run 'TestSwitchStages|TestSwitchSocketRatedPower' ./charger/ &&
+      CGO_ENABLED=1 go test -race -count=1 -run 'TestStagedHeater|TestSwitchSocketRatedPower' ./charger/ &&
       CGO_ENABLED=1 go test -race -count=1 -run 'TestHAForecast' ./tariff/
   } 2>&1 | tee "$log" || {
     grep -E "^(--- FAIL|FAIL|panic:)" "$log" | head -20 | err

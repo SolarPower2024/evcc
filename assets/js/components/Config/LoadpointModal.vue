@@ -878,9 +878,10 @@ export default {
 		chargerIsSwitchDevice() {
 			return this.chargerStatus?.switchDevice?.value || false;
 		},
-		// custom: heater in stages, see charger/switchstages.go
+		// custom: heater in stages, see charger/staged-heater_lm.go
 		chargerIsStages() {
-			return this.charger?.config?.template === "homeassistant-stages";
+			const template = this.charger?.config?.template || "";
+			return ["homeassistant-stages", "staged-heater"].includes(template);
 		},
 		chargerIsContinuous() {
 			return this.chargerStatus?.continuous?.value || false;
