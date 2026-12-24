@@ -15,6 +15,10 @@ import (
 // add-on after 30 s, evcc waits max(interval, 5 s) for the shutdown functions.
 var peakShutdownBudget = 8 * time.Second
 
+// shutdownLimitRise is the rise of the limit above the one in the entity that is written when
+// evcc stops, a smaller one is left
+const shutdownLimitRise = 500.0
+
 // registerShutdown is evcc's registration of a shutdown function, replaced in tests
 var registerShutdown = shutdown.Register
 
@@ -92,7 +96,7 @@ func (site *Site) releasePeak() {
 
 		if protOwned && limitEntity != "" && limit > 0 {
 			if conn, err := site.haConnection(); err == nil {
-				site.omniWriteLimit(conn, limitEntity, limit, omniLimitBasis(limitBasisNoWindow, limit), false, false)
+				site.omniWriteLimit(conn, limitEntity, limit, shutdownLimitRise)
 			}
 		}
 

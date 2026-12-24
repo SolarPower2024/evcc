@@ -45,7 +45,6 @@ var customConfigRoutes = []string{
 	"peakshavingprotswitch", "peakshavingprotswitchdelete",
 	"peakshavingprotlimit", "peakshavingprotlimitdelete",
 	"peakshavingprotsoc", "peakshavingprotsocdelete",
-	"peakshavingwindow", "peakshavingwindowswitch", "peakshavingwindowswitchdelete",
 	"peakshavingchargeentity", "peakshavingchargeentitydelete",
 	"batterygridchargemode",
 	"peakreset", "lmeventsclear", "lmguardcount", "lmguardrelease",
@@ -240,9 +239,6 @@ func customSiteRoutes(site site.API) map[string]route {
 		"peakshavingprotlimitdelete":    {"DELETE", "/peakshavingprotlimit", stringHandler(site.SetPeakShavingProtLimit, site.GetPeakShavingProtLimit)},
 		"peakshavingprotsoc":            {"POST", "/peakshavingprotsoc/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetPeakShavingProtSoc, site.GetPeakShavingProtSoc)},
 		"peakshavingprotsocdelete":      {"DELETE", "/peakshavingprotsoc", stringHandler(site.SetPeakShavingProtSoc, site.GetPeakShavingProtSoc)},
-		"peakshavingwindow":             {"POST", "/peakshavingwindow/{value:evcc|ha}", stringHandler(site.SetPeakShavingWindowSource, site.GetPeakShavingWindowSource)},
-		"peakshavingwindowswitch":       {"POST", "/peakshavingwindowswitch/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetPeakShavingWindowSwitch, site.GetPeakShavingWindowSwitch)},
-		"peakshavingwindowswitchdelete": {"DELETE", "/peakshavingwindowswitch", stringHandler(site.SetPeakShavingWindowSwitch, site.GetPeakShavingWindowSwitch)},
 		"peakshavingchargeentity":       {"POST", "/peakshavingchargeentity/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetPeakShavingChargeEntity, site.GetPeakShavingChargeEntity)},
 		"peakshavingchargeentitydelete": {"DELETE", "/peakshavingchargeentity", stringHandler(site.SetPeakShavingChargeEntity, site.GetPeakShavingChargeEntity)},
 	}

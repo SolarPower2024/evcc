@@ -3,10 +3,11 @@ package core
 // Custom extension: the external peak control, shared by the battery types Marstek
 // (Omnibattery) and BYD (the integration evcc Peak Fronius). A controller in Home Assistant
 // regulates the discharge, evcc is its input: the soc threshold (the reserve, the maximum
-// while the optimizer holds, see site_peak_omni_hold.go), the limit (the grid power allowed
-// in the running 15 minute window) and the switch (on while peak shaving runs). evcc keeps
-// marks of what it turned on (protOwned) to release it again. Marstek specifics are in
-// site_peak_omni.go.
+// while the optimizer holds, see site_peak_omni_hold.go), the limit (the peak limit, the
+// controller averages the 15 minutes itself) and the switch (on while peak shaving runs).
+// evcc keeps marks of what it turned on (protOwned) to release it again. Marstek specifics
+// are in site_peak_omni.go.
+// Why: wiki fork/peak-shaving.md, 15-min-Messung.
 
 import (
 	"errors"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
-	"github.com/evcc-io/evcc/core/peak"
 	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/util/homeassistant"
 	"github.com/evcc-io/evcc/util/request"
@@ -66,11 +66,9 @@ func (site *Site) peakConfigured() bool {
 }
 
 // applyOmniProtection brings the external peak control to what peak shaving wants: while it
-// runs the soc threshold is the reserve (Marstek: at least 20 %), the limit the allowed power
-// of the running window (the peak limit without meter values or with the window measured in
-// Home Assistant, see site_peak_window.go) and the switch on. Otherwise the switch is turned
-// off, but only if evcc turned it on (protOwned). For BYD the limit is checked in every cycle,
-// see bydLimitRule. Called with s.out held.
+// runs the soc threshold is the reserve (Marstek: at least 20 %), the limit the peak limit and
+// the switch on. Otherwise the switch is turned off, but only if evcc turned it on (protOwned),
+// and the limit stays the sign of life, see bydLimitRule. Called with s.out held.
 func (site *Site) applyOmniProtection() {
 	s := site.peak()
 
@@ -79,13 +77,7 @@ func (site *Site) applyOmniProtection() {
 	want := s.enabled && s.configured() && configured
 	keepAlive := !want && s.protLimit != "" && configured
 	owned, raised, sw, limitEntity, socSet := s.protOwned, s.holdSoc > 0, s.protSwitch, s.protLimit, s.protSocSet
-	threshold := s.effectiveReserve()
-
-	// the window of the allowed power is the running one (why: wiki fork/peak-shaving.md,
-	// Regelung, ohne Zählerwerte); who measures the window decides what is written, see
-	// site_peak_window.go
-	peakLimit, allowed := s.limit, s.window.Allowed
-	running := !s.metersLost && s.window.Start.Equal(s.clock.Now().Truncate(peak.Window))
+	threshold, limit := s.effectiveReserve(), s.limit
 	s.mu.Unlock()
 
 	if !want {
@@ -94,10 +86,8 @@ func (site *Site) applyOmniProtection() {
 		}
 
 		if keepAlive {
-			// the sign of life is the limit of the setting as well, so the window switch is set here too
 			if conn, err := site.haConnection(); site.logWrite(site.extName()+" connect", "connect", err) {
-				limit, basis, exact := site.extLimit(conn, peakLimit, allowed, running)
-				site.omniWriteLimit(conn, limitEntity, limit, basis, true, exact)
+				site.omniWriteLimit(conn, limitEntity, limit, 0)
 			}
 		}
 
@@ -122,8 +112,7 @@ func (site *Site) applyOmniProtection() {
 		return
 	}
 
-	limit, basis, exact := site.extLimit(conn, peakLimit, allowed, running)
-	if !site.omniWriteLimit(conn, limitEntity, limit, basis, true, exact) {
+	if !site.omniWriteLimit(conn, limitEntity, limit, 0) {
 		return
 	}
 
@@ -147,21 +136,11 @@ func (site *Site) applyOmniProtection() {
 	site.setProtOwned(true)
 }
 
-// minOmniLimitRise is how much the allowed power has to rise above the limit in the entity
-// before it is written again; a falling limit is written right away.
-const minOmniLimitRise = 500.0
-
-// omniRiseMargin is how close the demand (grid and battery) has to come to the limit in the
-// entity before a rise is written
-const omniRiseMargin = 2000.0
-
 // omniWriteLimit writes the limit, in whole watts, fitted to the entity and rounded down,
-// when it is below the limit in the entity or at least minOmniLimitRise above it; a rise only
-// once the demand comes near the limit (omniRiseNeeded) if gated. exact (the window measured
-// in Home Assistant, the peak limit is written) writes every change. Below the entity's minimum
+// when the entity shows another one; a rise only from minRise on. Below the entity's minimum
 // the minimum is written. An entity that cannot be read is not written. BYD never gets less
-// than minBydLimit, see bydLimitRule. basis says in the log why the limit is what it is.
-func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit float64, basis string, gated, exact bool) bool {
+// than minBydLimit, see bydLimitRule.
+func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit, minRise float64) bool {
 	r, current, err := numberState(conn, entity)
 	if !site.logWrite("peak shaving limit read", "read "+entity, err) {
 		return false
@@ -171,7 +150,7 @@ func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, 
 
 	limit = r.Fit(math.Floor(max(limit, floor)), false)
 	if v, perr := strconv.ParseFloat(current, 64); perr == nil && v != 0 && !due &&
-		(limit == v || !exact && limit > v && (limit < v+minOmniLimitRise || gated && !site.omniRiseNeeded(v))) {
+		(limit == v || limit > v && limit < v+minRise) {
 		// nothing to write, the entity shows the limit: an earlier failed write is over, see peakStatus
 		site.logWrite("peak shaving limit", "limit in place", nil)
 		return true
@@ -182,25 +161,9 @@ func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, 
 	}
 
 	site.setBydWritten()
-
-	if basis != "" {
-		basis = " (" + basis + ")"
-	}
-	site.log.DEBUG.Printf("peak shaving limit: %.0fW%s", limit, basis)
+	site.log.DEBUG.Printf("peak shaving limit: %.0fW", limit)
 
 	return true
-}
-
-// omniRiseNeeded reports whether a rise of the limit in the entity is to be
-// written: once the demand of the last cycle is at least that limit less
-// omniRiseMargin, and always without meter values, the demand is unknown then
-func (site *Site) omniRiseNeeded(entity float64) bool {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.metersLost || s.demand >= entity-omniRiseMargin
 }
 
 // omniWriteNumber writes a value through set, the setter skips what the entity
@@ -388,13 +351,13 @@ func (site *Site) GetPeakShavingProtLimit() string {
 	return s.protLimit
 }
 
-// SetPeakShavingProtLimit sets the number entity receiving the allowed grid power.
+// SetPeakShavingProtLimit sets the number entity receiving the peak limit.
 // Without it the battery type Marstek cannot shave peaks, so peak shaving is
 // turned off and Omnibattery's peak shaving released then.
 func (site *Site) SetPeakShavingProtLimit(entity string) error {
 	s := site.peak()
 
-	// written by omniWriteLimit, with its own rule for a rising limit
+	// written by omniWriteLimit
 	return site.setProtNumber(entity, keys.PeakShavingProtLimit, &s.protLimit, nil)
 }
 

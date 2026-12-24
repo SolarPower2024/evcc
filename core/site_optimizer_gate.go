@@ -60,7 +60,8 @@ func (site *Site) peakNeedsBattery() bool {
 		return true
 	}
 
-	// the allowed power of the running window only, see applyOmniProtection
+	// the allowed power of the running window only, one left behind by failing meters is
+	// over (why: wiki fork/peak-shaving.md, Regelung, ohne Zählerwerte)
 	allowed := s.limit
 	if s.window.Start.Equal(now.Truncate(peak.Window)) {
 		allowed = s.window.Allowed

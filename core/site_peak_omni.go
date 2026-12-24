@@ -2,7 +2,7 @@ package core
 
 // Custom extension: peak shaving with a Marstek battery behind the Home Assistant
 // integration Omnibattery. At the end of each cycle (applyOmni) evcc drives Omnibattery's own
-// capacity protection: reserve as threshold, allowed power as limit, switch on
+// capacity protection: reserve as threshold, peak limit as limit, switch on
 // (applyOmniProtection). Grid charging and holding are evcc's battery mode: its scripts set
 // the request of the controller, as with BYD.
 // BYD works the same way via site_peak_byd.go, the shared part is in site_peak_ext.go.
@@ -76,7 +76,6 @@ func (site *Site) publishOmniSettings() {
 	site.publish(keys.PeakShavingProtSwitch, protSwitch)
 	site.publish(keys.PeakShavingProtLimit, protLimit)
 	site.publish(keys.PeakShavingProtSoc, protSoc)
-	site.publishPeakWindow()
 }
 
 //

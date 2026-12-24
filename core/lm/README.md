@@ -427,8 +427,13 @@ does, within seconds: Omnibattery for a Marstek, the integration evcc Peak
 Fronius for a BYD (Fronius GEN24 with fronius_modbus, repository
 `evcc-peak-fronius`). evcc is its input, the part both battery types share is in
 `core/site_peak_ext.go`: the *soc threshold* (the reserve, 100 % while the
-optimizer holds), the *limit* (the grid power the running 15 minute window
-allows) and the *switch*, on while peak shaving runs. evcc still computes the
+optimizer holds), the *limit* (the peak limit) and the *switch*, on while peak
+shaving runs. The controller averages the 15 minutes itself, so its window switch
+has to be on (Omnibattery: *Peak-Limit als 15-Min-Mittel*, evcc Peak Fronius:
+*15-min-Fenster selbst rechnen*); while it is off the battery keeps to the limit
+without the average, stricter, never looser. evcc's own window goes on for grid charging,
+the optimizer's gate, the month's peak, statistics and display
+(`TestPeakLimitWritten`). evcc still computes the
 setpoint `max(0, grid + battery − allowed)` for the display, the statistics and
 the event "peak covered" (`peak.Setpoint`), but writes it nowhere. The battery
 power is added back because the grid meter already reflects the controller's own
@@ -456,8 +461,8 @@ hint to look into its log (`TestPeakWriteErrorLoggedOnce`,
 
 Stopping evcc hands back as well, not only evcc's battery mode
 (`TestPeakReleasedOnShutdown`): a Marstek gets the charge
-power 0, Omnibattery's peak shaving stays on with the peak limit instead of
-the allowed power of the window; a BYD gets the charge power 0, the switch off
+power 0, Omnibattery's peak shaving stays on with the peak limit (a rise of less than
+500 W is not written any more); a BYD gets the charge power 0, the switch off
 (if evcc turned it on) and the limit 0 ("evcc is gone"), so the integration lets
 the battery go at once. The cycle
 writes nothing any more from then on. It is best effort and
@@ -547,7 +552,7 @@ budget), grid charging pauses and stays off for the hold-off, so it cannot add
 to the peak.
 
 Without meter values for over 2 minutes the reserve ends and grid charging
-pauses until they are back; the limit then is the peak limit, not the allowed power of the window (`TestPeakMetersLost`).
+pauses until they are back; the limit stays the peak limit (`TestPeakMetersLost`).
 
 Three outages come without an error from the meter and count the same
 (`core/site_peak_readings.go`). A grid meter that has no power (a Home Assistant
@@ -618,29 +623,18 @@ At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
 
 | Situation | Omnibattery peak shaving | Limit | Soc threshold |
 | --- | --- | --- | --- |
-| peak shaving on (also below the reserve, while grid charging and holding) | on | allowed power of the 15 minute window | reserve, at least 20 % |
-| no meter values for over 2 minutes | on | the peak limit, no window | reserve |
+| peak shaving on (also below the reserve, while grid charging and holding) | on | the peak limit | reserve, at least 20 % |
 | peak shaving off, battery type or an entity changed | off, only if evcc turned it on | written once per quarter hour (sign of life) | stays |
 
-- **Limit:** `allowed` of the window (`peak.State`, i.e. limit, budget, follow,
-  cap and freeze as for BYD), in whole watts, fitted to `min`, `max` and `step` of
+- **Limit:** the peak limit, in whole watts, fitted to `min`, `max` and `step` of
   the entity and rounded down, so it is the stricter
-  (`TestOmniProtectionLimitRounding`, case "without a step"). An entity that cannot be read is not
+  (`TestOmniProtectionLimitRounding`, case "without a step"), every change written
+  (`TestPeakLimitExact`, BYD alike). An entity that cannot be read is not
   written, its minimum is unknown; the step fails and the next cycle tries again
-  (`TestOmniProtectionLimitNotReadable`). A lower limit is written right away, a
-  higher one only once it is at least 500 W above the entity, which spares
-  Omnibattery a configuration write in nearly every cycle
-  (`TestOmniProtectionLimitFollowsWindow`), and only once the demand (grid and
-  battery) comes within 2000 W of the limit in the entity: below that a higher
-  limit changes nothing (`TestOmniLimitRiseNeedsDemand`, BYD alike). Without
-  meter values and at shutdown a rise is written as before. Below the entity's minimum (500 W)
+  (`TestOmniProtectionLimitNotReadable`). Below the entity's minimum (500 W)
   the minimum is written, Omnibattery takes no lower limit
-  (`TestOmniProtectionLimitRounding`, case "below the minimum"). Omnibattery has no window of its own,
-  this is how evcc passes the 15 minutes on. The allowed power counts for the
-  running window only: a meter failing at the end of a window leaves the window
-  of the last cycle behind, and its frozen value (up to twice the limit) would go
-  on into the next one for the 2 minutes until the meters count as lost; from
-  the first cycle in the new window the peak limit applies
+  (`TestOmniProtectionLimitRounding`, case "below the minimum"). The allowed power of
+  evcc's window never reaches the controller, also not one a failing meter leaves behind
   (`TestOmniWindowEnded`).
 - **Soc threshold:** the reserve, at least 20 % (the lowest value of the entity),
   rounded up to the step (`TestOmniProtectionThreshold`), every change written. The soc selects offer
@@ -704,7 +698,7 @@ discharge limit so only what exceeds the limit is covered. evcc is the input, as
 
 | Situation | Soc threshold | Limit | Switch |
 | --- | --- | --- | --- |
-| peak shaving on | the reserve (no floor), 100 % while the optimizer holds | allowed power of the window, at least 100 W | on |
+| peak shaving on | the reserve (no floor), 100 % while the optimizer holds | the peak limit, at least 100 W | on |
 | peak shaving off | stays | as above (sign of life) | off (if evcc turned it on) |
 
 - **Battery mode:** stays evcc's standard. evcc calls the Home Assistant scripts
@@ -721,12 +715,11 @@ discharge limit so only what exceeds the limit is covered. evcc is the input, as
   (2 minutes of grace), also when the value stays the same. So evcc writes it at
   least once per quarter hour, in the first cycle of each
   (`TestBydLimitEveryQuarter`), never less than 100 W, and again when the entity
-  shows 0 (an older integration set it to 0 at the start of every quarter hour),
-  which a rise of less than 500 W would not otherwise
+  shows 0 (an older integration set it to 0 at the start of every quarter hour)
   (`TestBydLimitSignOfLife`), a Marstek alike. evcc writes it in every cycle as long as the limit entity is set and a
   battery is configured, peak shaving on or off and whatever the battery mode is,
   as the integration would take evcc as gone otherwise
-  (`TestBydLimitWithoutPeakShaving`).
+  (`TestBydLimitWithoutPeakShaving`, `TestPeakLimitKeepAlive`).
 - **Release:** switching peak shaving off, a changed type or entity turn the
   switch off (`TestBydRelease`); stopping evcc also sets the charge power to 0
   while charging and then writes the limit 0, which the integration takes as
@@ -750,28 +743,7 @@ POST   /api/peakshavingprotlimit/{entity}
 DELETE /api/peakshavingprotlimit
 POST   /api/peakshavingprotsoc/{entity}
 DELETE /api/peakshavingprotsoc
-POST   /api/peakshavingwindow/{evcc|ha}
-POST   /api/peakshavingwindowswitch/{entity}
-DELETE /api/peakshavingwindowswitch
 ```
-
-**Who measures the 15 minute window** (*15-min-Messung*, both battery types,
-`peakShavingWindowSource`, default `evcc`). With `evcc` the limit written is the
-power still allowed in evcc's window, as above. With `ha` the controller measures
-the window itself (Omnibattery 2.0: switch *Peak-Limit als 15-Min-Mittel* on the
-real grid meter; evcc Peak Fronius: switch *15-min-Fenster selbst rechnen*) and evcc
-writes the peak limit as is, otherwise the window would count twice
-(`TestPeakWindowHAWritesPeakLimit`), exactly: every change, without the 500 W and
-demand rule for a rise (`TestPeakWindowHAWritesExactly`); the sign of life stays
-(`TestPeakWindowHAKeepAlive`). Inside, evcc keeps its window for grid charging,
-the optimizer's gate, the month's peak, statistics and display. Optional
-`peakShavingWindowSwitch` (`switch.`/`input_boolean.`): evcc turns it on with `ha`
-and off with `evcc`, only when it shows something else, before the limit
-(`TestPeakWindowSwitch`); while it does not show the setting (failed write, unknown
-entity) evcc writes the peak limit, right with the window in Home Assistant and
-never looser without it (`TestPeakWindowSwitchFails`). Without the switch the user
-sets it in Home Assistant to match (hint in the dialog). Code in
-`core/site_peak_window.go`; no new hook.
 
 ### Peak status dialog
 

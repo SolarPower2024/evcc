@@ -81,10 +81,6 @@ type peakState struct {
 	protOwned  bool                // evcc turned the switch on, persisted
 	holdSoc    float64             // threshold before the optimizer's hold raised it, 0 = not raised, persisted, see site_peak_omni_hold.go
 
-	// who measures the 15 minute window, see site_peak_window.go
-	windowSource string // "" and evcc, or ha
-	windowSwitch string // optional switch of the window in Home Assistant
-
 	conn *homeassistant.Connection // shared, built on first use
 
 	demand        float64   // grid demand without the battery in W, from the last cycle
@@ -180,7 +176,6 @@ func (site *Site) restorePeakSettings() {
 		s.protOwned = v
 		s.mu.Unlock()
 	}
-	site.restorePeakWindow()
 	if v, err := settings.Float(keys.PeakShavingHoldSoc); err == nil {
 		s.mu.Lock()
 		s.holdSoc = v

@@ -59,8 +59,8 @@ func bydCharging(t *testing.T) (*scenario, *fakeHA) {
 }
 
 // TestBydProtection verifies that the battery type BYD hands peak shaving to the
-// integration like a Marstek does: the reserve as threshold, the allowed power of
-// the window as limit, the switch on, and the discharge never written
+// integration like a Marstek does: the reserve as threshold, the peak limit as
+// limit, the switch on, and the discharge never written
 func TestBydProtection(t *testing.T) {
 	sc, ha := newByd(t)
 	sc.site.lms().socChargeEnabled = false
@@ -111,11 +111,10 @@ func TestBydLimitSignOfLife(t *testing.T) {
 	sc.cycle(25, 8000, 0)
 	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 
-	// a small limit is lifted to the minimum, and written again at 0 although it
-	// is within the rise that is not written
+	// a small limit is lifted to the minimum, and written again at 0
 	s := sc.site.peak()
 	s.mu.Lock()
-	s.window.Allowed = 40
+	s.limit = 40
 	s.mu.Unlock()
 	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
 	assert.Equal(t, []string{"set_value " + haProtLimit + " 100"}, ha.take())
@@ -163,7 +162,7 @@ func TestBydLimitEveryQuarter(t *testing.T) {
 
 // TestBydLimitWithoutPeakShaving verifies that evcc goes on writing the limit
 // without peak shaving, whatever the battery mode: the integration takes evcc as
-// gone otherwise. Rules as before: at least 100 W, again at 0, no small rise.
+// gone otherwise. Rules as before: at least 100 W, again at 0.
 // Without a limit the integration keeps getting evcc's sign of life: holding and grid
 // charging do not depend on the limit
 func TestBydLimitWithoutLimit(t *testing.T) {

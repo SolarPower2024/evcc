@@ -22,13 +22,12 @@ func shutdownBudget(t *testing.T, d time.Duration) {
 
 // TestPeakReleasedOnShutdown verifies that stopping evcc hands back what the fork
 // holds: the grid charge power of a Marstek, the limit of
-// Omnibattery's peak shaving (it stays on, with the peak limit instead of the
-// allowed power of the window), the charge power and the peak shaving of a BYD. The
+// Omnibattery's peak shaving (it stays on, with the peak limit), the charge power and the peak shaving of a BYD. The
 // cycle writes nothing any more afterwards.
 func TestPeakReleasedOnShutdown(t *testing.T) {
 	t.Run("marstek", func(t *testing.T) {
 		sc, ha := charging(t)
-		ha.set(haProtLimit, "6700") // the window raised it, the peak limit is 5000
+		ha.set(haProtLimit, "6700") // changed since the last cycle, the peak limit is 5000
 
 		sc.site.releasePeakOnShutdown()
 		assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "set_value " + haProtLimit + " 5000"}, ha.take())
@@ -38,6 +37,19 @@ func TestPeakReleasedOnShutdown(t *testing.T) {
 		sc.cycle(20, 1000, 0)
 		sc.cycle(25, 8000, 0)
 		assert.Empty(t, ha.take(), "the cycle writes nothing any more")
+	})
+
+	t.Run("marstek, a small rise of the limit", func(t *testing.T) {
+		for shown, want := range map[string][]string{
+			"4600": {"set_value " + haChargeNum + " 0"},
+			"4500": {"set_value " + haChargeNum + " 0", "set_value " + haProtLimit + " 5000"},
+		} {
+			sc, ha := charging(t)
+			ha.set(haProtLimit, shown)
+
+			sc.site.releasePeakOnShutdown()
+			assert.Equal(t, want, ha.take(), shown)
+		}
 	})
 
 	t.Run("byd", func(t *testing.T) {

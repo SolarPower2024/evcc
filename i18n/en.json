@@ -1342,7 +1342,7 @@
       "description": "Home Assistant regulates the battery, evcc sets the values. Grid charging and holding run through the scripts of the battery modes: they set the request grid_charge, hold or normal there.",
       "entityInvalid": "Could not set the entity.",
       "entryLabel": "Peak shaving",
-      "protLimitHelp": "evcc writes the allowed grid power here.",
+      "protLimitHelp": "evcc writes the peak limit here, Home Assistant computes the 15 minute average.",
       "protLimitLabel": "Peak shaving limit",
       "protRequired": "Peak shaving needs the switch, the limit and the SOC threshold.",
       "protSocHelp": "evcc writes the reserve here (Marstek: from 20 %).",
@@ -1355,11 +1355,7 @@
         "power": "grid power"
       },
       "sourceLabel": "15 minute average metered with",
-      "title": "Peak shaving",
-      "windowHelp": "Who computes the 15 minute average for the control. With Home Assistant evcc only writes the limit.",
-      "windowLabel": "15 min metering",
-      "windowSwitchHelp": "evcc turns it on with Home Assistant, off with evcc. Without it, set the switch in HA to match.",
-      "windowSwitchLabel": "15 min window switch in HA"
+      "title": "Peak shaving"
     },
     "pv": {
       "titleAdd": "Add Solar Meter",

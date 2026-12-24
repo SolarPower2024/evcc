@@ -259,14 +259,10 @@ export interface LmState {
   peakShavingBatteryType?: "byd" | "marstek";
   /** Home Assistant switch of the peak shaving controller (Omnibattery, evcc Peak Fronius). */
   peakShavingProtSwitch?: string;
-  /** Home Assistant number entity of its limit, receives the allowed grid power. */
+  /** Home Assistant number entity of its limit, receives the peak limit. */
   peakShavingProtLimit?: string;
   /** Home Assistant number entity of its soc threshold, receives the reserve. */
   peakShavingProtSoc?: string;
-  /** Who measures the 15 minute window: evcc writes the allowed power, ha the peak limit. */
-  peakShavingWindowSource?: "evcc" | "ha";
-  /** Optional Home Assistant switch of the window, set by evcc to match. */
-  peakShavingWindowSwitch?: string;
   /** Average grid power in W of the running 15 minute metering window. */
   peakShavingWindowAvg?: number;
   /** Grid power that keeps the window's average at the limit, in W. */
