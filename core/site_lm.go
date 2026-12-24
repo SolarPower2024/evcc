@@ -19,6 +19,7 @@ import (
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/core/loadpoint"
+	"github.com/evcc-io/evcc/core/logfile"
 	"github.com/evcc-io/evcc/core/types"
 	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/hems/hems"
@@ -111,7 +112,7 @@ func (site *Site) restoreCustom() {
 	site.restoreImportEeg()
 	site.restoreEegPrices()
 	site.restoreBatteryPrice()
-	site.restoreLogFile()
+	logfile.Restore()
 	site.restoreSnowCover()
 	site.restoreGapFill()
 	site.restoreChartColors()

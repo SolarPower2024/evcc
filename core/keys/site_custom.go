@@ -84,7 +84,7 @@ const (
 	// colors of the fixed chart colors, stored as json and published as a list, see ui/colors_chart.go
 	ChartColors = "chartColors"
 
-	// log in daily files, see core/site_logfile.go
+	// log in daily files, see core/logfile
 	LogFile = "logFile"
 
 	// snow on pv, the optimizer plans without solar yield, see core/site_snow.go

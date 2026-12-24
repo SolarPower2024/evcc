@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"compress/gzip"
 	"io"
 	"net/http"
@@ -15,10 +14,13 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/core"
+	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/lm/profile"
+	"github.com/evcc-io/evcc/core/logfile"
 	"github.com/evcc-io/evcc/core/site"
+	"github.com/evcc-io/evcc/db/settings"
+	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/auth"
-	"github.com/evcc-io/evcc/util/logstash"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -266,43 +268,6 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-// TestLogFileRoutes: GET and POST answer the state, an invalid level or retention is a 400
-func TestLogFileRoutes(t *testing.T) {
-	r := mux.NewRouter()
-	for _, rt := range customSiteRoutes(core.NewSite()) {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
-
-	do := func(method, body string) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(method, "/logfile", strings.NewReader(body)))
-		return w
-	}
-
-	t.Cleanup(func() { _, _ = logstash.SetFile(logstash.DefaultFileConfig) })
-
-	w := do(http.MethodGet, "")
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), `"enabled":false`)
-
-	// disabled: stored, nothing written
-	w = do(http.MethodPost, `{"enabled":false,"level":"WARN","days":7,"dir":"/ignored"}`)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), `"level":"warn"`)
-	assert.Contains(t, w.Body.String(), `"days":7`)
-	assert.NotContains(t, w.Body.String(), "ignored")
-
-	for _, body := range []string{
-		`{"enabled":true,"level":"loud","days":7}`,
-		`{"enabled":true,"level":"info","days":0}`,
-		`{"enabled":true,"level":"info","days":91}`,
-		`{"enabled":true,"level":"info"}`,
-		`not json`,
-	} {
-		assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, body).Code, body)
-	}
-}
-
 // TestCustomRoutesAuth: the configuration routes need authentication, the
 // operating routes do not, and without authentication set nothing of the first
 // passes
@@ -439,108 +404,83 @@ func TestLmEnabledRouteGone(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
-// TestLogFileDownloadNotCompressed pins the hook in RegisterSiteHandlers, in evcc's real route
-// table: even for a client that accepts gzip, the log files come without Content-Encoding, with
-// the Content-Length of the file and its bytes. Other api routes stay compressed.
-func TestLogFileDownloadNotCompressed(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "logs")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-
-	var packed bytes.Buffer
-	zw := gzip.NewWriter(&packed)
-	_, _ = zw.Write([]byte(strings.Repeat("a log line\n", 500)))
-	require.NoError(t, zw.Close())
-
-	yesterday := "evcc-" + time.Now().AddDate(0, 0, -1).Format("2006-01-02") + ".log.gz"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, yesterday), packed.Bytes(), 0o644))
-
-	t.Cleanup(func() { _, _ = logstash.SetFile(logstash.DefaultFileConfig); customAuth.Store(nil) })
-	_, err := logstash.SetFile(logstash.FileConfig{Enabled: true, Level: "info", Days: 7, Dir: dir})
-	require.NoError(t, err)
-
-	site := core.NewSite()
+// TestLogFileRoutes runs in evcc's real route table: setting, state and download, new lines arrive by
+// themselves. The files come as they lie, without Content-Encoding also for a client that accepts gzip
+// (hook noCompressLogFiles).
+func TestLogFileRoutes(t *testing.T) {
+	dir := t.TempDir()
+	prev := logfile.Folder
+	logfile.Folder = func() string { return dir }
 	setCustomAuth(fakeAuth{mode: auth.Disabled})
+	t.Cleanup(func() {
+		_ = logfile.Set(logfile.Config{Level: "debug", Days: 14})
+		_ = settings.Delete(keys.LogFile)
+		logfile.Folder = prev
+		customAuth.Store(nil)
+	})
 
 	httpd := NewHTTPd("127.0.0.1:0", nil, Customization{})
-	httpd.RegisterSiteHandlers(site)
+	httpd.RegisterSiteHandlers(core.NewSite())
 
-	get := func(path string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/logfile"+path, strings.NewReader(body))
 		req.Header.Set("Accept-Encoding", "gzip, deflate")
 		w := httptest.NewRecorder()
 		httpd.Server.Handler.ServeHTTP(w, req)
 		return w
 	}
 
-	today := "evcc-" + time.Now().Format("2006-01-02") + ".log"
-	for _, name := range []string{yesterday, today} {
-		w := get("/api/logfile/files/" + name)
-		require.Equal(t, http.StatusOK, w.Code, name)
+	get := func() string {
+		zr, err := gzip.NewReader(do(http.MethodGet, "", "").Body)
+		require.NoError(t, err)
+		return string(must(io.ReadAll(zr)))
+	}
+	assert.Contains(t, get(), `"enabled":false`)
+
+	// disabled: stored, nothing written
+	w := do(http.MethodPost, "", `{"enabled":false,"level":"WARN","days":7,"dir":"/ignored"}`)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Empty(t, must(os.ReadDir(dir)))
+	assert.Contains(t, get(), `"level":"warn","days":7`)
+	assert.NotContains(t, get(), "ignored")
+
+	for _, body := range []string{
+		`{"enabled":true,"level":"loud","days":7}`,
+		`{"enabled":true,"level":"info","days":0}`,
+		`{"enabled":true,"level":"info","days":91}`,
+		`{"enabled":true,"level":"info"}`,
+		`not json`,
+	} {
+		assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "", body).Code, body)
+	}
+	assert.Equal(t, http.StatusOK, do(http.MethodPost, "", `{"enabled":true,"level":"INFO","days":7}`).Code)
+	assert.Equal(t, "gzip", do(http.MethodGet, "", "").Header().Get("Content-Encoding"), "the other routes stay compressed")
+
+	today := "evcc-" + time.Now().Format(time.DateOnly) + ".log"
+	util.NewLogger("tstdl").INFO.Print("written by the ticker")
+	assert.Eventually(t, func() bool {
+		b, _ := os.ReadFile(filepath.Join(dir, today))
+		return strings.Contains(string(b), "written by the ticker")
+	}, 5*time.Second, 100*time.Millisecond)
+
+	packed := "evcc-" + time.Now().AddDate(0, 0, -1).Format(time.DateOnly) + ".log.gz"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, packed), []byte("\x1f\x8b as it lies \x00"), 0o644))
+	util.NewLogger("tstdl").INFO.Print("not flushed yet")
+
+	for name, want := range map[string]string{packed: "\x1f\x8b as it lies \x00", today: "not flushed yet"} {
+		w := do(http.MethodGet, "/files/"+name, "")
+		assert.Equal(t, http.StatusOK, w.Code, name)
+		assert.Contains(t, w.Body.String(), want)
 		assert.Empty(t, w.Header().Get("Content-Encoding"), name)
 		assert.Equal(t, strconv.Itoa(w.Body.Len()), w.Header().Get("Content-Length"), name)
-
-		onDisk, err := os.ReadFile(filepath.Join(dir, name))
-		require.NoError(t, err)
-		assert.Equal(t, onDisk, w.Body.Bytes(), name)
+		assert.Equal(t, `attachment; filename="`+name+`"`, w.Header().Get("Content-Disposition"))
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"), name)
 	}
 
-	// counter check: another api route is still compressed
-	w := get("/api/logfile")
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "gzip", w.Header().Get("Content-Encoding"))
-}
-
-// TestLogFileDownload: today's file as text with the buffered lines, a day before as the .log.gz bytes
-// unchanged and without Content-Encoding, every other name is a 404
-func TestLogFileDownload(t *testing.T) {
-	r := mux.NewRouter()
-	for _, rt := range customSiteRoutes(core.NewSite()) {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
-
-	dir := filepath.Join(t.TempDir(), "logs")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-
-	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
-	gzName := "evcc-" + yesterday + ".log.gz"
-	gz := []byte("\x1f\x8b\x08 not unpacked \x00\xff")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, gzName), gz, 0o644))
-
-	t.Cleanup(func() { _, _ = logstash.SetFile(logstash.DefaultFileConfig) })
-
-	_, err := logstash.SetFile(logstash.FileConfig{Enabled: true, Level: "info", Days: 7, Dir: dir})
-	require.NoError(t, err)
-
-	// below the 2 s flush: only the download brings it to disk
-	line := "[site  ] INFO " + time.Now().Format("2006/01/02 15:04:05") + " buffered line for the download\n"
-	_, _ = logstash.Output.Write([]byte(line))
-
-	get := func(name string) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/logfile/files/"+name, nil))
-		return w
-	}
-
-	today := "evcc-" + time.Now().Format("2006-01-02") + ".log"
-	w := get(today)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "text/plain; charset=utf-8", w.Header().Get("Content-Type"))
-	assert.Equal(t, `attachment; filename="`+today+`"`, w.Header().Get("Content-Disposition"))
-	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
-	assert.Equal(t, strconv.Itoa(w.Body.Len()), w.Header().Get("Content-Length"))
-	assert.Contains(t, w.Body.String(), "buffered line for the download")
-
-	w = get(gzName)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "application/gzip", w.Header().Get("Content-Type"))
-	assert.Equal(t, `attachment; filename="`+gzName+`"`, w.Header().Get("Content-Disposition"))
-	assert.Empty(t, w.Header().Get("Content-Encoding"))
-	assert.Equal(t, strconv.Itoa(len(gz)), w.Header().Get("Content-Length"))
-	assert.Equal(t, gz, w.Body.Bytes())
-
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "other.log"), []byte("no"), 0o644))
 	for _, name := range []string{"evcc-2020-01-01.log", "other.log", "..%2Foutside.log", "%2e%2e", "a%2Fevcc-2020-01-01.log"} {
 		// the router either cleans the path and redirects or the name does not match: never served
-		assert.Contains(t, []int{http.StatusNotFound, http.StatusMovedPermanently}, get(name).Code, name)
+		assert.Contains(t, []int{http.StatusNotFound, http.StatusMovedPermanently}, do(http.MethodGet, "/files/"+name, "").Code, name)
 	}
 }
 

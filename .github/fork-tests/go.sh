@@ -11,7 +11,7 @@ cd "$(dirname "$0")/../.." || exit 1
 err() { if [ -n "${GITHUB_ACTIONS:-}" ]; then sed "s/^/::error::/"; else cat; fi; }
 
 # fork packages of the race and order steps
-FORK_PKGS="./core/lm/... ./core/peak/ ./server/ ./util/logstash/ ./core/metrics/ ./core/circuit/"
+FORK_PKGS="./core/lm/... ./core/peak/ ./core/logfile/ ./server/ ./util/logstash/ ./core/metrics/ ./core/circuit/"
 
 case "${1:-}" in
 build)

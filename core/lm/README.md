@@ -1271,63 +1271,45 @@ phone: *Lastmanagement* (`timeout`), *Peak Shaving*
 
 ## 18. Log file
 
-evcc keeps its log in a ring buffer of 10,000 lines for the log page, which at
-debug is an hour or two. *Log page → Log-Datei* (off by default, nothing is
-written and no folder created until it is switched on) writes the same stream
-(all areas and levels, already redacted) to `evcc-YYYY-MM-DD.log` in the local
-date. The level (error to trace, default debug) is the file's own and
-independent of the console level, so the console or the add-on log can stay on
-info while the file gets debug.
+evcc keeps its log in a ring buffer of 10,000 lines per kind (trace and the rest)
+for the log page. *Log page → Log-Datei* (off by default, nothing is written and
+no folder created until it is switched on) also writes it to daily files
+`evcc-YYYY-MM-DD.log`, with a level of its own (error to trace, default debug),
+independent of the console level. Code: `core/logfile/`.
 
-- the folder is fixed, shown in the dialog only: `/config/logs` where `/config`
-  is a folder (the add-on, readable through its Samba share under
-  `addon_configs`), else `logs` next to the database file
-- switching on writes the log buffer into the file first (so the lines from
-  before the settings were loaded are in), then the new lines follow, both under
-  the buffer's lock: no gap, no line twice. Switching on again or changing a
-  setting writes only the lines the file does not have yet. Each file and each
-  switching on starts with `[logfil] INFO <time> evcc <version>, level <level>`
-- the first line of a new day switches the file, the day before is compressed in
-  the background (`.log.gz`, streaming) and the original deleted; files left
-  unpacked by a stop are packed the same way
-- the retention (1-90 days, default 14) counts today: older files are deleted
-  when switching on and at each new day. Over 1 GB for all files together the
-  oldest are deleted with a warning, also while today's file grows; today's file
-  is never deleted, if it alone reaches 1 GB it pauses with a note until the next day
-- written buffered (64 KB) and flushed every 2 s, at once for warnings and errors,
-  when switching off and at the end of `runRoot`: a power cut or a kill loses at
-  most 2 s of info and debug lines
-- a folder that cannot be created or a full disk switches the file off for this
-  run: logged once as an error (console and log page) and shown in the dialog. The
-  setting stays on, the next start tries again. A failing file never stops
-  the control loop
-- the dialog lists the files of the folder (also with the log file switched off,
-  as long as there is a folder): date (the file being written marked "heute", from the server), size and a download link,
-  newest first, 7 rows and "Alle anzeigen" for more. The list is part of the GET
-  answer (`list`) and loads with the dialog and after saving. No delete: the
-  retention and the 1 GB limit clean up
-- the download streams the file as it lies: today's as `text/plain` after a
-  flush of the buffer, limited to the size at opening so a growing file ends
-  cleanly; the days before as `application/gzip` (`.log.gz`), not unpacked. Only
-  names of the file pattern, no path part, and only a regular file in the folder
-  (no symlink), everything else is a 404. Like the other log file routes it needs
-  a login (`customConfigRoutes`). Without any Content-Encoding, also for a client that
-  accepts gzip (Firefox does not unpack a transport layer around a `.gz`, the file
-  would be packed twice): the hook `api.Use(noCompressLogFiles)` in
-  `RegisterSiteHandlers` removes the request's Accept-Encoding for these paths
-  before evcc's compression, Content-Length is the file's size
+- **Folder**, fixed and only shown: `/config/logs` where `/config` is a folder
+  (the add-on, readable through its Samba share under `addon_configs`), else
+  `logs` next to the database file
+- **Writing**: every 2 s the lines the buffer got since the last time are appended
+  (`logstash.Since`, already redacted). Switching on writes the whole buffer
+  first; off and on again, a new setting or a restart write no line twice. Each
+  new day and each switching on starts with
+  `[logfil] INFO <time> evcc <version>, level <level>`. Flushed once more when the
+  setting changes, on download and at the end of `runRoot`; a power cut or hard kill
+  loses at most 2 s, warnings and errors included
+- **Clean-up**, once an hour: the days before are packed (`.log.gz`), files older
+  than the retention (1-90 days, default 14, today counts) deleted. Over 1 GB for
+  all files together the oldest go with a warning; today's file is never deleted,
+  if it alone is over the limit it pauses with a note until the next day or setting
+- **Errors**: a folder that cannot be written or a full disk switches the file off
+  until the next setting or start, shown in the dialog and logged once
+- **Dialog**: folder, number and size of the files, the list newest first (7 rows,
+  then "Alle anzeigen") with a download per file. No delete
+- **Download**: the file as it lies (`application/octet-stream`, today's up to the
+  size at opening), only regular files of the name pattern in the folder, else
+  404. Login needed (`customConfigRoutes`). No Content-Encoding: the hook
+  `api.Use(noCompressLogFiles)` in `RegisterSiteHandlers` keeps evcc's
+  compression away, Firefox would pack a `.gz` twice
 
 ```
-GET  /api/logfile   {enabled, level, days, dir, files, size, list: [{name, day, size, gz, current}], error}
+GET  /api/logfile   {enabled, level, days, dir, list: [{name, day, size, current}], error}
 POST /api/logfile   json body {enabled, level, days}, answers like GET
 GET  /api/logfile/files/{name}   download of evcc-YYYY-MM-DD.log or .log.gz
 ```
 
-The output sits between the loggers and the buffer (`logstash.Output`, hook in
-`util/log.go`), the buffer and the log page stay as they are. evcc PR 32018 (open)
-changes the logger underneath `util/log.go`; then the hook has to be set again and
-checked whether evcc brings a file output itself. See `util/logstash/file_custom.go`,
-`util/logstash/file_list_custom.go` (list and download), `core/site_logfile.go`.
+`util/logstash/since_custom.go` reads evcc's buffer: a change of the buffer (evcc
+PR 32018, open) shows up as a compile error; then check whether evcc brings a file
+output itself.
 
 ## 19. Snow on PV
 
@@ -1808,15 +1790,14 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `core/circuit/circuit.go` | `overPowerLog()` | [7](#7-circuit-limits) |
 | `charger/switchsocket.go` | `RatedPower` config field | [3](#3-switch-devices) |
 | `charger/staged-heater.go` | `startRelay` (`TestStagedHeaterUnreadableStart`), `addStageCurrents` (`TestStagedHeaterPhaseCurrents`) | [4](#4-heater-in-stages) |
-| `util/log.go` | `newLogger` writes to `logstash.Output` | [18](#18-log-file) |
 | `util/homeassistant/zeroconf.go` | `init` skips the discovery in test binaries | [Tests](#tests) |
-| `cmd/root.go` | `logstash.CloseFile()` in `runRoot`, `forkUpdateCheck()` | [18](#18-log-file) |
+| `cmd/root.go` | `logfile.Flush()` in `runRoot`, `forkUpdateCheck()` | [18](#18-log-file) |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter | [3](#3-switch-devices) |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance` | [4](#4-heater-in-stages) |
-| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth`, `addCustomDbRoutes` (`TestLogFileDownloadNotCompressed`, `TestGapFillRoutes`) | [Rules](#rules), [18](#18-log-file), [24](#24-statistics-gaps) |
+| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth`, `addCustomDbRoutes` (`TestLogFileRoutes`, `TestGapFillRoutes`) | [Rules](#rules), [18](#18-log-file), [24](#24-statistics-gaps) |
 | `assets/js/views/App.vue` | `LoadManagement/GlobalModals.vue` | [8](#8-loads-and-events-in-the-dialog) |
 | `assets/js/views/Battery.vue` | battery cards, profile selection, `priceCardVisible`, `socCardShown`, `chargeSupported` (`gridChargeMode.test.ts`) | [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [12](#12-battery-profiles) |
-| `assets/js/views/Log.vue` | `LogFile/LogFileButton.vue` | [18](#18-log-file) |
+| `assets/js/views/Log.vue` | `LogFile/LogFile.vue` | [18](#18-log-file) |
 | `assets/js/views/Optimize.vue` | `EegFeedInNote`, trips | [15](#15-energy-community-eeg), [25](#25-absences-and-trips) |
 | `assets/js/views/Forecast.vue` | `SnowCoverSwitch` | [19](#19-snow-on-pv) |
 | `assets/js/views/Config.vue` | lm details, `LmConfigModals`, `EegCard`, *Debug* button | [8](#8-loads-and-events-in-the-dialog), [15](#15-energy-community-eeg), [21](#21-debug) |
@@ -1858,7 +1839,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
 | EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_ha_reader.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/flowLabels.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
-| log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
+| log file | `core/logfile/`, `util/logstash/since_custom.go`, `assets/js/components/LogFile/` |
 | statistics gaps | `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/collector_gap_custom.go`, `assets/js/utils/debugGapFill.ts` (the section itself is in `DebugModal.vue`) |
 | snow on pv | `core/site_snow.go`, `core/site_snow_auto.go`, `core/testdata/open-meteo-snow-tirol.json` (recorded answer, added with `git add -f` as `*.json` is ignored), `assets/js/components/Forecast/SnowCoverSwitch.vue`, `assets/js/components/Config/DebugSnow.vue` (the section in the debug dialog) |
 | split grid tariff | `templates/definition/tariff/fixed-netz.yaml`, `tariff/fixed_netz_test.go`, `assets/js/utils/lmGridTariff.ts`, `assets/js/components/Config/GridFeeZonesField.vue`, `GridFeeZoneForm.vue`, `GridFeeZoneSummary.vue` |

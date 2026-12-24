@@ -61,7 +61,7 @@ func newLogger(area string, lp int) *Logger {
 	redactor := new(Redactor)
 	notepad := jww.NewNotepad(
 		level, jww.LevelTrace,
-		&redactWriter{os.Stdout, redactor}, &redactWriter{logstash.Output, redactor}, // custom: log file, see util/logstash/file_custom.go
+		&redactWriter{os.Stdout, redactor}, &redactWriter{logstash.DefaultHandler, redactor},
 		padded, log.Ldate|log.Ltime)
 
 	logger := &Logger{

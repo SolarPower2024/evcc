@@ -147,7 +147,7 @@
     },
     {
       "name": "Log-Datei (Tagesdateien)",
-      "files": ["util/logstash/file_custom.go", "core/site_logfile.go"],
+      "files": ["core/logfile/logfile.go", "util/logstash/since_custom.go"],
       "prs": [32018],
       "keywords": ["log file", "logfile", "LogFile", "logrotate", "lumberjack", "rotat"],
       "paths": ["util/log.go", "util/logstash/"]

@@ -266,7 +266,6 @@ func TestLmGateRestartWithoutResult(t *testing.T) {
 	noSettingsDB(t)
 	freshSettings(t)
 	enableAutomatic(t)
-	useLogFileDir(t)
 
 	settings.SetBool(keys.BatterySocGridCharge, true)
 	settings.SetFloat(keys.BatterySocGridChargeStart, 20)

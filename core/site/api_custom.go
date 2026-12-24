@@ -5,7 +5,6 @@ import (
 
 	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/core/lm/profile"
-	"github.com/evcc-io/evcc/util/logstash"
 )
 
 // CustomAPI is the part of the site api added by this fork. It lives in its own
@@ -69,10 +68,6 @@ type CustomAPI interface {
 	SetTrips(vehicle string, trips []lm.Trip) (Trips, error)
 	SkipTrip(vehicle string, id int, skip bool) (Trips, error)
 	SetTripSource(vehicle, source string, consumption float64) (Trips, error)
-
-	// log in daily files, see core/site_logfile.go
-	LogFile() logstash.FileState
-	SetLogFile(logstash.FileConfig) error
 
 	// snow on pv, see core/site_snow.go
 	GetSnowCover() bool

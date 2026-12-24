@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"net/http"
 	"slices"
 	"strconv"
@@ -19,11 +17,11 @@ import (
 
 	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/core/lm/profile"
+	"github.com/evcc-io/evcc/core/logfile"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/core/site"
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/auth"
-	"github.com/evcc-io/evcc/util/logstash"
 	"github.com/gorilla/mux"
 )
 
@@ -216,9 +214,9 @@ func customSiteRoutes(site site.API) map[string]route {
 		"lmguardcount":   {"GET", "/lmguardcount", func(w http.ResponseWriter, r *http.Request) { jsonWrite(w, site.LmGuardedCount()) }},
 		"lmguardrelease": {"POST", "/lmguardrelease", func(w http.ResponseWriter, r *http.Request) { jsonWrite(w, site.ReleaseLmGuards()) }},
 
-		// log in daily files, see core/site_logfile.go
-		"logfile":         {"GET", "/logfile", logFileHandler(site)},
-		"logfileset":      {"POST", "/logfile", logFileSetHandler(site)},
+		// log in daily files, see core/logfile
+		"logfile":         {"GET", "/logfile", func(w http.ResponseWriter, r *http.Request) { jsonWrite(w, logfile.Status()) }},
+		"logfileset":      {"POST", "/logfile", logFileSetHandler},
 		"logfiledownload": {"GET", "/logfile/files/{name}", logFileDownloadHandler},
 
 		// snow on pv, see core/site_snow.go and core/site_snow_auto.go
@@ -329,29 +327,19 @@ func tripSourceHandler(site site.API) http.HandlerFunc {
 	}
 }
 
-// logFileHandler returns the log file setting and the state of the files
-func logFileHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		jsonWrite(w, site.LogFile())
+// logFileSetHandler saves the log file setting sent as json and answers with the new state
+func logFileSetHandler(w http.ResponseWriter, r *http.Request) {
+	var cfg logfile.Config
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&cfg)
+	if err == nil {
+		err = logfile.Set(cfg)
 	}
-}
-
-// logFileSetHandler saves the log file setting sent as json and answers like logFileHandler
-func logFileSetHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var cfg logstash.FileConfig
-		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&cfg)
-		if err == nil {
-			err = site.SetLogFile(cfg)
-		}
-
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, site.LogFile())
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err)
+		return
 	}
+
+	jsonWrite(w, logfile.Status())
 }
 
 // lmProfileSaveHandler creates or updates a battery profile sent as json
@@ -553,34 +541,23 @@ func actionHandler(action func() error) http.HandlerFunc {
 	}
 }
 
-// logFileDownloadHandler delivers a log file of the folder as it lies: today's as text, the days before
-// as the .log.gz they are, without Content-Encoding so that the browser does not unpack them
+// logFileDownloadHandler delivers a log file of the folder as it lies, the days before packed
 func logFileDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	name := mux.Vars(r)["name"]
 
-	rc, size, err := logstash.OpenFile(name)
+	f, err := logfile.Open(name)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, fs.ErrNotExist) {
-			status = http.StatusNotFound
-		}
-		jsonError(w, status, err)
+		jsonError(w, http.StatusNotFound, err)
 		return
 	}
-	defer rc.Close()
+	defer f.Close()
 
-	typ := "text/plain; charset=utf-8"
-	if strings.HasSuffix(name, ".gz") {
-		typ = "application/gzip"
-	}
-
-	w.Header().Set("Content-Type", typ)
+	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Cache-Control", "no-store")
 
-	// delivered as it lies: noCompressLogFiles keeps evcc's api compression away, so Content-Length is true
-	_, _ = io.Copy(w, rc)
+	// Content-Length is the size at opening, a file still written ends there
+	http.ServeContent(w, r, name, time.Time{}, f)
 }
 
 // noCompressLogFiles keeps the log file downloads out of the api compression: the

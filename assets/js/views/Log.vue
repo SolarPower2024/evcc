@@ -51,8 +51,8 @@
 							:placeholder="$t('log.search')"
 							data-testid="log-search"
 						/>
-						<LogFileButton />
-						<!-- custom: log file next to the search (d-flex gap-2, col-12 below sm), see util/logstash/file_custom.go -->
+						<LogFile />
+						<!-- custom: log file next to the search (d-flex gap-2, col-12 below sm), see core/logfile -->
 					</div>
 					<div class="filterLevel col-6 col-lg-2">
 						<select
@@ -122,7 +122,7 @@ import Header from "../components/Top/Header.vue";
 import Play from "../components/MaterialIcon/Play.vue";
 import ProgressRing from "../components/MaterialIcon/ProgressRing.vue";
 import MultiSelect from "../components/Helper/MultiSelect.vue";
-import LogFileButton from "../components/LogFile/LogFileButton.vue";
+import LogFile from "../components/LogFile/LogFile.vue";
 import api from "../api";
 import store from "../store";
 import { defineComponent, type PropType } from "vue";
@@ -140,7 +140,7 @@ export default defineComponent({
 		Play,
 		ProgressRing,
 		MultiSelect,
-		LogFileButton,
+		LogFile,
 	},
 	props: {
 		areas: { type: Array as PropType<string[]>, default: () => [] },

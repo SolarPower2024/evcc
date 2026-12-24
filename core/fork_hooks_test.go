@@ -80,9 +80,8 @@ var forkHooks = []struct {
 	{"charger/switchsocket.go", "NewSwitchSocketFromConfig", []string{"RatedPower"}},
 	{"charger/staged-heater.go", "NewStagedHeaterFromConfig", []string{"startRelay"}},
 	{"charger/staged-heater.go", "NewStagedHeater", []string{"addStageCurrents"}},
-	{"util/log.go", "newLogger", []string{"Output"}},
 	{"util/homeassistant/zeroconf.go", "init", []string{"Testing", "scan"}},
-	{"cmd/root.go", "runRoot", []string{"CloseFile", "forkUpdateCheck"}},
+	{"cmd/root.go", "runRoot", []string{"Flush", "forkUpdateCheck"}},
 }
 
 // forkDeferHooks lists the hooks that have to run on every way out of an evcc
@@ -122,7 +121,7 @@ var forkUiHooks = []struct {
 	{"assets/js/components/Site/Site.vue", []string{"loadpoints: measuredLoadpoints(this.enabledLoadpoints)"}},
 	{"assets/js/components/Loadpoints/Mode.vue", []string{"chargerStages: Boolean", "this.switchDevice || this.chargerStages"}},
 	{"assets/js/views/Forecast.vue", []string{"<SnowCoverSwitch />", "SnowCoverSwitch, // custom"}},
-	{"assets/js/views/Log.vue", []string{"<LogFileButton", "LogFileButton,"}},
+	{"assets/js/views/Log.vue", []string{"<LogFile />", "LogFile,"}},
 	{"assets/js/components/Config/DeviceTags.vue", []string{"case \"stages\": // custom"}},
 	{"assets/js/components/Config/TariffModal.vue", []string{"tariff-planner-optimizer", "defaultPriceTemplate(this.tariffType)", "priceTemplatesFor(", "); // custom: split grid tariff", "\"fixed-netz\", // custom", "ref=\"lmBase\"", "lmGridFee: computed("}},
 	{"assets/js/components/Config/PropertyField.vue", []string{"<GridFeeZonesField", "GridFeeZonesField, // custom", "<!-- custom: split grid tariff -->"}},
