@@ -9,7 +9,6 @@ package core
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,9 +16,9 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/evcc-io/evcc/api"
@@ -33,39 +32,18 @@ import (
 	optimizer "github.com/evcc-io/optimizer/client"
 )
 
-const (
-	exportForecastTimeout = 10 * time.Second
-	exportForecastRefresh = 10 * time.Minute // an unchanged list is written again after this time
-)
-
 var exportForecastEntityRe = regexp.MustCompile(`^sensor\.[a-z0-9_]+$`)
-
-// exportWrite is a list for an entity
-type exportWrite struct {
-	entity string
-	rates  []api.Rate
-}
-
-// same reports whether both are the same list for the same entity
-func (w *exportWrite) same(o *exportWrite) bool {
-	return w != nil && o != nil && w.entity == o.entity && slices.EqualFunc(w.rates, o.rates, func(a, b api.Rate) bool {
-		return a.Start.Equal(b.Start) && a.End.Equal(b.End) && a.Value == b.Value
-	})
-}
 
 // exportForecastState is the runtime state of the export forecast
 type exportForecastState struct {
-	mu        sync.Mutex
-	last      *exportWrite // last list written, with its entity
-	lastWrite time.Time
-	inflight  *exportWrite // list being written
-	pending   *exportWrite // newest list that came in while writing
-	writing   bool
-	cause     util.CauseLog             // a failed write is logged once per cause
-	offCause  util.CauseLog             // the same for turning the old entity off
-	idMu      sync.Mutex                // creates the writer id once
-	conn      *homeassistant.Connection // kept until a write fails or the entity changes
-	wg        sync.WaitGroup            // writer running, for tests
+	mu      sync.Mutex     // held while a list is written, guards conn
+	written atomic.Value   // entity of the last successful write, read without waiting for a running one
+	cause   util.CauseLog  // a failed write is logged once per cause
+	wg      sync.WaitGroup // turning off the old entity, for tests
+
+	// kept until a write fails: each new connection adds the token to the
+	// redaction list of the log once more
+	conn *homeassistant.Connection
 
 	// connect returns the Home Assistant connection, nil = the supervisor
 	connect func() (*homeassistant.Connection, error)
@@ -79,7 +57,7 @@ func (site *Site) exportFc() *exportForecastState {
 // exportForecast returns the planned grid export as a forecast (Wh per step become
 // mean power in W). Full-hour steps at 0 W are merged into one entry, none spans
 // more than a full hour. A result that does not fit the request gives nil.
-func exportForecast(details requestDetails, req optimizer.OptimizationInput, res optimizer.OptimizationResult) []api.Rate {
+func exportForecast(details requestDetails, req optimizer.OptimizationInput, res optimizer.OptimizationResult) api.Rates {
 	n := len(res.GridExport)
 	if n == 0 || len(details.Timestamps) != n || len(req.TimeSeries.Dt) != n {
 		return nil
@@ -107,7 +85,7 @@ func exportForecast(details requestDetails, req optimizer.OptimizationInput, res
 		steps = append(steps, api.Rate{Start: start, End: end, Value: w})
 	}
 
-	res2 := make([]api.Rate, 0, n)
+	res2 := make(api.Rates, 0, n)
 	for i := 0; i < len(steps); {
 		if j := zeroHourEnd(steps, i); j > i+1 {
 			res2 = append(res2, api.Rate{Start: steps[i].Start, End: steps[j-1].End})
@@ -148,16 +126,6 @@ func zeroHourEnd(steps []api.Rate, i int) int {
 	return i
 }
 
-// exportCurrent is the power of the step covering now, 0 if none does
-func exportCurrent(rates []api.Rate, now time.Time) float64 {
-	for _, r := range rates {
-		if !now.Before(r.Start) && now.Before(r.End) {
-			return r.Value
-		}
-	}
-	return 0
-}
-
 // lmOptimizerResult runs the passes after the solve and then hands a usable
 // result on to the export forecast
 func (site *Site) lmOptimizerResult(client *optimizer.ClientWithResponses, req *optimizer.OptimizationInput, details requestDetails, res *optimizer.OptimizationResult) {
@@ -168,155 +136,80 @@ func (site *Site) lmOptimizerResult(client *optimizer.ClientWithResponses, req *
 	}
 }
 
-// publishExportForecast writes the forecast to the entity in the background. An
-// unchanged list is written again after exportForecastRefresh; while a write
-// runs, the newest list waits for its end.
+// publishExportForecast writes the forecast to the entity. It runs in the
+// goroutine of the optimizer run, not in the control cycle, and takes the
+// request timeout at most.
 func (site *Site) publishExportForecast(details requestDetails, req optimizer.OptimizationInput, res optimizer.OptimizationResult) {
+	f := site.exportFc()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	entity := site.exportForecastEntity()
-	if entity == "" {
-		return
-	}
-
 	rates := exportForecast(details, req, res)
-	if rates == nil {
+	if entity == "" || rates == nil {
 		return
 	}
 
-	w := &exportWrite{entity, rates}
-	s := site.exportFc()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	// compared with the newest list queued or written, not the last one written:
-	// Z written, A running, Z again must not be dropped as unchanged
-	latest := s.pending
-	if latest == nil {
-		latest = s.inflight
+	err := site.writeExportForecast(entity, rates)
+	if err == nil {
+		f.written.Store(entity)
 	}
-	if latest == nil {
-		latest = s.last
-	}
-	if latest.same(w) && (latest != s.last || time.Since(s.lastWrite) < exportForecastRefresh) {
-		return
-	}
-
-	s.pending = w
-
-	if s.writing {
-		return
-	}
-
-	s.writing = true
-	s.wg.Add(1)
-	go site.exportForecastWriter()
+	f.cause.Report(site.log, "export forecast", err)
 }
 
-// exportForecastWriter writes the pending list, then the one that arrived
-// meanwhile, until none is left
-func (site *Site) exportForecastWriter() {
-	s := site.exportFc()
-	defer s.wg.Done()
-
-	for {
-		s.mu.Lock()
-		w := s.pending
-		s.pending = nil
-		s.inflight = w
-		if w == nil {
-			s.writing = false
-			s.mu.Unlock()
-			return
-		}
-		s.mu.Unlock()
-
-		// the entity was changed or turned off meanwhile
-		var err error
-		current := w.entity == site.exportForecastEntity()
-		if current {
-			err = site.writeExportForecast(w)
-		}
-
-		s.mu.Lock()
-		s.inflight = nil
-		if err == nil {
-			s.last, s.lastWrite = w, time.Now()
-		}
-		s.mu.Unlock()
-
-		if current {
-			s.cause.Report(site.log, "export forecast", err)
-		}
-	}
-}
-
-// writeExportForecast writes one list. The connection is kept, a failed write
-// builds a new one the next time.
-func (site *Site) writeExportForecast(w *exportWrite) error {
-	s := site.exportFc()
-
-	s.mu.Lock()
-	conn := s.conn
-	s.mu.Unlock()
-
-	if conn == nil {
-		var err error
-		if conn, err = site.exportForecastConnection(); err != nil {
-			return err
-		}
-
-		s.mu.Lock()
-		s.conn = conn
-		s.mu.Unlock()
+// writeExportForecast writes one list, with the export forecast locked
+func (site *Site) writeExportForecast(entity string, rates api.Rates) error {
+	conn, err := site.exportForecastConnection()
+	if err != nil {
+		return err
 	}
 
 	now := time.Now()
+	cur, _ := rates.At(now) // 0 if no step covers now
 	attrs := map[string]any{
 		"unit_of_measurement": "W",
 		"device_class":        "power",
 		"friendly_name":       "evcc Einspeiseprognose",
-		"forecast":            w.rates,
+		"forecast":            rates,
 		"updated":             now.Format(time.RFC3339),
 		"writer":              site.exportWriterID(),
 	}
 
-	size, err := writeHAState(conn, w.entity, exportCurrent(w.rates, now), attrs)
+	size, err := writeHAState(conn, entity, strconv.FormatFloat(cur.Value, 'f', -1, 64), attrs)
 	if err != nil {
-		s.mu.Lock()
-		s.conn = nil
-		s.mu.Unlock()
+		site.exportFc().conn = nil
 		return err
 	}
 
 	// Home Assistant's recorder keeps the attributes of an entity only up to
 	// 16 KB, the entity is to be excluded from it, so the size is only logged
-	site.log.DEBUG.Printf("export forecast: %s, %d entries, %d bytes", w.entity, len(w.rates), size)
+	site.log.DEBUG.Printf("export forecast: %s, %d entries, %d bytes", entity, len(rates), size)
 
 	return nil
 }
 
-// exportForecastConnection builds the Home Assistant connection
-func (site *Site) exportForecastConnection() (*homeassistant.Connection, error) {
-	if s := site.exportFc(); s.connect != nil {
-		return s.connect()
+// exportForecastConnection returns the Home Assistant connection, built on first
+// use. Called with the export forecast locked.
+func (site *Site) exportForecastConnection() (conn *homeassistant.Connection, err error) {
+	f := site.exportFc()
+
+	switch {
+	case f.conn != nil:
+	case f.connect != nil:
+		f.conn, err = f.connect()
+	default:
+		var uri string
+		if uri, err = site.peakURI(); err == nil {
+			f.conn, err = homeassistant.NewConnection(util.NewLogger("exportforecast"), uri, "", false)
+		}
 	}
 
-	uri, err := site.peakURI()
-	if err != nil {
-		return nil, err
-	}
-
-	return homeassistant.NewConnection(util.NewLogger("exportforecast"), uri, "", false)
+	return f.conn, err
 }
 
 // writeHAState sets the state of an entity, creating it if needed. It returns
 // the size of the request body.
-func writeHAState(conn *homeassistant.Connection, entity string, state float64, attrs map[string]any) (int, error) {
-	return writeHAStateText(conn, entity, strconv.FormatFloat(state, 'f', -1, 64), attrs)
-}
-
-// writeHAStateText is writeHAState for a state that is text, e.g. unavailable
-func writeHAStateText(conn *homeassistant.Connection, entity, state string, attrs map[string]any) (int, error) {
+func writeHAState(conn *homeassistant.Connection, entity, state string, attrs map[string]any) (int, error) {
 	uri := fmt.Sprintf("%s/api/states/%s", conn.URI(), url.PathEscape(entity))
 
 	body, err := json.Marshal(map[string]any{
@@ -332,21 +225,14 @@ func writeHAStateText(conn *homeassistant.Connection, entity, state string, attr
 		return 0, err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), exportForecastTimeout)
-	defer cancel()
-
-	_, err = conn.DoBody(req.WithContext(ctx))
+	_, err = conn.DoBody(req)
 	return len(body), err
 }
 
 // exportWriterID returns the id this instance writes into the entity, so a reader
-// on the same instance can tell it reads its own list. Created once per database.
+// on the same instance can tell it reads its own list. Created once per database,
+// by the one write at a time.
 func (site *Site) exportWriterID() string {
-	f := site.exportFc()
-
-	f.idMu.Lock()
-	defer f.idMu.Unlock()
-
 	if id, err := settings.String(keys.LmExportForecastID); err == nil && id != "" {
 		return id
 	}
@@ -401,13 +287,6 @@ func (site *Site) SetLmExportForecast(entity string) error {
 
 	site.log.DEBUG.Printf("set export forecast entity: %s", entity)
 
-	// a changed entity gets the forecast on the next run, with a new connection
-	f := site.exportFc()
-	f.mu.Lock()
-	wrote := f.last != nil && f.last.entity == old
-	f.last, f.lastWrite, f.conn = nil, time.Time{}, nil
-	f.mu.Unlock()
-
 	if err := settings.SetJson(keys.LmAdvanced, adv); err != nil {
 		return err
 	}
@@ -416,29 +295,26 @@ func (site *Site) SetLmExportForecast(entity string) error {
 
 	// the reading instance would keep the old list until it is stale; an entity
 	// evcc never wrote to may be a foreign sensor and is left alone
-	if wrote && old != entity {
-		f.wg.Add(1)
-		go site.exportForecastOff(old)
+	if f := site.exportFc(); old != "" && old != entity && f.written.CompareAndSwap(old, "") {
+		f.wg.Go(func() { site.exportForecastOff(old) })
 	}
 
 	return nil
 }
 
 // exportForecastOff sets the state of the entity that is no longer written to
-// unavailable, once, in the background, so a reading instance drops its list.
+// unavailable, once, so a reading instance drops its list.
 func (site *Site) exportForecastOff(entity string) {
+	// after a running write, which would fill the old entity again
 	f := site.exportFc()
-	defer f.wg.Done()
+	f.mu.Lock()
+	conn, err := site.exportForecastConnection()
+	f.mu.Unlock()
 
-	err := func() error {
-		conn, err := site.exportForecastConnection()
-		if err != nil {
-			return err
-		}
-
-		_, err = writeHAStateText(conn, entity, "unavailable", map[string]any{"friendly_name": "evcc Einspeiseprognose"})
-		return err
-	}()
-
-	f.offCause.Report(site.log, "export forecast off "+entity, err)
+	if err == nil {
+		_, err = writeHAState(conn, entity, "unavailable", map[string]any{"friendly_name": "evcc Einspeiseprognose"})
+	}
+	if err != nil {
+		site.log.WARN.Printf("export forecast off %s: %v", entity, err)
+	}
 }

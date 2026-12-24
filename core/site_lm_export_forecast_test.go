@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -279,19 +281,24 @@ func TestPublishExportForecast(t *testing.T) {
 	details, req, res := exportCase(start, 900, 250, 125, 0, 0)
 
 	t.Run("body", func(t *testing.T) {
+		// the first step covers now whatever the time is
+		start := time.Now().Add(-time.Minute).Truncate(time.Second)
+		details, req, res := exportCase(start, 900, 250, 125, 0, 0)
+
 		ha := new(haRecorder)
 		site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
 
 		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
 
 		require.Equal(t, 1, ha.count())
 		path, body := ha.call(0)
 		assert.Equal(t, "POST /api/states/sensor.evcc_einspeiseprognose", path)
-		assert.NotEmpty(t, body["state"])
+		assert.ElementsMatch(t, []string{"state", "attributes"}, slices.Collect(maps.Keys(body)))
+		assert.Equal(t, "1000", body["state"], "the power of the current step, as text")
 
 		attrs, ok := body["attributes"].(map[string]any)
 		require.True(t, ok)
+		assert.ElementsMatch(t, []string{"unit_of_measurement", "device_class", "friendly_name", "forecast", "updated", "writer"}, slices.Collect(maps.Keys(attrs)))
 		assert.Equal(t, "W", attrs["unit_of_measurement"])
 		assert.Equal(t, "power", attrs["device_class"])
 		assert.Equal(t, "evcc Einspeiseprognose", attrs["friendly_name"])
@@ -308,113 +315,35 @@ func TestPublishExportForecast(t *testing.T) {
 		assert.Equal(t, start.Add(15*time.Minute).Format(time.RFC3339), first["end"])
 	})
 
-	t.Run("state is the power of the current step", func(t *testing.T) {
-		now := time.Now()
-		cur := []api.Rate{
-			{Start: now.Add(-time.Hour), End: now.Add(-time.Minute), Value: 100},
-			{Start: now.Add(-time.Minute), End: now.Add(10 * time.Minute), Value: 700},
-		}
-		assert.Equal(t, 700.0, exportCurrent(cur, now))
-		assert.Equal(t, 0.0, exportCurrent(cur, now.Add(time.Hour)))
-	})
-
-	t.Run("unchanged list is not written again", func(t *testing.T) {
+	t.Run("state is 0 when no step covers now", func(t *testing.T) {
 		ha := new(haRecorder)
 		site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
 
-		for range 3 {
+		site.publishExportForecast(exportCase(start.Add(2*time.Hour), 900, 250, 125))
+
+		_, body := ha.call(0)
+		assert.Equal(t, "0", body["state"])
+	})
+
+	t.Run("each run writes the list, a changed entity too", func(t *testing.T) {
+		ha := new(haRecorder)
+		site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
+
+		for range 2 {
 			site.publishExportForecast(details, req, res)
-			site.exportFc().wg.Wait()
 		}
-		assert.Equal(t, 1, ha.count())
-
-		// a new plan is
-		details2, req2, res2 := exportCase(start, 900, 250, 125, 50, 0)
-		site.publishExportForecast(details2, req2, res2)
-		site.exportFc().wg.Wait()
-		assert.Equal(t, 2, ha.count())
-
-		// a changed entity gets the plan again
-		t.Setenv(homeassistant.SupervisorToken, "token")
-		require.NoError(t, site.SetLmExportForecast("sensor.other"))
-		site.exportFc().wg.Wait() // the old entity is set to unavailable
-		site.publishExportForecast(details2, req2, res2)
-		site.exportFc().wg.Wait()
-		assert.Equal(t, 4, ha.count())
-		path, _ := ha.call(3)
-		assert.Equal(t, "POST /api/states/sensor.other", path)
-	})
-
-	t.Run("unchanged list is refreshed after ten minutes", func(t *testing.T) {
-		ha := new(haRecorder)
-		site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
-
-		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
-		require.Equal(t, 1, ha.count())
-
-		f := site.exportFc()
-		f.mu.Lock()
-		f.lastWrite = time.Now().Add(-exportForecastRefresh + time.Minute)
-		f.mu.Unlock()
-		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
-		assert.Equal(t, 1, ha.count(), "nine minutes")
-
-		f.mu.Lock()
-		f.lastWrite = time.Now().Add(-exportForecastRefresh - time.Minute)
-		f.mu.Unlock()
-		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
-		assert.Equal(t, 2, ha.count(), "eleven minutes: written again, updated stays fresh")
-
+		require.Equal(t, 2, ha.count())
 		_, body := ha.call(1)
 		_, err := time.Parse(time.RFC3339, body["attributes"].(map[string]any)["updated"].(string))
 		assert.NoError(t, err)
-	})
 
-	t.Run("the same list for another entity is written", func(t *testing.T) {
-		ha := new(haRecorder)
-		site := exportSite(t, ha, "sensor.a")
-
+		t.Setenv(homeassistant.SupervisorToken, "token")
+		require.NoError(t, site.SetLmExportForecast("sensor.other"))
+		site.exportFc().wg.Wait() // the old entity is set to unavailable
 		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
-		require.Equal(t, 1, ha.count())
-
-		// as SetLmExportForecast leaves it, but the old entity's write is the last one
-		site.lms().adv.ExportForecastEntity = "sensor.b"
-		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
-		assert.Equal(t, 2, ha.count())
-		path, _ := ha.call(1)
-		assert.Equal(t, "POST /api/states/sensor.b", path)
-	})
-
-	t.Run("the newest list waits for the running write", func(t *testing.T) {
-		ha := &haRecorder{gate: make(chan struct{})}
-		site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
-
-		list := func(v float32) {
-			d, r, rs := exportCase(start, 900, v, 125)
-			site.publishExportForecast(d, r, rs)
-		}
-
-		list(250)
-		require.Eventually(t, func() bool { return ha.count() == 1 }, 5*time.Second, 10*time.Millisecond)
-
-		// while the first write waits: two newer lists, only the newest is kept
-		list(300)
-		list(350)
-		list(350)
-		assert.Equal(t, 1, ha.count())
-
-		close(ha.gate)
-		site.exportFc().wg.Wait()
-
-		require.Equal(t, 2, ha.count(), "the first and the newest")
-		_, body := ha.call(1)
-		fc := body["attributes"].(map[string]any)["forecast"].([]any)
-		assert.Equal(t, 1400.0, fc[0].(map[string]any)["value"], "350 Wh in 15 min")
+		require.Equal(t, 4, ha.count())
+		path, _ := ha.call(3)
+		assert.Equal(t, "POST /api/states/sensor.other", path)
 	})
 
 	t.Run("no entity writes nothing", func(t *testing.T) {
@@ -422,7 +351,6 @@ func TestPublishExportForecast(t *testing.T) {
 		site := exportSite(t, ha, "")
 
 		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
 		assert.Equal(t, 0, ha.count())
 	})
 
@@ -431,9 +359,8 @@ func TestPublishExportForecast(t *testing.T) {
 		site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
 
 		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
 		assert.Equal(t, 1, ha.count())
-		assert.Nil(t, site.exportFc().last)
+		assert.Nil(t, site.exportFc().written.Load())
 		assert.Nil(t, site.exportFc().conn, "a new connection after an error")
 
 		ha.mu.Lock()
@@ -441,9 +368,8 @@ func TestPublishExportForecast(t *testing.T) {
 		ha.mu.Unlock()
 
 		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
 		assert.Equal(t, 2, ha.count())
-		assert.NotNil(t, site.exportFc().last)
+		assert.Equal(t, "sensor.evcc_einspeiseprognose", site.exportFc().written.Load())
 		assert.NotNil(t, site.exportFc().conn, "the connection is kept")
 	})
 
@@ -454,9 +380,32 @@ func TestPublishExportForecast(t *testing.T) {
 		t.Setenv(homeassistant.SupervisorToken, "")
 
 		site.publishExportForecast(details, req, res)
-		site.exportFc().wg.Wait()
-		assert.Nil(t, site.exportFc().last)
+		assert.Nil(t, site.exportFc().written.Load())
 		assert.Equal(t, 1, strings.Count(buf.String(), "WARN"), "warned")
+	})
+
+	// the write runs in the goroutine of the optimizer run: the timeout of the
+	// request bounds how long it holds the run up
+	t.Run("a hanging Home Assistant ends with the request timeout", func(t *testing.T) {
+		ha := &haRecorder{gate: make(chan struct{})}
+		site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
+		defer close(ha.gate)
+
+		t.Setenv(homeassistant.SupervisorToken, "token")
+		def := &Site{log: util.NewLogger("test")}
+		conn, err := def.exportForecastConnection()
+		require.NoError(t, err)
+		assert.Equal(t, 10*time.Second, conn.Client.Timeout)
+
+		conn, err = site.exportForecastConnection()
+		require.NoError(t, err)
+		conn.Client.Timeout = 200 * time.Millisecond
+
+		now := time.Now()
+		site.publishExportForecast(details, req, res)
+		assert.Less(t, time.Since(now), 5*time.Second)
+		assert.Equal(t, 1, ha.count())
+		assert.Nil(t, site.exportFc().written.Load())
 	})
 
 	t.Run("the same cause over several runs is one warning", func(t *testing.T) {
@@ -467,7 +416,6 @@ func TestPublishExportForecast(t *testing.T) {
 
 		for range 3 {
 			site.publishExportForecast(details, req, res)
-			site.exportFc().wg.Wait()
 		}
 		assert.Equal(t, 3, ha.count())
 		assert.Equal(t, 1, strings.Count(buf.String(), "WARN"))
@@ -479,7 +427,6 @@ func TestPublishExportForecast(t *testing.T) {
 
 		for range 2 {
 			site.publishExportForecast(details, req, res)
-			site.exportFc().wg.Wait()
 		}
 		assert.Equal(t, 1, strings.Count(buf.String(), "ok again"))
 	})
@@ -506,7 +453,6 @@ func TestLmOptimizerResultExport(t *testing.T) {
 			site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
 
 			site.lmOptimizerResult(nil, &req, details, &res)
-			site.exportFc().wg.Wait()
 			assert.Equal(t, tc.writes, ha.count())
 		})
 	}
@@ -517,42 +463,6 @@ func TestLmOptimizerResultExport(t *testing.T) {
 		site.lmOptimizerResult(nil, new(optimizer.OptimizationInput), requestDetails{}, nil)
 		assert.Equal(t, 0, ha.count())
 	})
-}
-
-// Z written, A running, Z again: Z is not dropped as unchanged against the last
-// written list, Home Assistant ends with Z and not with A until the next run.
-func TestPublishExportForecastKeepsOrder(t *testing.T) {
-	noSettingsDB(t)
-	keepSettings(t)
-
-	start := time.Now().Truncate(time.Hour)
-	list := func(v float32) (requestDetails, optimizer.OptimizationInput, optimizer.OptimizationResult) {
-		return exportCase(start, 900, v, 125)
-	}
-
-	ha := new(haRecorder)
-	site := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
-
-	site.publishExportForecast(list(250))
-	site.exportFc().wg.Wait()
-	require.Equal(t, 1, ha.count(), "Z")
-
-	ha.mu.Lock()
-	ha.gate = make(chan struct{})
-	gate := ha.gate
-	ha.mu.Unlock()
-
-	site.publishExportForecast(list(300))
-	require.Eventually(t, func() bool { return ha.count() == 2 }, 5*time.Second, 10*time.Millisecond, "A runs")
-
-	site.publishExportForecast(list(250))
-	close(gate)
-	site.exportFc().wg.Wait()
-
-	require.Equal(t, 3, ha.count(), "Z, A, Z")
-	_, body := ha.call(2)
-	fc := body["attributes"].(map[string]any)["forecast"].([]any)
-	assert.Equal(t, 1000.0, fc[0].(map[string]any)["value"], "250 Wh in 15 min, Z")
 }
 
 // Turning the entity off or changing it sets the old one to unavailable, once, and
@@ -572,7 +482,7 @@ func TestSetLmExportForecastTurnsOldOff(t *testing.T) {
 	t.Run("turned off", func(t *testing.T) {
 		ha := new(haRecorder)
 		site := exportSite(t, ha, "sensor.a")
-		site.exportFc().last = &exportWrite{entity: "sensor.a"} // written before
+		site.exportFc().written.Store("sensor.a") // written before
 
 		require.NoError(t, site.SetLmExportForecast(""))
 		site.exportFc().wg.Wait()
@@ -584,7 +494,7 @@ func TestSetLmExportForecastTurnsOldOff(t *testing.T) {
 	t.Run("changed", func(t *testing.T) {
 		ha := new(haRecorder)
 		site := exportSite(t, ha, "sensor.a")
-		site.exportFc().last = &exportWrite{entity: "sensor.a"} // written before
+		site.exportFc().written.Store("sensor.a") // written before
 
 		require.NoError(t, site.SetLmExportForecast("sensor.b"))
 		site.exportFc().wg.Wait()
@@ -596,6 +506,61 @@ func TestSetLmExportForecastTurnsOldOff(t *testing.T) {
 		require.NoError(t, site.SetLmExportForecast("sensor.b"))
 		site.exportFc().wg.Wait()
 		assert.Equal(t, 1, ha.count())
+	})
+
+	t.Run("turned off and set again", func(t *testing.T) {
+		ha := new(haRecorder)
+		site := exportSite(t, ha, "sensor.a")
+		site.exportFc().written.Store("sensor.a")
+
+		require.NoError(t, site.SetLmExportForecast(""))
+		require.NoError(t, site.SetLmExportForecast("sensor.b"))
+		require.NoError(t, site.SetLmExportForecast(""))
+		site.exportFc().wg.Wait()
+		assert.Equal(t, 1, ha.count(), "only the written entity, once")
+	})
+
+	// a write that runs at the change must not fill the old entity again
+	t.Run("after the running write", func(t *testing.T) {
+		ha := new(haRecorder)
+		site := exportSite(t, ha, "sensor.a")
+		list := func() {
+			site.publishExportForecast(exportCase(time.Now().Truncate(time.Hour), 900, 250, 125))
+		}
+		list()
+
+		gate := make(chan struct{})
+		ha.mu.Lock()
+		ha.gate = gate
+		ha.mu.Unlock()
+
+		var wg sync.WaitGroup
+		wg.Go(list)
+		require.Eventually(t, func() bool { return ha.count() == 2 }, 5*time.Second, 10*time.Millisecond)
+
+		// the setting is saved without waiting for the write
+		require.NoError(t, site.SetLmExportForecast(""))
+		assert.Never(t, func() bool { return ha.count() > 2 }, 200*time.Millisecond, 20*time.Millisecond)
+
+		close(gate)
+		wg.Wait()
+		site.exportFc().wg.Wait()
+
+		require.Equal(t, 3, ha.count())
+		unavailable(t, ha, 2, "sensor.a")
+	})
+
+	t.Run("failed", func(t *testing.T) {
+		ha := &haRecorder{status: http.StatusInternalServerError}
+		site := exportSite(t, ha, "sensor.a")
+		var buf bytes.Buffer
+		site.log = testLogger(&buf)
+		site.exportFc().written.Store("sensor.a")
+
+		require.NoError(t, site.SetLmExportForecast(""))
+		site.exportFc().wg.Wait()
+		assert.Equal(t, 1, strings.Count(buf.String(), "WARN"))
+		assert.Contains(t, buf.String(), "export forecast off sensor.a")
 	})
 
 	t.Run("never written", func(t *testing.T) {
@@ -640,7 +605,6 @@ func TestExportWriterID(t *testing.T) {
 
 	start := time.Now().Truncate(time.Hour)
 	site.publishExportForecast(exportCase(start, 900, 250, 125))
-	site.exportFc().wg.Wait()
 
 	require.Equal(t, 1, ha.count())
 	_, body := ha.call(0)

@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +9,8 @@ import (
 	"time"
 
 	"github.com/evcc-io/evcc/api"
+	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/tariff"
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/homeassistant"
@@ -74,11 +75,18 @@ func haServing(t *testing.T, list []api.Rate, zone *time.Location) api.Tariff {
 		inZone[i] = api.Rate{Start: r.Start.In(zone), End: r.End.In(zone), Value: r.Value}
 	}
 
-	b, err := json.Marshal(inZone)
+	return haReading(t, map[string]any{"state": "0", "attributes": map[string]any{"forecast": inZone}})
+}
+
+// haReading makes a tariff of this type read this state of the entity
+func haReading(t *testing.T, state map[string]any) api.Tariff {
+	t.Helper()
+
+	b, err := json.Marshal(state)
 	require.NoError(t, err)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"entity_id":"sensor.evcc_einspeiseprognose","state":"0","attributes":{"forecast":%s}}`, b)
+		_, _ = w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -99,6 +107,30 @@ func haServing(t *testing.T, list []api.Rate, zone *time.Location) api.Tariff {
 	})
 	require.NoError(t, err)
 	return tr
+}
+
+// One instance writes, the other reads what Home Assistant holds then. The writing
+// instance itself knows the list by its id and does not read it.
+func TestExportForecastBetweenInstances(t *testing.T) {
+	noSettingsDB(t)
+	keepSettings(t)
+
+	ha := new(haRecorder)
+	writer := exportSite(t, ha, "sensor.evcc_einspeiseprognose")
+	writer.publishExportForecast(exportCase(time.Now().Truncate(15*time.Minute), 900, 250, 125))
+	require.Equal(t, 1, ha.count())
+	_, state := ha.call(0)
+
+	rates, err := haReading(t, state).Rates()
+	require.NoError(t, err)
+	assert.Empty(t, rates, "its own list")
+
+	settings.SetString(keys.LmExportForecastID, "another instance")
+
+	rates, err = haReading(t, state).Rates()
+	require.NoError(t, err)
+	require.Len(t, rates, 2)
+	assert.Equal(t, []float64{1000, 500}, []float64{rates[0].Value, rates[1].Value})
 }
 
 // hourlySolar is a solar tariff of hourly values as most forecast services give them,

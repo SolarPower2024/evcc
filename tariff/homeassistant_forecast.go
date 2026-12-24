@@ -13,16 +13,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"slices"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/homeassistant"
-	"github.com/evcc-io/evcc/util/request"
 )
 
 const (
@@ -35,17 +32,8 @@ const (
 	haForecastFuture = 7 * 24 * time.Hour
 )
 
-// how long the constructor waits for the first read, a variable for the tests
-var haForecastWait = 10 * time.Second
-
-// errNoForecast marks a state of the entity that gives no forecast, as opposed to
-// a failed request
-var errNoForecast = errors.New("no forecast")
-
-// errEntityMissing marks a missing entity (404). After a restart of Home Assistant
-// the entity is gone until its writer creates it again, so the data are kept, as
-// when Home Assistant does not answer.
-var errEntityMissing = errors.New("entity not found")
+// after a failed read the next one follows this soon, a variable for the tests
+var haForecastRetry = time.Minute
 
 // HAForecast is a solar forecast from the attribute of a Home Assistant entity
 type HAForecast struct {
@@ -59,12 +47,12 @@ type HAForecast struct {
 
 var _ api.Tariff = (*HAForecast)(nil)
 
-// HAForecastConnection creates the connection; tests replace it to reach a local server instead of Home Assistant
 // HAForecastWriterID returns the id this instance writes into the export forecast
 // entity, empty if it has none. The entity of that id is not read: it is this
 // instance's own list. nil = no check, tests set it like HAForecastConnection.
 var HAForecastWriterID func() string
 
+// HAForecastConnection creates the connection; tests replace it to reach a local server instead of Home Assistant
 var HAForecastConnection = func(log *util.Logger, c homeassistant.Config) (*homeassistant.Connection, error) {
 	return c.NewConnection(log)
 }
@@ -113,78 +101,55 @@ func NewHAForecastFromConfig(other map[string]any) (api.Tariff, error) {
 		data:       util.NewMonitor[api.Rates](2 * cc.Interval),
 	}
 
-	// the first read may stay empty: the entity may not exist yet, the instance
-	// that writes it may start later. Wait for it haForecastWait at most, then
-	// start empty (Rates would block until the first Set otherwise); the loop sets
-	// the real data when it has them.
-	go t.run(cc.Interval)
-
-	select {
-	case <-t.data.Done():
-	case <-time.After(haForecastWait):
-		t.data.Set(nil)
-	}
+	// the first read may fail, the instance that writes the entity may start later.
+	// It takes the request timeout at most. Set first: Rates would wait for it.
+	t.data.Set(nil)
+	err = t.update()
+	go t.run(cc.Interval, min(haForecastRetry, cc.Interval), err)
 
 	return t, nil
 }
 
-func (t *HAForecast) run(interval time.Duration) {
-	for ; true; <-time.Tick(interval) {
-		t.update()
+// run reads again after interval, after a failed read after retry
+func (t *HAForecast) run(interval, retry time.Duration, err error) {
+	for {
+		wait := interval
+		if err != nil {
+			wait = retry
+		}
+		time.Sleep(wait)
+		err = t.update()
 	}
 }
 
-// update reads once and reports the result
-func (t *HAForecast) update() {
-	var data api.Rates
+// haForecastState is the state of the entity as Home Assistant returns it
+type haForecastState struct {
+	State      string                     `json:"state"`
+	Attributes map[string]json.RawMessage `json:"attributes"`
+}
 
-	err := backoff.Retry(func() error {
-		var err error
-		data, err = t.forecast(time.Now())
+// update reads once and reports the result. What Home Assistant answers counts,
+// also "no forecast". Without an answer (not reached, entity missing as after a
+// restart of Home Assistant) the data stay until they are outdated.
+func (t *HAForecast) update() error {
+	var res haForecastState
 
-		// a state of the entity does not change by asking again
-		if errors.Is(err, errNoForecast) || errors.Is(err, errEntityMissing) {
-			return backoff.Permanent(err)
-		}
-		return backoffPermanentError(err)
-	}, bo())
-
-	switch {
-	case err == nil:
+	err := t.GetJSON(fmt.Sprintf("%s/api/states/%s", t.URI(), url.PathEscape(t.entity)), &res)
+	if err == nil {
+		var data api.Rates
+		data, err = t.forecast(res, time.Now()) // nil on error
 		t.data.Set(data)
-	case errors.Is(err, errNoForecast):
-		t.data.Set(nil)
-	default:
-		// Home Assistant not reached or the entity missing: keep the data until
-		// they are outdated, empty only while there were none
-		select {
-		case <-t.data.Done():
-		default:
-			t.data.Set(nil)
-		}
 	}
 
 	t.cause.Report(t.log, t.entity, err)
+
+	return err
 }
 
-// forecast reads the list from the entity and divides it into slots. A state of
-// the entity that gives no forecast is an errNoForecast.
-func (t *HAForecast) forecast(now time.Time) (api.Rates, error) {
-	var res struct {
-		State      string                     `json:"state"`
-		Attributes map[string]json.RawMessage `json:"attributes"`
-	}
-
-	uri := fmt.Sprintf("%s/api/states/%s", t.URI(), url.PathEscape(t.entity))
-	if err := t.GetJSON(uri, &res); err != nil {
-		if se, ok := errors.AsType[*request.StatusError](err); ok && se.StatusCode() == http.StatusNotFound {
-			return nil, errEntityMissing
-		}
-		return nil, err
-	}
-
+// forecast takes the list from the state of the entity and divides it into slots
+func (t *HAForecast) forecast(res haForecastState, now time.Time) (api.Rates, error) {
 	if res.State == "unknown" || res.State == "unavailable" {
-		return nil, fmt.Errorf("entity %s: %w", res.State, errNoForecast)
+		return nil, fmt.Errorf("entity %s", res.State)
 	}
 
 	if own := HAForecastWriterID; own != nil {
@@ -192,33 +157,33 @@ func (t *HAForecast) forecast(now time.Time) (api.Rates, error) {
 			// a missing attribute (another source, an old list) is a foreign entity
 			var writer string
 			if raw, ok := res.Attributes["writer"]; ok && json.Unmarshal(raw, &writer) == nil && writer == id {
-				return nil, fmt.Errorf("written by this instance: %w", errNoForecast)
+				return nil, errors.New("written by this instance")
 			}
 		}
 	}
 
 	raw, ok := res.Attributes[t.attribute]
 	if !ok {
-		return nil, fmt.Errorf("missing attribute %s: %w", t.attribute, errNoForecast)
+		return nil, fmt.Errorf("missing attribute %s", t.attribute)
 	}
 
 	if raw, ok := res.Attributes["updated"]; ok {
 		var s string
 		if json.Unmarshal(raw, &s) == nil {
 			if updated, err := time.Parse(time.RFC3339, s); err == nil && now.Sub(updated) > haForecastStale {
-				return nil, fmt.Errorf("not updated since %s: %w", updated.Local().Format("02.01. 15:04"), errNoForecast)
+				return nil, fmt.Errorf("not updated since %s", updated.Local().Format("02.01. 15:04"))
 			}
 		}
 	}
 
 	var rates api.Rates
 	if err := json.Unmarshal(raw, &rates); err != nil {
-		return nil, fmt.Errorf("attribute %s is not a list of start, end and value: %w", t.attribute, errors.Join(err, errNoForecast))
+		return nil, fmt.Errorf("attribute %s is not a list of start, end and value: %w", t.attribute, err)
 	}
 
 	slots, err := haForecastSlots(rates, now)
 	if err != nil {
-		return nil, fmt.Errorf("attribute %s: %w", t.attribute, errors.Join(err, errNoForecast))
+		return nil, fmt.Errorf("attribute %s: %w", t.attribute, err)
 	}
 
 	return slots, nil

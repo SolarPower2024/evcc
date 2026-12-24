@@ -258,6 +258,22 @@ func TestHAForecastGoesAway(t *testing.T) {
 		}, 5*time.Second, 50*time.Millisecond)
 	})
 
+	// the writing instance sets its entity to unavailable when it is turned off
+	t.Run("entity turns unavailable", func(t *testing.T) {
+		h := haForecastServer(t, body)
+
+		tr, err := NewFromConfig(t.Context(), "homeassistant-forecast", haConfig(map[string]any{"interval": "1s"}))
+		require.NoError(t, err)
+
+		h.set(`{"state":"unavailable","attributes":{}}`, http.StatusOK)
+
+		// dropped with the next read, before the data would be outdated after 2s
+		assert.Eventually(t, func() bool {
+			rates, err := tr.Rates()
+			return err == nil && len(rates) == 0
+		}, 1700*time.Millisecond, 20*time.Millisecond)
+	})
+
 	t.Run("home assistant not answering", func(t *testing.T) {
 		h := haForecastServer(t, body)
 
@@ -424,12 +440,12 @@ func TestHAForecastZones(t *testing.T) {
 	}
 }
 
-// The constructor waits for the first read a limited time: with Home Assistant not
-// reachable it returns with no rates and no error, the loop fills in the data later.
-func TestHAForecastConstructorWait(t *testing.T) {
-	prevWait := haForecastWait
-	haForecastWait = 200 * time.Millisecond
-	t.Cleanup(func() { haForecastWait = prevWait })
+// Home Assistant not reachable or without the entity at the start: the tariff is
+// created with no rates and no error, and reads again soon, not after the interval.
+func TestHAForecastRetry(t *testing.T) {
+	prev := haForecastRetry
+	haForecastRetry = 100 * time.Millisecond
+	t.Cleanup(func() { haForecastRetry = prev })
 
 	body := fmt.Sprintf(`{"state":"1","attributes":{"forecast":[{"start":%q,"end":%q,"value":5}]}}`,
 		at(10, 0).Format(time.RFC3339), at(10, 15).Format(time.RFC3339))
@@ -437,10 +453,8 @@ func TestHAForecastConstructorWait(t *testing.T) {
 	h := haForecastServer(t, body)
 	h.set(``, http.StatusInternalServerError)
 
-	start := time.Now()
-	tr, err := NewFromConfig(t.Context(), "homeassistant-forecast", haConfig(map[string]any{"interval": "100ms"}))
+	tr, err := NewFromConfig(t.Context(), "homeassistant-forecast", haConfig(nil)) // interval 1h
 	require.NoError(t, err)
-	assert.Less(t, time.Since(start), 2*time.Second)
 
 	rates, err := tr.Rates()
 	require.NoError(t, err)
@@ -452,6 +466,31 @@ func TestHAForecastConstructorWait(t *testing.T) {
 		rates, err := tr.Rates()
 		return err == nil && len(rates) == 1
 	}, 5*time.Second, 20*time.Millisecond)
+
+	// a hanging Home Assistant holds the constructor up for the request timeout only
+	gate := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-gate }))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(gate) })
+
+	HAForecastConnection = func(log *util.Logger, c homeassistant.Config) (*homeassistant.Connection, error) {
+		conn, err := homeassistant.NewConnection(log, srv.URL, "", false)
+		if err == nil {
+			assert.Equal(t, 10*time.Second, conn.Client.Timeout)
+			conn.Client.Transport = http.DefaultTransport
+			conn.Client.Timeout = 200 * time.Millisecond
+		}
+		return conn, err
+	}
+
+	start := time.Now()
+	tr, err = NewFromConfig(t.Context(), "homeassistant-forecast", haConfig(nil))
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second)
+
+	rates, err = tr.Rates()
+	require.NoError(t, err)
+	assert.Empty(t, rates)
 }
 
 // Each cause is logged once, over the cycles of the loop: the same cause again is
@@ -546,10 +585,8 @@ func TestHAForecastOwnWriter(t *testing.T) {
 		haForecastServer(t, body("me"))
 		conn, err := HAForecastConnection(util.NewLogger("test"), homeassistant.Config{URI: "http://unused"})
 		require.NoError(t, err)
-		tr := &HAForecast{Connection: conn, entity: "sensor.x", attribute: "forecast"}
+		tr := &HAForecast{Connection: conn, log: util.NewLogger("test"), entity: "sensor.x", attribute: "forecast", data: util.NewMonitor[api.Rates](time.Hour)}
 
-		_, err = tr.forecast(time.Now())
-		assert.ErrorIs(t, err, errNoForecast)
-		assert.ErrorContains(t, err, "written by this instance")
+		assert.ErrorContains(t, tr.update(), "written by this instance")
 	})
 }

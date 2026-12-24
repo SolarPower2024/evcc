@@ -1201,18 +1201,16 @@ elsewhere saving the field fails.
   ends of the horizon stay as they are.
   The first step, which starts at the time of the run, is listed from the quarter
   hour it is in, with the power of its own length.
-- The write runs in the background (timeout 10 s) over one connection that is
-  kept until a write fails or the entity changes. An unchanged list for the same
-  entity is not written again, but at the latest after 10 minutes, so `updated`
-  stays current for the reader. While a write runs, the newest list waits and is
-  written when it ends (older ones are dropped). A list is compared with the newest one queued or written, so Z, A running, Z again
-  still writes Z (`TestPublishExportForecastKeepsOrder`). Turning the entity off or changing it
-  sets the old entity to `unavailable` once, only if evcc wrote to it (a never written name may be a foreign sensor), in the background (`TestSetLmExportForecastTurnsOldOff`), so a
-  reading instance drops the list at once instead of after an hour; a write that runs at
-  the change may still land on the old entity afterwards. A failed write is logged once per cause as a
-  warning (`util.CauseLog`: the same cause again at debug level, "ok again" once
-  with the first success) and tried again with the next run. The size
-  of the attribute is logged at debug level; there is no limit.
+- Every run writes the list, in the goroutine of the optimizer run: the control cycle and
+  stopping evcc do not wait for it, a hanging Home Assistant delays applying that run's
+  result by the request timeout (10 s) at most. One connection is kept until a write
+  fails. A failed write is logged once per cause as a warning (`util.CauseLog`: the same
+  cause again at debug level, "ok again" once with the first success) and tried again with
+  the next run. The size of the attribute is logged at debug level; there is no limit.
+- Turning the entity off or changing it sets the old entity to `unavailable` once, so a
+  reading instance drops the list at once instead of after an hour; only if evcc wrote to
+  it (a never written name may be a foreign sensor), in the background and after a running
+  write (`TestSetLmExportForecastTurnsOldOff`).
 - The entity is gone after a restart of Home Assistant until the next optimizer
   run (about 15 minutes at most). The reading instance keeps its data meanwhile. Exclude it from the recorder, which keeps no
   attributes above 16 KB: `recorder: exclude: entities:` with the entity.
@@ -1229,15 +1227,14 @@ wrong attribute, a forecast whose `updated` attribute is older than an hour (wit
 forecast counts as current) and data older than twice the interval give no rates
 and no error, so the instance's own forecast goes on alone. Each cause is logged once as a
 warning (`util.CauseLog`, only the read loop logs, not `Rates`), the return of the data once as info
-(`TestHAForecastLogOnce`). A missing entity (404) keeps the last data until they are older than twice the interval
-(`TestHAForecastGoesAway`), as after a restart of Home Assistant until the writer creates the
+(`TestHAForecastLogOnce`). A missing entity (404) or a Home Assistant that does not answer keep the last data until they are older
+than twice the interval (`TestHAForecastGoesAway`), as after a restart of Home Assistant until the writer creates the
 entity again (a deliberately deleted entity acts for up to 30 minutes with the default
-interval); before the first read there are none. The tariff is also created while the entity does
-not exist yet; the constructor waits up to 10 s for the first read and then
-starts without rates (`TestHAForecastConstructorWait`), the data follow with the next cycle. Only a missing entity name or
-instance is a configuration error. If Home Assistant itself does not answer, the
-last data stays until it is outdated. Only entries from a day ago to a week ahead
-are taken, a longer entry only as far as that.
+interval). The tariff is also created while the entity does not exist yet; the first read
+takes the request timeout (10 s) at most. After a read without a forecast the next one
+follows after a minute, not after the interval (`TestHAForecastRetry`). Only a missing
+entity name or instance is a configuration error. Only entries from a day ago to a week
+ahead are taken, a longer entry only as far as that.
 
 - An entry longer than 15 minutes is divided into 15 minute slots of its value. evcc
   takes a solar value as the power at the start of its slot, and shapes a longer slot
@@ -2041,8 +2038,8 @@ unused:
 - `TestLmOptimizerResultExport`: the hook in `optimizerUpdate` passes a usable
   result (optimal, feasible) to the export forecast and nothing else;
   `TestExportForecast*` and `TestPublishExportForecast` cover the list, the
-  write against a local server, no repeat of an unchanged list and no write
-  without entity. `TestHAForecast*` read a local server: the list, an attribute of
+  write against a local server, its format, the request timeout and no write
+  without entity, `TestExportForecastBetweenInstances` what a second instance reads of it. `TestHAForecast*` read a local server: the list, an attribute of
   its own, no rates and no error (attribute missing, `unavailable`, not a list,
   entity missing or gone, stale, Home Assistant not answering), the sum with a
   second solar tariff while the entity is missing, the time window, the template
