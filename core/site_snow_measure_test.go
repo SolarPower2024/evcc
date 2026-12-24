@@ -18,30 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSnowCoveredStep(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		count      int
-		pv, fcst   float64
-		wantCount  int
-		wantSwitch bool
-	}{
-		{"covered", 0, 10, 300, 1, false},
-		{"fourth covered", 3, 10, 300, 4, true},
-		{"just under a fifth", 0, 59, 300, 1, false},
-		{"a fifth is not covered", 3, 60, 300, 0, false},
-		{"free resets", 3, 250, 300, 0, false},
-		{"dusk leaves the count", 2, 0, 99, 2, false},
-		{"dusk does not switch", 4, 0, 50, 4, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			count, on := snowCoveredStep(tc.count, tc.pv, tc.fcst)
-			assert.Equal(t, tc.wantCount, count)
-			assert.Equal(t, tc.wantSwitch, on)
-		})
-	}
-}
-
 func TestSnowFallEndAndTemp(t *testing.T) {
 	now := snowAt(10, 12, 0)
 	slots := []snowSlot{
@@ -93,8 +69,6 @@ func TestSnowAutoDefaultOn(t *testing.T) {
 	other.restoreSnowCover()
 	assert.False(t, other.GetSnowAuto())
 
-	// a stored snowAuto of an older version does nothing
-	settings.SetBool("snowAuto", false)
 	require.NoError(t, site.SetSnowAuto(true))
 	third := &Site{log: util.NewLogger("test")}
 	third.restoreSnowCover()
@@ -107,6 +81,7 @@ func TestSnowAutoDefaultOn(t *testing.T) {
 type snowMeasureSite struct {
 	*Site
 	clk  *clock.Mock
+	pub  chan util.Param // what the site published
 	slot func(pvWh, fcstWh float64)
 	next func()
 	temp float64 // air temperature the weather data last gave
@@ -128,14 +103,15 @@ func newSnowMeasureSite(t *testing.T) *snowMeasureSite {
 	fc, err := metrics.NewCollector(metrics.Forecast, metrics.Forecast, "", metrics.WithClock(clk))
 	require.NoError(t, err)
 
+	pub := make(chan util.Param, 256)
 	site := &Site{
 		log:        util.NewLogger("test"),
-		valueChan:  make(chan util.Param, 256),
+		valueChan:  pub,
 		collectors: map[string]*metrics.Collector{"pv": pv, metrics.Forecast: fc},
 	}
 	site.Meters.PVMetersRef = []string{"pv"}
 
-	m := &snowMeasureSite{Site: site, clk: clk, temp: 1}
+	m := &snowMeasureSite{Site: site, clk: clk, pub: pub, temp: 1}
 	m.slot = func(pvWh, fcstWh float64) {
 		require.NoError(t, pv.SetEnergy(pvWh/1e3))
 		require.NoError(t, fc.SetEnergy(site.snowForecastEnergy(fcstWh/1e3, clk.Now())))

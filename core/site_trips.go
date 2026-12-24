@@ -191,11 +191,6 @@ func (s *tripState) rates(name string, v api.Vehicle, rangeKm int64, soc float64
 	return r
 }
 
-// vehicleMinSoc returns the minimum soc set for a vehicle, 0 if none
-func (site *Site) vehicleMinSoc(v api.Vehicle) int {
-	return vehicle.Settings(site.log, v).GetMinSoc()
-}
-
 // tripLoadpoint returns the loadpoint a vehicle is connected to, nil if there is none
 func (site *Site) tripLoadpoint(v api.Vehicle) *Loadpoint {
 	for _, lp := range site.loadpoints {
@@ -226,7 +221,7 @@ func (site *Site) tripsView(name string, v api.Vehicle, now time.Time) apiTrips 
 	}
 
 	rates := site.custom.trips.rates(name, v, rangeKm, soc, true, now)
-	minSoc := site.vehicleMinSoc(v)
+	minSoc := vehicle.Settings(site.log, v).GetMinSoc()
 
 	res := apiTrips{
 		Trips:        make([]apiTripView, 0, len(trips)),

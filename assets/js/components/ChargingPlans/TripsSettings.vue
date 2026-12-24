@@ -42,7 +42,7 @@ import "@h2d2/shopicons/es/regular/plus";
 import { defineComponent } from "vue";
 import api from "@/api";
 import formatter from "@/mixins/formatter";
-import { newTrip } from "@/utils/lmTrips";
+import { newTrip, plainTrip } from "@/utils/lmTrips";
 import TripEntry from "./TripEntry.vue";
 import type { LmTrip, LmTripView, LmTripWindow, LmTripsState } from "@/types/evcc-lm";
 
@@ -94,57 +94,41 @@ export default defineComponent({
 				this.failed = true;
 			}
 		},
-		async post(path: string, body?: unknown): Promise<void> {
+		async send(method: "post" | "delete", path: string, data?: LmTrip[]): Promise<void> {
 			const request = ++this.request;
 			try {
-				const res = await api.post(this.url(path), body);
+				const res = await api.request({ method, url: this.url(path), data });
 				if (request === this.request) this.apply(res.data as LmTripsState);
 			} catch (e) {
 				console.error(e);
 				await this.load();
 			}
 		},
-		// the list as saved: entries without what they come to
-		plain(trips: LmTripView[]): LmTrip[] {
-			return trips.map((t) => {
-				const { need, needKnown, reserve, goal, next, nextDepart, skipped, ...rest } = t;
-				void [need, needKnown, reserve, goal, next, nextDepart, skipped];
-				return rest;
-			});
-		},
 		async save(trips: LmTrip[]): Promise<void> {
-			await this.post("trips", trips);
+			await this.send("post", "trips", trips);
 		},
 		async addTrip(): Promise<void> {
 			if (!this.state) return;
 			await this.save([
-				...this.plain(this.state.trips),
+				...this.state.trips.map(plainTrip),
 				// the time zone of the instance, as evcc's plans
 				newTrip(new Date()),
 			]);
 		},
 		async updateTrip(index: number, trip: LmTrip): Promise<void> {
 			if (!this.state) return;
-			const trips = this.plain(this.state.trips);
+			const trips = this.state.trips.map(plainTrip);
 			trips.splice(index, 1, trip);
 			await this.save(trips);
 		},
 		async removeTrip(index: number): Promise<void> {
 			if (!this.state) return;
-			const trips = this.plain(this.state.trips);
+			const trips = this.state.trips.map(plainTrip);
 			trips.splice(index, 1);
 			await this.save(trips);
 		},
 		async skipTrip(trip: LmTripView, skip: boolean): Promise<void> {
-			const request = ++this.request;
-			try {
-				const url = this.url(`trips/${trip.id}/skip`);
-				const res = skip ? await api.post(url) : await api.delete(url);
-				if (request === this.request) this.apply(res.data as LmTripsState);
-			} catch (e) {
-				console.error(e);
-				await this.load();
-			}
+			await this.send(skip ? "post" : "delete", `trips/${trip.id}/skip`);
 		},
 	},
 });

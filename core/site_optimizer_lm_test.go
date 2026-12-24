@@ -99,6 +99,18 @@ func TestLmOptimizerInputsPeakAndGridCharge(t *testing.T) {
 	assert.Equal(t, float32(3000), bat.SMin, "reserve 30%% of 10 kWh")
 	assert.Nil(t, bat.SGoal, "no goal while grid charging does not run")
 
+	// a one-time target below the soc is none
+	s.gridOnce = gridChargeOnce{Target: 40}
+	batteries = []optimizerBattery{homeBattery()}
+	site.applyLmOptimizerInputs(&req, batteries)
+	assert.Nil(t, batteries[0].cfg.SGoal)
+	s.gridOnce = gridChargeOnce{}
+
+	// a circuit below the peak limit stays
+	req.Grid.PMaxImp = 5000
+	site.applyLmOptimizerInputs(&req, batteries)
+	assert.Equal(t, float32(5000), req.Grid.PMaxImp)
+
 	// start soc above the reserve: it is the floor, planned ahead
 	s.socChargeStart = 40
 	batteries = []optimizerBattery{homeBattery()}
@@ -333,29 +345,22 @@ func TestLmForecastLowest(t *testing.T) {
 	assert.Nil(t, site.lmForecastLowest(nil))
 }
 
-// A request that fails after the fork added its inputs keeps the floor and the
-// plan of the solve still applied; the optimizer answer takes over the new ones.
+// A request that fails after the fork added its inputs keeps the floor of the
+// solve still applied; a usable optimizer answer takes over the new one.
 func TestLmOptimizerInputsCommit(t *testing.T) {
 	site := &Site{log: util.NewLogger("test")}
 	s := site.lms()
-	old := &lmPlan{}
-	s.floorRaised, s.plan = true, old
+	s.floorRaised, s.plan = true, &lmPlan{}
 
 	var req optimizer.OptimizationInput
 	site.applyLmOptimizerInputs(&req, nil)
+	assert.Nil(t, s.plan, "no home battery in this request")
 
+	site.lmOptimizerPasses(nil, &req, requestDetails{}, &optimizer.OptimizationResult{Status: optimizer.Infeasible})
 	assert.True(t, s.floorRaised, "kept until the optimizer answered")
-	assert.Same(t, old, s.plan)
 
-	site.commitLmOptimizerInputs()
+	site.lmOptimizerPasses(nil, &req, requestDetails{}, &optimizer.OptimizationResult{Status: optimizer.Optimal})
 	assert.False(t, s.floorRaised)
-	assert.Nil(t, s.plan)
-
-	// nothing pending: a second commit changes nothing
-	s.floorRaised, s.plan = true, old
-	site.commitLmOptimizerInputs()
-	assert.True(t, s.floorRaised)
-	assert.Same(t, old, s.plan)
 }
 
 // Grid charging only enters the request while it is switched on and allowed;

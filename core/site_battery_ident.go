@@ -15,6 +15,7 @@ import (
 
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db/settings"
 	optimizer "github.com/evcc-io/optimizer/client"
@@ -128,16 +129,6 @@ func batteryRuns(slots []metrics.MeterSlot) (charge, discharge []float64) {
 	return charge, discharge
 }
 
-func median(v []float64) float64 {
-	s := slices.Clone(v)
-	slices.Sort(s)
-	n := len(s)
-	if n%2 == 1 {
-		return s[n/2]
-	}
-	return (s[n/2-1] + s[n/2]) / 2
-}
-
 // identifyBattery estimates capacity and efficiency from a battery's slots
 func identifyBattery(slots []metrics.MeterSlot, configured float64) batteryIdentResult {
 	charge, discharge := batteryRuns(slots)
@@ -147,7 +138,7 @@ func identifyBattery(slots []metrics.MeterSlot, configured float64) batteryIdent
 		return res
 	}
 
-	kc, kd := median(charge), median(discharge)
+	kc, kd := lm.Median(charge), lm.Median(discharge)
 	res.Capacity = math.Round(math.Sqrt(kc*kd)*100) / 100
 	res.Efficiency = math.Round(kd/kc*1000) / 1000
 

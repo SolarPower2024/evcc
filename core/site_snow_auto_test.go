@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -344,7 +345,7 @@ func TestSnowAutoTurnsOn(t *testing.T) {
 	slots.add(snowAt(28, 8, 0), 4, 0.25, -3)
 	data = slots.json(t)
 	require.NoError(t, site.SetSnowAuto(false))
-	site.snowAutoRun(snowAt(28, 9, 0))
+	site.snowAutoFetch(snowAt(28, 9, 0), 47.27, 11.39)
 	assert.False(t, site.GetSnowCover())
 }
 
@@ -432,6 +433,8 @@ func TestSnowAutoFailure(t *testing.T) {
 	var status atomic.Int32
 	data := readSnowTirol(t)
 	site, _, calls := snowAutoSite(t, func() []byte { return data }, &status)
+	logger, out := captureLog()
+	site.log = logger
 	require.NoError(t, site.SetSnowAuto(true))
 
 	for _, code := range []int32{500, 500} {
@@ -440,14 +443,12 @@ func TestSnowAutoFailure(t *testing.T) {
 		assert.False(t, site.GetSnowCover())
 	}
 	assert.Equal(t, int32(2), calls.Load())
-	assert.True(t, site.snow().failed)
 
 	// an answer without data is a failure as well
 	status.Store(0)
 	data = []byte(`{"minutely_15":{"time":[],"snowfall":[],"temperature_2m":[]}}`)
 	site.snowAutoRun(snowAt(25, 8, 0))
 	assert.False(t, site.GetSnowCover())
-	assert.True(t, site.snow().failed)
 
 	data = []byte("not json")
 	site.snowAutoRun(snowAt(25, 8, 0))
@@ -456,8 +457,12 @@ func TestSnowAutoFailure(t *testing.T) {
 	// and recovers
 	data = readSnowTirol(t)
 	site.snowAutoRun(snowAt(25, 8, 0))
-	assert.False(t, site.snow().failed)
 	assert.True(t, site.GetSnowCover())
+
+	// one warning for the whole series, whatever the cause
+	assert.Equal(t, 1, strings.Count(out.String(), "WARN"))
+	assert.Equal(t, 4, strings.Count(out.String(), "weather data not available: "))
+	assert.Equal(t, 1, strings.Count(out.String(), "weather data available again"))
 }
 
 // TestSnowAutoInterval: the weather is fetched at the first cycle with the

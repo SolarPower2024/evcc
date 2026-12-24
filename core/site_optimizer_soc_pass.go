@@ -22,7 +22,7 @@ func (site *Site) socPassStart(req *optimizer.OptimizationInput, home int, res *
 	s.mu.Unlock()
 
 	// running: the stop soc is a goal of the first pass already
-	if !on || running || home < 0 || home >= len(req.Batteries) || home >= len(res.Batteries) {
+	if !on || running {
 		return -1, 0
 	}
 
@@ -125,10 +125,7 @@ func socPassJoin(res *optimizer.OptimizationResult, res2 optimizer.OptimizationR
 		}
 	}
 	for j, b := range req.Batteries {
-		// a result with fewer batteries than the request adds nothing here instead of panicking
-		if j < len(res.Batteries) {
-			head += (at(res.Batteries[j].StateOfCharge, k) - b.SInitial) * b.PA
-		}
+		head += (at(res.Batteries[j].StateOfCharge, k) - b.SInitial) * b.PA
 	}
 	res.ObjectiveValue = head + res2.ObjectiveValue
 	res.LimitViolations.GridImportLimitExceeded = res.LimitViolations.GridImportLimitExceeded || res2.LimitViolations.GridImportLimitExceeded
@@ -196,7 +193,8 @@ func (site *Site) lmSocChargePass(ctx context.Context, client *optimizer.ClientW
 	}
 
 	// not more over the limit than the plan it replaces after slot k
-	if over, over2 := tailSum(res.GridImportOvershoot, k+1), sumOf(res2.GridImportOvershoot); over2 > over+1 {
+	tail := res.GridImportOvershoot[min(k+1, len(res.GridImportOvershoot)):]
+	if over, over2 := sumOf(tail), sumOf(res2.GridImportOvershoot); over2 > over+1 {
 		site.log.DEBUG.Printf("optimizer: soc grid charge pass: more over the limit (%.0f Wh, first pass %.0f Wh)", over2, over)
 		return
 	}
@@ -205,11 +203,8 @@ func (site *Site) lmSocChargePass(ctx context.Context, client *optimizer.ClientW
 
 	// the goals as part of the request, for the optimizer page
 	rb := &req.Batteries[home]
-	if len(rb.SGoal) != len(req.TimeSeries.Dt) {
-		rb.SGoal = make([]float32, len(req.TimeSeries.Dt))
-	}
 	for i, v := range b.SGoal {
-		rb.SGoal[k+1+i] = max(rb.SGoal[k+1+i], v)
+		rb.SGoal = setLevel(rb.SGoal, len(req.TimeSeries.Dt), k+1+i, v)
 	}
 
 	site.log.DEBUG.Printf("optimizer: soc grid charge planned from slot %d, stop soc by slot %d", k+1, g)

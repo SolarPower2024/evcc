@@ -292,32 +292,25 @@ func (site *Site) updateSnowAuto(now time.Time) {
 // snowAutoFetch fetches the weather for the location and turns the switch on
 // for enough new snow
 func (site *Site) snowAutoFetch(now time.Time, lat, lon float64) {
-	if !site.GetSnowAuto() {
-		return
-	}
-
 	s := site.snow()
 
 	w, err := site.snowFetch(lat, lon)
-
-	s.mu.Lock()
-	failed := s.failed
-	s.failed = err != nil
-	auto, seen := !s.autoOff, s.seen
-	s.mu.Unlock()
-
 	if err != nil {
-		// once per series of failures, the next attempts come every 30 minutes
-		if !failed {
-			site.log.WARN.Printf("snow detection: weather data not available: %v", err)
-		} else {
-			site.log.DEBUG.Printf("snow detection: weather data not available: %v", err)
+		// once per series of failures whatever the cause, the next attempts come every 30 minutes
+		log := site.log.DEBUG
+		if s.weather.Failed("") {
+			log = site.log.WARN
 		}
+		log.Printf("snow detection: weather data not available: %v", err)
 		return
 	}
-	if failed {
+	if s.weather.Recovered() {
 		site.log.INFO.Println("snow detection: weather data available again")
 	}
+
+	s.mu.Lock()
+	auto, seen := !s.autoOff, s.seen
+	s.mu.Unlock()
 
 	if !auto {
 		// switched off meanwhile

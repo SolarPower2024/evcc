@@ -32,7 +32,7 @@ func TestLmPlanGridCharge(t *testing.T) {
 	ts := optimizer.TimeSeries{Dt: []int{900, 900, 900}, Gt: []float32{375, 400, 625}, Ft: []float32{0, 0, 0}} // 1500, 1600, 2500 W
 	bat := optimizer.BatteryConfig{CMax: 5000}
 
-	p := lmPlan{power: 3000, etaC: 1, controlled: true}
+	p := lmPlan{power: 3000, etaC: 1, controlled: true, share: 1}
 	assert.InDelta(t, 750, p.gridCharge(ts, bat, 0, nil), 0.1, "no peak shaving: the charge power")
 
 	p.limit = 2000
@@ -62,12 +62,16 @@ func TestLmPlanChargeSlot(t *testing.T) {
 		ts.Ft = append(ts.Ft, 0)
 	}
 	bat := optimizer.BatteryConfig{SCapacity: 10000, SMax: 10000, CMax: 5000, DMax: 5000}
-	p := lmPlan{devMin: 500, reserve: 3500, power: 5000, controlled: true, limit: 2000, etaC: 0.9, etaD: 0.9}
+	p := lmPlan{devMin: 500, reserve: 3500, power: 5000, controlled: true, limit: 2000, etaC: 0.9, etaD: 0.9, share: 1}
 
 	// 4 peak slots of 250 Wh excess each: 3000 - 4 * 278 = 1889 Wh, then 1500 W
 	// room: 337.5 Wh a slot, 4000 Wh after 7 more slots
-	assert.Equal(t, 10, p.chargeSlot(ts, bat, 0, 3000, 4000, nil))
-	assert.Equal(t, -1, p.chargeSlot(ts, bat, 0, 3000, 9000, nil), "not within the horizon")
+	slot := func(goal float32) int {
+		_, i := p.chargeLevels(ts, bat, 0, 3000, goal, nil)
+		return i
+	}
+	assert.Equal(t, 10, slot(4000))
+	assert.Equal(t, -1, slot(9000), "not within the horizon")
 	assert.InDelta(t, 1889, p.chargeBy(ts, bat, 3000, 3), 1, "below the reserve only covering the peaks")
 
 	// above the reserve a paused grid charge leaves the battery free: 833 Wh a
@@ -77,7 +81,7 @@ func TestLmPlanChargeSlot(t *testing.T) {
 	p.reserve = 3500
 
 	p.limit = 0
-	assert.Equal(t, 0, p.chargeSlot(ts, bat, 0, 3000, 4000, nil), "no peak shaving: 1125 Wh a slot")
+	assert.Equal(t, 0, slot(4000), "no peak shaving: 1125 Wh a slot")
 }
 
 // floorCase: a battery of 10 kWh at 40 %, reserve 35 %, limit 2 kW, 8 slots:
@@ -102,7 +106,7 @@ func floorCase() (*optimizer.OptimizationInput, *optimizer.OptimizationResult, l
 		GridExport:          make([]float32, 8),
 		GridImportOvershoot: []float32{0, 300, 375, 375, 0, 0, 0, 0},
 	}
-	plan := lmPlan{devMin: 500, floor0: 3500, target: 3500, reserve: 3500, limit: 2000, power: 5000, controlled: true, etaC: 0.9, etaD: 0.9}
+	plan := lmPlan{devMin: 500, floor0: 3500, target: 3500, reserve: 3500, limit: 2000, power: 5000, controlled: true, etaC: 0.9, etaD: 0.9, share: 1}
 	return req, res, plan
 }
 
@@ -172,7 +176,7 @@ func TestSocPassGoals(t *testing.T) {
 func TestLmPlanChargeLevels(t *testing.T) {
 	ts := optimizer.TimeSeries{Dt: quarterHours(6), Gt: make([]float32, 6), Ft: make([]float32, 6)}
 	bat := optimizer.BatteryConfig{SCapacity: 10000, SMax: 10000, CMax: 5000, DMax: 5000}
-	p := lmPlan{power: 4000, etaC: 1, etaD: 1}
+	p := lmPlan{power: 4000, etaC: 1, etaD: 1, share: 1}
 
 	levels, i := p.chargeLevels(ts, bat, 1, 2000, 4500, nil)
 	assert.Equal(t, 3, i)
@@ -230,7 +234,7 @@ func TestLmOptimizerPasses(t *testing.T) {
 		req, res, plan := floorCase()
 		site := &Site{log: util.NewLogger("test")}
 		site.lms().plan = &plan
-		site.lms().floorRaised = true
+		site.lms().pendingFloorRaised = true
 		site.lmOptimizerPasses(client, req, details, res)
 		return site, req, res
 	}
@@ -343,9 +347,8 @@ func TestLmPlanEtaFollowsRequest(t *testing.T) {
 	req, res, _ := floorCase()
 	bat := &req.Batteries[0]
 	site.applyLmBatteryInputs(bat, req, true, 2000, 35, 1)
-	site.commitLmOptimizerInputs()
 
-	plan := site.lmPlanInputs()
+	plan := site.lms().plan
 	require.NotNil(t, plan)
 	assert.Equal(t, float32(0.9), plan.etaC)
 	assert.InDelta(t, 5000*0.25*0.9, plan.gridCharge(req.TimeSeries, *bat, 6, nil), 0.1, "slot energy with the request's efficiency")
@@ -362,7 +365,7 @@ func TestLmPlanGridChargeShare(t *testing.T) {
 	ts := optimizer.TimeSeries{Dt: []int{900}, Gt: []float32{500}, Ft: []float32{0}} // 2000 W
 	bat := optimizer.BatteryConfig{CMax: 10000}
 
-	p := lmPlan{power: 8000, etaC: 1}
+	p := lmPlan{power: 8000, etaC: 1, share: 1}
 	assert.InDelta(t, 2000, p.gridCharge(ts, bat, 0, nil), 0.1, "one battery: all")
 
 	p.share = 0.5
@@ -417,7 +420,6 @@ func TestLmOptimizerInputsTwoBatteries(t *testing.T) {
 		s := site.lms()
 		s.socChargeEnabled, s.socChargeStart, s.socChargeStop, s.socChargeRunning = true, 20, 80, true
 		site.applyLmOptimizerInputs(newReq(), batteries)
-		site.commitLmOptimizerInputs()
 		return site
 	}
 
@@ -431,7 +433,7 @@ func TestLmOptimizerInputsTwoBatteries(t *testing.T) {
 	for _, b := range two {
 		assert.GreaterOrEqual(t, goalSlot(b), goalSlot(single[0]))
 	}
-	assert.Equal(t, float32(0.5), site.lmPlanInputs().share)
+	assert.Equal(t, float32(0.5), site.lms().plan.share)
 }
 
 // captureLog returns a logger that writes into a buffer
@@ -562,7 +564,9 @@ func TestLmSocChargePass(t *testing.T) {
 		worse := second()
 		worse.GridImportOvershoot = []float32{0, 900, 0, 0, 0, 0, 0}
 		client, _ := fakeOptimizer(t, http.StatusOK, worse)
-		_, res := run(t, client, nil)
+		_, res := run(t, client, func(_ *optimizer.OptimizationInput, res *optimizer.OptimizationResult) {
+			res.GridImportOvershoot = []float32{1000, 0, 0, 0, 0, 0, 0, 0} // before the start, no excuse
+		})
 		assert.Equal(t, before.Batteries[0].StateOfCharge, res.Batteries[0].StateOfCharge)
 	})
 
@@ -585,13 +589,6 @@ func TestLmSocChargePass(t *testing.T) {
 			assert.Equal(t, float32(4625), res.Batteries[0].StateOfCharge[1])
 		})
 	})
-}
-
-func TestTailSum(t *testing.T) {
-	assert.Equal(t, float32(5), tailSum([]float32{1, 2, 3}, 1))
-	assert.Zero(t, tailSum([]float32{1, 2, 3}, 3))
-	assert.Zero(t, tailSum(nil, 2))
-	assert.Equal(t, float32(6), tailSum([]float32{1, 2, 3}, -1))
 }
 
 // Grid charging is refused without a known charge power, see below.

@@ -8,6 +8,7 @@ import {
   isAbsent,
   isTripPlan,
   newTrip,
+  plainTrip,
   planNumberLabel,
   roundToQuarter,
   toLocalInput,
@@ -69,6 +70,13 @@ describe("entries", () => {
     expect(dateParts(new Date(t.start!)).day).toBe(6);
     expect(timeKey(new Date(t.start!))).toBe("07:30");
     expect(timeKey(new Date(t.end!))).toBe("17:30");
+  });
+
+  test("saved without what it comes to", () => {
+    const t = { ...newTrip(now), id: 3, km: 50, arrivalSoc: 30, skipDate: "2026-12-07" };
+    const view = { need: 40, needKnown: true, reserve: 30, goal: 70, skipped: true };
+    const next = { next: { start: t.start!, end: t.end! }, nextDepart: t.start };
+    expect(plainTrip({ ...t, ...view, ...next })).toEqual(t);
   });
 
   test("weekdays make it repeating and none make it single again", () => {

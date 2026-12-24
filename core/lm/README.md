@@ -2011,9 +2011,9 @@ unused:
   2026), the location from the stored tariffs, no request without the setting or
   location, a failed request, the 30 minute interval. No network in the tests, a
   local server answers.
-- `TestSnowAutoDefaultOn`, `TestSnowCoveredStep`, `TestSnowFallEndAndTemp`, `TestSnowCoverByMeasurement`,
-  `TestSnowFreeDisarms`, `TestSnowArmedFromWeather`, `TestSnowCoverByMeasurementCurtailed`: the detection is on without a stored setting
-  (an old `snowAuto` does nothing), the second way on (4 covered quarter hours, armed by snowfall, up to
+- `TestSnowAutoDefaultOn`, `TestSnowStep`, `TestSnowRatios`, `TestSnowFallEndAndTemp`, `TestSnowCoverByMeasurement`,
+  `TestSnowFreeDisarms`, `TestSnowArmedFromWeather`, `TestSnowCoverByMeasurementCurtailed`: the detection is on without a stored setting,
+  the second way on (4 covered quarter hours, armed by snowfall, up to
   +3 °C, under 100 Wh neither counts nor resets, detection off, not while curtailed), the roof reported free by the
   measurement (switch off as well) or by hand, armed from the weather data and kept over a restart.
 - `TestCustomRoutesMatch`: every api route reaches its handler; a new route

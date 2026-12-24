@@ -67,7 +67,7 @@ func (lp *Loadpoint) tripOccurrences(v api.Vehicle, days int) []tripOccurrence {
 	}
 
 	rates := state.rates(name, v, lp.vehicleRange, lp.vehicleSoc, true, now)
-	minSoc := lp.tripMinSoc(v)
+	minSoc := vehicle.Settings(lp.log, v).GetMinSoc()
 
 	var res []tripOccurrence
 	for _, t := range trips {
@@ -93,11 +93,6 @@ func (lp *Loadpoint) tripOccurrences(v api.Vehicle, days int) []tripOccurrence {
 
 	slices.SortStableFunc(res, func(a, b tripOccurrence) int { return a.Depart.Compare(b.Depart) })
 	return res
-}
-
-// tripMinSoc returns the minimum soc of the vehicle
-func (lp *Loadpoint) tripMinSoc(v api.Vehicle) int {
-	return vehicle.Settings(lp.log, v).GetMinSoc()
 }
 
 // tripPlans adds the plans of the vehicle's entries to the plans of evcc and moves

@@ -13,21 +13,21 @@ import (
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/tariff"
+	"github.com/evcc-io/evcc/util"
 	optimizer "github.com/evcc-io/optimizer/client"
 )
 
 const (
 	// a completed slot counts as free when the pv energy is at least this share of the forecast
 	snowClearRatio = 0.7
-	// the switch turns off after this many free slots in a row
-	snowClearSlots = 4
+	// the switch turns off after this many free slots in a row, and the
+	// measurement turns it on after as many covered ones
+	snowSlots = 4
 	// slots with less forecast energy (Wh) say nothing: night, dawn, overcast
 	snowMinForecastWh = 100
 	// a completed slot counts as covered when the pv energy is below this share of the forecast
 	snowCoveredRatio = 0.2
-	// the measurement turns the switch on after this many covered slots in a row
-	snowCoveredSlots = 4
-	// ... at this air temperature in °C or below (last value of the weather data)
+	// the measurement turns the switch on at this air temperature in °C or below (last value of the weather data)
 	snowCoveredMaxTemp = 3.0
 	// the last value of the weather data counts this long
 	snowTempMaxAge = 2 * time.Hour
@@ -50,12 +50,12 @@ type snowState struct {
 	fcCur, fcPrev      float64
 
 	// detection from the weather, see site_snow_auto.go
-	autoOff  bool      // the setting: the detection is off, on by default
-	byAuto   bool      // the switch was turned on by the detection
-	seen     time.Time // end of the last snow slot counted
-	fetchAt  time.Time // last attempt, memory only
-	fetching bool      // an attempt is running, memory only
-	failed   bool      // the last attempt failed, memory only
+	autoOff  bool          // the setting: the detection is off, on by default
+	byAuto   bool          // the switch was turned on by the detection
+	seen     time.Time     // end of the last snow slot counted
+	fetchAt  time.Time     // last attempt, memory only
+	fetching bool          // an attempt is running, memory only
+	weather  util.CauseLog // failed attempts, memory only
 
 	// the measurement as second way on: armed by snowfall at the location until
 	// the roof is reported free (fall after free)
@@ -183,39 +183,17 @@ func (site *Site) snowFree(now time.Time) {
 	settings.SetTime(keys.SnowFree, now)
 }
 
-// snowClearStep rates a completed slot: the new count of free slots in a row
-// and whether the switch turns off. A slot with too little forecast energy
-// leaves the count as it is.
-func snowClearStep(count int, pv, fcst float64) (int, bool) {
+// snowStep rates a completed slot as free or covered (hit): the new count of
+// such slots in a row and whether there are enough to switch. A slot with too
+// little forecast energy leaves the count as it is and never switches.
+func snowStep(count int, fcst float64, hit bool) (int, bool) {
 	if fcst < snowMinForecastWh {
 		return count, false
 	}
-
-	if pv/fcst >= snowClearRatio {
-		count++
-	} else {
-		count = 0
+	if !hit {
+		return 0, false
 	}
-
-	return count, count >= snowClearSlots
-}
-
-// snowCoveredStep rates a completed slot the other way: the new count of
-// covered slots in a row (pv under a fifth of the forecast) and whether the
-// measurement turns the switch on. A slot with too little forecast energy
-// leaves the count as it is.
-func snowCoveredStep(count int, pv, fcst float64) (int, bool) {
-	if fcst < snowMinForecastWh {
-		return count, false
-	}
-
-	if pv/fcst < snowCoveredRatio {
-		count++
-	} else {
-		count = 0
-	}
-
-	return count, count >= snowCoveredSlots
+	return count + 1, count+1 >= snowSlots
 }
 
 // snowSolarForecast is the forecast energy of the running slot for the forecast
@@ -324,10 +302,10 @@ func (site *Site) updateSnowCover(now time.Time) {
 		return
 	}
 
-	count, free := snowClearStep(count, pv, fcst)
+	count, free := snowStep(count, fcst, pv/fcst >= snowClearRatio)
 	covered := false
 	if !site.snowCurtailed() {
-		low, covered = snowCoveredStep(low, pv, fcst)
+		low, covered = snowStep(low, fcst, pv/fcst < snowCoveredRatio)
 	}
 
 	s.mu.Lock()

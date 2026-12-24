@@ -1,7 +1,7 @@
 // Custom extension: absences and trips of a vehicle, see components/ChargingPlans/TripsSettings.vue
 // and core/lm/README.md (absences and trips).
 
-import type { LmTrip, LmTripSource, LmTripWindow } from "@/types/evcc-lm";
+import type { LmTrip, LmTripSource, LmTripView, LmTripWindow } from "@/types/evcc-lm";
 import { dateParts, dayKey, fromKeys, fromParts, timeKey } from "@/utils/time";
 
 export const OCCASIONS = ["work", "shopping", "leisure", "trip", "other"] as const;
@@ -62,6 +62,13 @@ export function newTrip(now: Date): LmTrip {
     end: end.toISOString(),
     roundTrip: true,
   };
+}
+
+/** The entry as saved, without what it comes to. */
+export function plainTrip(trip: LmTripView): LmTrip {
+  const { need, needKnown, reserve, goal, next, nextDepart, skipped, ...rest } = trip;
+  void [need, needKnown, reserve, goal, next, nextDepart, skipped];
+  return rest;
 }
 
 /** The entry as it becomes repeating (weekdays chosen) or single (none). */

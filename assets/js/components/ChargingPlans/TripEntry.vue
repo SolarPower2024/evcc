@@ -207,6 +207,7 @@ import {
 	arrivalOptions,
 	fromLocalInput,
 	percentOptions,
+	plainTrip,
 	roundTimeToQuarter,
 	roundToQuarter,
 	toLocalInput,
@@ -214,24 +215,6 @@ import {
 } from "@/utils/lmTrips";
 import type { LmTrip, LmTripView } from "@/types/evcc-lm";
 import type { SelectOption } from "@/types/evcc";
-
-function copyTrip(t: LmTripView): LmTrip {
-	return {
-		id: t.id,
-		occasion: t.occasion,
-		active: t.active,
-		weekdays: t.weekdays,
-		time: t.time,
-		endTime: t.endTime,
-		start: t.start,
-		end: t.end,
-		km: t.km,
-		roundTrip: t.roundTrip,
-		percent: t.percent,
-		arrivalSoc: t.arrivalSoc,
-		skipDate: t.skipDate,
-	};
-}
 
 function kmToDisplay(km?: number): number | undefined {
 	return km ? Math.round(distanceValue(km)) : undefined;
@@ -252,7 +235,7 @@ export default defineComponent({
 	emits: ["updated", "removed", "skip"],
 	data() {
 		return {
-			local: copyTrip(this.trip),
+			local: plainTrip(this.trip),
 			kmInput: kmToDisplay(this.trip.km),
 			arrival: this.trip.arrivalSoc || 0,
 			occasions: OCCASIONS,
@@ -326,7 +309,7 @@ export default defineComponent({
 		trip: {
 			deep: true,
 			handler(next: LmTripView) {
-				this.local = copyTrip(next);
+				this.local = plainTrip(next);
 				this.kmInput = kmToDisplay(next.km);
 				this.arrival = next.arrivalSoc || 0;
 			},

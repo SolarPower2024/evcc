@@ -77,9 +77,8 @@ func (site *Site) applyLmOptimizerInputs(req *optimizer.OptimizationInput, batte
 
 	s := site.lms()
 	s.mu.Lock()
-	s.pending = true
 	s.pendingFloorRaised = false
-	s.pendingPlan = nil
+	s.plan = nil
 	s.mu.Unlock()
 
 	if peakOn && limit > 0 && (req.Grid.PMaxImp == 0 || float32(limit) < req.Grid.PMaxImp) {
@@ -202,10 +201,7 @@ func (site *Site) applyLmBatteryInputs(bat *optimizer.BatteryConfig, req *optimi
 		if i = max(i, firstGoalStep); i >= len(dt) {
 			return
 		}
-		if len(bat.SGoal) != len(dt) {
-			bat.SGoal = make([]float32, len(dt))
-		}
-		bat.SGoal[i] = max(bat.SGoal[i], goal)
+		bat.SGoal = setLevel(bat.SGoal, len(dt), i, goal)
 		plan.grid = append(plan.grid, lmGridGoal{slot: i, level: goal})
 	}
 
@@ -245,7 +241,7 @@ func (site *Site) applyLmBatteryInputs(bat *optimizer.BatteryConfig, req *optimi
 			i := max(slotAfter(dt, max(d, 0)), firstGoalStep)
 			if plan.limit > 0 {
 				if rightAway {
-					if j := plan.chargeSlot(req.TimeSeries, *bat, 0, bat.SInitial, goal, nil); j >= 0 {
+					if _, j := plan.chargeLevels(req.TimeSeries, *bat, 0, bat.SInitial, goal, nil); j >= 0 {
 						i = max(i, j)
 					} else {
 						i = len(dt) - 1
@@ -268,27 +264,14 @@ func (site *Site) applyLmBatteryInputs(bat *optimizer.BatteryConfig, req *optimi
 		bat.SMin = floor
 
 		s.mu.Lock()
-		s.pending, s.pendingFloorRaised = true, true
+		s.pendingFloorRaised = true
 		s.mu.Unlock()
 	}
 	plan.floor0 = bat.SMin
 
 	s.mu.Lock()
-	s.pending, s.pendingPlan = true, &plan
+	s.plan = &plan
 	s.mu.Unlock()
-}
-
-// commitLmOptimizerInputs takes over floorRaised and plan of the request the
-// optimizer just answered, see applyLmOptimizerInputs
-func (site *Site) commitLmOptimizerInputs() {
-	s := site.lms()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.pending {
-		s.floorRaised, s.plan = s.pendingFloorRaised, s.pendingPlan
-		s.pending, s.pendingPlan = false, nil
-	}
 }
 
 // lmForecastLowest keeps the forecast from calling the battery empty when it

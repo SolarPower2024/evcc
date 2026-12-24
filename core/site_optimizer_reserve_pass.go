@@ -16,6 +16,7 @@ import (
 
 	"github.com/evcc-io/evcc/tariff"
 	optimizer "github.com/evcc-io/optimizer/client"
+	"github.com/samber/lo"
 )
 
 // lmGridGoal is grid charging the fork runs: up to level by slot
@@ -35,17 +36,14 @@ type lmPlan struct {
 	controlled bool    // grid charge power set through an entity, trimmed to the room below the limit
 	etaC, etaD float32 // efficiencies
 	grid       []lmGridGoal
-	share      float32 // part of the grid charge power and room this battery takes, 0 is all
+	share      float32 // part of the grid charge power and room this battery takes, above 0
 }
 
 func (site *Site) newLmPlan(bat optimizer.BatteryConfig, share float32) lmPlan {
 	power := site.lmBatteryChargePower()
 	if power <= 0 {
 		// the battery's own maximum is no plant-wide power: it is scaled by share
-		power = float64(bat.CMax)
-		if share > 0 {
-			power /= float64(share)
-		}
+		power = float64(bat.CMax) / float64(share)
 	}
 	return lmPlan{
 		devMin:     bat.SMin,
@@ -55,13 +53,6 @@ func (site *Site) newLmPlan(bat optimizer.BatteryConfig, share float32) lmPlan {
 		etaD:       eta,
 		share:      share,
 	}
-}
-
-func (site *Site) lmPlanInputs() *lmPlan {
-	s := site.lms()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.plan
 }
 
 // at is the value of v in slot i, 0 beyond it
@@ -77,12 +68,8 @@ func at(v []float32, i int) float32 {
 // while the demand exceeds it
 func (p lmPlan) gridCharge(ts optimizer.TimeSeries, bat optimizer.BatteryConfig, i int, ev []float32) float32 {
 	h := float32(ts.Dt[i]) / 3600
-	share := p.share
-	if share <= 0 {
-		share = 1
-	}
 
-	power := p.power * share
+	power := p.power * p.share
 	if bat.CMax > 0 {
 		power = min(power, bat.CMax)
 	}
@@ -91,7 +78,7 @@ func (p lmPlan) gridCharge(ts optimizer.TimeSeries, bat optimizer.BatteryConfig,
 		net := (at(ts.Gt, i) - at(ts.Ft, i) + at(ev, i)) / h
 		switch {
 		case p.controlled:
-			if power = min(power, max(0, p.limit-max(0, net))*share); power < minGridChargePower {
+			if power = min(power, max(0, p.limit-max(0, net))*p.share); power < minGridChargePower {
 				power = 0
 			}
 		case net > p.limit:
@@ -128,13 +115,6 @@ func (p lmPlan) chargeLevels(ts optimizer.TimeSeries, bat optimizer.BatteryConfi
 		levels = append(levels, en)
 	}
 	return nil, -1
-}
-
-// chargeSlot is the slot from which on grid charging from en reaches goal, -1
-// if it never does within the horizon
-func (p lmPlan) chargeSlot(ts optimizer.TimeSeries, bat optimizer.BatteryConfig, from int, en, goal float32, ev []float32) int {
-	_, i := p.chargeLevels(ts, bat, from, en, goal, ev)
-	return i
 }
 
 // capLevels ends charge levels starting at slot from with the goal by slot
@@ -175,9 +155,6 @@ func (p lmPlan) floor(req *optimizer.OptimizationInput, home int, res *optimizer
 	rb := res.Batteries[home]
 	s1 := rb.StateOfCharge
 	n := len(ts.Dt)
-	if len(s1) != n || len(rb.DischargingPower) != n {
-		return nil
-	}
 
 	etaC, etaD := req.EtaC, req.EtaD
 	if etaC <= 0 || etaD <= 0 {
@@ -305,31 +282,12 @@ func lmPlanValid(req optimizer.OptimizationInput, home int, res *optimizer.Optim
 	return true
 }
 
-// tailSum is the sum of v from index from on, 0 where it is shorter
-func tailSum(v []float32, from int) float32 {
-	if from >= len(v) {
-		return 0
-	}
-	return sumOf(v[max(from, 0):])
-}
-
 func sumOf(v []float32) float32 {
 	var res float32
 	for _, x := range v {
 		res += x
 	}
 	return res
-}
-
-// lmHomeBatteries is the number of home batteries in the request
-func lmHomeBatteries(details requestDetails) int {
-	var n int
-	for _, d := range details.BatteryDetails {
-		if d.Type == batteryTypeBattery {
-			n++
-		}
-	}
-	return n
 }
 
 // lmHomeBattery is the index of the only home battery, -1 without exactly one
@@ -466,15 +424,20 @@ func (site *Site) lmOptimizerPasses(client *optimizer.ClientWithResponses, req *
 		return
 	}
 
-	site.commitLmOptimizerInputs()
+	s := site.lms()
+	s.mu.Lock()
+	s.floorRaised = s.pendingFloorRaised
+	plan := s.plan
+	s.mu.Unlock()
 
-	plan := site.lmPlanInputs()
 	home := lmHomeBattery(details, req, res)
 	if plan == nil {
 		return
 	}
 	if home < 0 {
-		site.log.DEBUG.Printf("optimizer: passes skipped, %d home batteries", lmHomeBatteries(details))
+		site.log.DEBUG.Printf("optimizer: passes skipped, %d home batteries", lo.CountBy(details.BatteryDetails, func(d batteryDetail) bool {
+			return d.Type == batteryTypeBattery
+		}))
 		return
 	}
 

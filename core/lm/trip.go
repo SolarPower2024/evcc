@@ -365,11 +365,17 @@ func LearnedKmPerPercent(drives []Drive) (float64, int, bool) {
 		return 0, n, false
 	}
 
-	sort.Float64s(ratios)
+	return Median(ratios), n, true
+}
+
+// Median returns the median of v, which must not be empty
+func Median(v []float64) float64 {
+	s := slices.Sorted(slices.Values(v))
+	n := len(s)
 	if n%2 == 1 {
-		return ratios[n/2], n, true
+		return s[n/2]
 	}
-	return (ratios[n/2-1] + ratios[n/2]) / 2, n, true
+	return (s[n/2-1] + s[n/2]) / 2
 }
 
 // RangeKmPerPercent returns the kilometres per percent the vehicle's range shows

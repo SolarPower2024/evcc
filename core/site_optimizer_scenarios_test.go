@@ -307,13 +307,6 @@ func TestLmOptimizerScenarios(t *testing.T) {
 		}
 	})
 
-	t.Run("peak limit above the circuit is ignored", func(t *testing.T) {
-		set := installation
-		set.limit = 30000
-		r := run(t, winter, 50, set, opts{})
-		assert.Equal(t, float32(20000), r.req.Grid.PMaxImp)
-	})
-
 	// running grid charging reaches the stop soc within the window
 	t.Run("grid charging window", func(t *testing.T) {
 		for _, window := range []float64{1, 3, 6, 12} {
@@ -496,13 +489,6 @@ func TestLmOptimizerScenarios(t *testing.T) {
 		assert.Contains(t, goals, float32(scenarioCapacity*0.4), "stop soc")
 	})
 
-	t.Run("once below the soc", func(t *testing.T) {
-		set := installation
-		set.once = gridChargeOnce{Target: 50}
-		r := run(t, winter, 60, set, opts{})
-		assert.NotContains(t, r.req.Batteries[0].SGoal, float32(scenarioCapacity*0.5), "no one-time target")
-	})
-
 	// negative prices: the battery charges from the grid in them, within the limit
 	t.Run("negative prices", func(t *testing.T) {
 		negative := func(i int) bool { return i >= 40 && i < 52 } // 04:00-07:00
@@ -553,7 +539,7 @@ func TestLmOptimizerScenarios(t *testing.T) {
 		}
 	})
 
-	// vehicles: the circuit budget caps the power, the priority ranks surplus
+	// vehicles: the priority ranks surplus
 	vehicle := func(prio int, cmax float32) optimizerBattery {
 		return optimizerBattery{
 			cfg: optimizer.BatteryConfig{
@@ -563,15 +549,6 @@ func TestLmOptimizerScenarios(t *testing.T) {
 			detail: batteryDetail{Type: batteryTypeVehicle},
 		}
 	}
-
-	t.Run("vehicle within the circuit budget", func(t *testing.T) {
-		day := summer
-		day.extra = func(b *[]optimizerBattery) { *b = append(*b, vehicle(0, 7000)) }
-		r := run(t, day, 50, installation, opts{})
-		for i, wh := range r.res.Batteries[1].ChargingPower {
-			assert.LessOrEqual(t, float64(wh)/900*3600, 7000.0+1, "above the circuit at step %d", i)
-		}
-	})
 
 	t.Run("vehicle priority", func(t *testing.T) {
 		day := summer
@@ -587,16 +564,6 @@ func TestLmOptimizerScenarios(t *testing.T) {
 		}
 		t.Logf("by 16:00: high priority %.0f Wh, low priority %.0f Wh", sum(1), sum(2))
 		assert.Greater(t, sum(1), sum(2), "higher priority gets less surplus")
-	})
-
-	t.Run("charging vehicle (c_active)", func(t *testing.T) {
-		day := summer
-		day.extra = func(b *[]optimizerBattery) {
-			v := vehicle(0, 11000)
-			v.cfg.CActive = true
-			*b = append(*b, v)
-		}
-		run(t, day, 50, installation, opts{})
 	})
 
 	// horizon lengths up to what the installation sends, within evcc's timeout

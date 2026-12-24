@@ -71,12 +71,9 @@ type lmState struct {
 	// site_optimizer_reserve_pass.go
 	plan *lmPlan
 
-	// floorRaised and plan of the request being assembled, taken over by
-	// commitLmOptimizerInputs once the optimizer answered; a failed request keeps
-	// those of the plan still applied
-	pending            bool
+	// floorRaised of the request being assembled, taken over by lmOptimizerPasses
+	// once the optimizer answered; a failed request keeps that of the plan still applied
 	pendingFloorRaised bool
-	pendingPlan        *lmPlan
 
 	// battery identification, see site_battery_ident.go
 	identUse bool
