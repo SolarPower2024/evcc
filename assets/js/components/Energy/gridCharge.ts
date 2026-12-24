@@ -4,11 +4,11 @@
 // flow diagram and in the grid card; the backend takes the part from the flow
 // attribution of the quarter hours. Without a battery or without grid charging
 // nothing changes.
-import api from "@/api";
 import { setAlpha } from "@/colors";
 import { chartColorOf, tagChartColor } from "@/chartColors";
 import type { HistorySeries, HistorySlot } from "./GroupChart.vue";
 import type { Legend } from "../Sessions/types";
+import { loadHistory } from "./loadHistory";
 
 export interface GridChargeBucket {
   start: string;
@@ -37,32 +37,15 @@ export function gridChargeColor(): string {
   return css || FALLBACK_ORANGE;
 }
 
-export async function fetchGridCharge(
-  from: Date,
-  to: Date,
-  aggregate: string
-): Promise<GridChargeBucket[]> {
-  const { data } = await api.get("gridcharge", {
-    params: { from: from.toISOString(), to: to.toISOString(), aggregate },
-  });
-  return data || [];
-}
-
 // The battery part per bucket, empty when it cannot be read (the page then shows the
 // grid as a whole and onError says so).
-export async function loadGridCharge(
+export function loadGridCharge(
   from: Date,
   to: Date,
   aggregate: string,
   onError?: () => void
 ): Promise<GridChargeBucket[]> {
-  try {
-    return await fetchGridCharge(from, to, aggregate);
-  } catch (e) {
-    console.error("Failed to load grid charge", e);
-    onError?.();
-    return [];
-  }
+  return loadHistory("gridcharge", from, to, aggregate, [], onError);
 }
 
 const time = (iso: string) => new Date(iso).getTime();

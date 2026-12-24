@@ -2039,12 +2039,11 @@ unused:
 
 **Feature tests** live next to the code in `core`, `core/lm`, `core/peak`,
 `core/lm/profile`, `core/circuit`, `core/metrics`, `core/loadpoint`, `charger`
-and `server`; many replay logged situations. Two optimizer tests only run
+and `server`; many replay logged situations. One optimizer test only runs
 against a running optimizer: `TestLmOptimizerScenarios` (`OPTIMIZER_URI`)
 solves synthetic days and checks soc bounds, import limit, energy balance and
-goals; `TestLmOptimizerReplay` (`OPTIMIZER_REPLAY`, `OPTIMIZER_URI`) replays a
-recorded request. Without `OPTIMIZER_URI` both are skipped, so a green `ok` of
-`./core/` alone proves nothing about them. The scenarios include the contract
+goals. Without `OPTIMIZER_URI` it is skipped, so a green `ok` of `./core/`
+alone proves nothing about it. The scenarios include the contract
 test of the optimizer rule "a goal binds from step 1, one in step 0 is
 ignored" (`goal_soc_binds_from_step_1`); the weekly check of a new optimizer
 image runs them (`WSLTEST_ENV="OPTIMIZER_URI=http://localhost:<port>"

@@ -11,7 +11,7 @@ import {
   saveChartColor,
 } from "./chartColors";
 import { chartDotColors, chartLegends, overviewChartColor } from "./mixins/chartColorLegend";
-import { importEegColor, importEegLegends } from "./components/Energy/feedInEeg";
+import { importEegLegends, importEegSeries } from "./components/Energy/feedInEeg";
 import { gridChargeLegends, gridChargeSeries } from "./components/Energy/gridCharge";
 import type { HistorySeries } from "./components/Energy/GroupChart.vue";
 import { eegColor } from "./components/Energy/eegSummary";
@@ -164,12 +164,13 @@ describe("legends of the fork", () => {
   });
 
   test("the EEG import in the grid card follows the setting", () => {
-    const standard = importEegColor();
+    const color = () => importEegSeries([], [{ importEeg: 1 }] as never)[0]!.color;
+    const standard = color();
     store.state.chartColors = [{ key: "eeg", color: "#040506" }];
-    expect(importEegColor()).toBe("#040506");
+    expect(color()).toBe("#040506");
     expect(eegColor()).toBe("#040506");
     store.state.chartColors = [];
-    expect(importEegColor()).toBe(standard);
+    expect(color()).toBe(standard);
   });
 });
 

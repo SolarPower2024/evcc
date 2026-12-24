@@ -7,12 +7,12 @@
 // Also the import from the energy community, see core/site_import_eeg.go: a
 // Home Assistant counter shown as a green bar of its own and a legend entry in
 // the grid chart, next to the grid import, never added to it.
-import api from "@/api";
 import { tagChartColor } from "@/chartColors";
 import type { HistorySeries } from "./GroupChart.vue";
 import type { Legend } from "../Sessions/types";
 import type { FlowCost, StatItem } from "./types";
 import { eegColor } from "./eegSummary";
+import { loadHistory } from "./loadHistory";
 
 export interface FeedInSplit {
   start: string;
@@ -40,17 +40,6 @@ const EEG_COUNTERS = ["feedin-eeg", "import-eeg"];
 // the EEG counters are shown in the grid card, not again among the meters
 export function withoutFeedInEeg(meters: HistorySeries[]): HistorySeries[] {
   return meters.filter((s) => !EEG_COUNTERS.includes(s.title));
-}
-
-export async function fetchFeedInSplit(
-  from: Date,
-  to: Date,
-  aggregate: string
-): Promise<FeedInSplit[]> {
-  const { data } = await api.get("feedinsplit", {
-    params: { from: from.toISOString(), to: to.toISOString(), aggregate },
-  });
-  return data || [];
 }
 
 export function feedInSplitTotals(split: FeedInSplit[]): FeedInSplitTotals {
@@ -136,12 +125,6 @@ export function feedInEegExportKey(stats: StatItem[]): string {
   return stats.some((s) => s.key === "gridExport") ? "gridExport" : "gridExportEeg";
 }
 
-// the import from the energy community in its color, the one set for it or the blue of the
-// energy community
-export function importEegColor(): string {
-  return eegColor();
-}
-
 // Colors of series where some have a color of their own: those keep it, the others
 // are graded as upstream does among themselves, as if the others were not there.
 export function ownSeriesColors(
@@ -166,7 +149,7 @@ export function importEegSeries(grid: HistorySeries[], split: FeedInSplit[]): Hi
   const eeg: HistorySeries = {
     title: "EEG",
     group: "grid",
-    color: importEegColor(),
+    color: eegColor(),
     data,
   };
   return [tagChartColor(eeg, "eeg"), ...grid];
@@ -184,7 +167,7 @@ export function importEegLegends(
   const res = [...list];
   res.splice(2, 0, {
     label: t("energy.feedInEeg.eeg"),
-    color: importEegColor(),
+    color: eegColor(),
     value: fmtKWh(totals.importEeg),
     chartColor: "eeg",
   });
@@ -202,11 +185,5 @@ export async function loadFeedInSplit(
   onError?: () => void
 ): Promise<FeedInSplit[]> {
   if (!entity) return [];
-  try {
-    return await fetchFeedInSplit(from, to, aggregate);
-  } catch (e) {
-    console.error("Failed to load feed-in split", e);
-    onError?.();
-    return [];
-  }
+  return loadHistory("feedinsplit", from, to, aggregate, [], onError);
 }

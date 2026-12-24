@@ -75,7 +75,5 @@ export function eegPriceToInput(price: number | null, factor: number): string {
 
 /** Whether the typed price is a number at least 0 (empty is fine, it is no price). */
 export function eegPriceInputValid(input: string | number | null): boolean {
-  if (input === null || input === "") return true;
-  const v = typeof input === "number" ? input : Number(String(input).replace(",", "."));
-  return Number.isFinite(v) && v >= 0;
+  return input === null || input === "" || eegPriceFromInput(input, 1) !== null;
 }

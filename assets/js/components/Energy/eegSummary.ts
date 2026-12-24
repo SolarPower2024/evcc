@@ -2,11 +2,11 @@
 // page, see core/site_eeg.go and core/metrics/eeg_summary_custom.go. The rings
 // and the savings are converted from evcc's flows with what GET /api/eegsummary
 // says. Without a complete pair every function returns what it was given.
-import api from "@/api";
 import colors from "@/colors";
-import { chartColorOf, tagChartColor } from "@/chartColors";
+import { chartColorOf, tagChartColor, taggedChartColor } from "@/chartColors";
 import type { EegState } from "@/types/evcc-lm";
 import { eegActive } from "@/utils/eeg";
+import { loadHistory } from "./loadHistory";
 import { sinkCost } from "./mix";
 import type { ChartFlow, Flow, FlowCost, FlowSource, StatItem } from "./types";
 import type { HistorySeries } from "./GroupChart.vue";
@@ -51,16 +51,15 @@ export async function loadEegSummary(
   onError?: () => void
 ): Promise<EegSummary | null> {
   if (!eegActive(eeg, "import") && !eegActive(eeg, "export")) return null;
-  try {
-    const res = await api.get("eegsummary", {
-      params: { from: from.toISOString(), to: to.toISOString() },
-    });
-    return { ...zero, ...res.data };
-  } catch (e) {
-    console.error("Failed to load eeg summary", e);
-    onError?.();
-    return null;
-  }
+  const res = await loadHistory<Partial<EegSummary> | null>(
+    "eegsummary",
+    from,
+    to,
+    undefined,
+    null,
+    onError
+  );
+  return res && { ...zero, ...res };
 }
 
 /** What counts: a side without a complete pair is left out, null if none is left. */
@@ -169,9 +168,6 @@ export function eegStats(
   });
 }
 
-// the EEG part of the overview's series, found again for the legend
-const overviewEeg = new WeakSet<HistorySeries>();
-
 /**
  * The overview's self-consumption and battery charging (first two series) split into the
  * own pv and the EEG import (blue, as in the rings), a band between the two: each gives up
@@ -208,7 +204,6 @@ export function eegOverview(
       returnEnergy: 0,
     })),
   };
-  overviewEeg.add(eeg);
   tagChartColor(eeg, "eeg");
   return [direct.rest, eeg, charge.rest, ...flow.slice(2)];
 }
@@ -218,10 +213,8 @@ export function eegOverviewPart(flow: HistorySeries[]): {
   flow: HistorySeries[];
   eeg?: HistorySeries;
 } {
-  return {
-    flow: flow.filter((s) => !overviewEeg.has(s)),
-    eeg: flow.find((s) => overviewEeg.has(s)),
-  };
+  const isEeg = (s: HistorySeries) => taggedChartColor(s) === "eeg";
+  return { flow: flow.filter((s) => !isEeg(s)), eeg: flow.find(isEeg) };
 }
 
 // the energy community as a source node of the flow chart (sankey)

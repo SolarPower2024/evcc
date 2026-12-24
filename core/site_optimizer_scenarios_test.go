@@ -3,7 +3,7 @@ package core
 // Scenario tests for the fork's optimizer inputs against a running optimizer:
 // synthetic days (winter, summer, cheap night, negative prices) with the fork's
 // settings applied as in site_optimizer.go, each plan checked for what the
-// inputs promise. Runs only with OPTIMIZER_URI set, like TestLmOptimizerReplay.
+// inputs promise. Runs only with OPTIMIZER_URI set.
 
 import (
 	"context"
