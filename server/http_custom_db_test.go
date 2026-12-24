@@ -68,74 +68,6 @@ func TestCustomDbRoutesNoCollision(t *testing.T) {
 	assert.Len(t, routes, 1+len(customDbRoutes()))
 }
 
-func TestEegPriceRoutes(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, metrics.SetupSchema())
-
-	base := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-	slot := func(n int) time.Time { return base.Add(time.Duration(n) * 15 * time.Minute) }
-
-	for n := range 4 {
-		require.NoError(t, metrics.PersistEegPrices(slot(n), new(float64), nil))
-	}
-
-	r := mux.NewRouter()
-	for _, rt := range customDbRoutes() {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
-
-	call := func(method string, q url.Values) (int, string) {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(method, "/metrics/tariffs/eeg?"+q.Encode(), nil))
-		return w.Code, w.Body.String()
-	}
-	rng := func(from, to int) url.Values {
-		return url.Values{"from": {slot(from).Format(time.RFC3339)}, "to": {slot(to).Format(time.RFC3339)}}
-	}
-	prices := func() map[int64]float64 {
-		var rows []struct {
-			Ts    int64
-			Price float64
-		}
-		require.NoError(t, db.Instance.Table("tariffs_eeg").Find(&rows).Error)
-		res := make(map[int64]float64)
-		for _, r := range rows {
-			res[r.Ts] = r.Price
-		}
-		return res
-	}
-
-	// set slots 1 and 2 only ([from,to))
-	q := rng(1, 3)
-	q.Set("price", "0.082")
-	code, _ := call(http.MethodPut, q)
-	assert.Equal(t, http.StatusOK, code)
-	assert.Equal(t, map[int64]float64{slot(0).Unix(): 0, slot(1).Unix(): 0.082, slot(2).Unix(): 0.082, slot(3).Unix(): 0}, prices())
-
-	// missing bound, no or negative or not finite price
-	for _, q := range []url.Values{
-		{"to": {slot(3).Format(time.RFC3339)}, "price": {"0.1"}},
-		{"from": {slot(1).Format(time.RFC3339)}, "price": {"0.1"}},
-		func() url.Values { q := rng(0, 4); return q }(),
-		func() url.Values { q := rng(0, 4); q.Set("price", "-0.01"); return q }(),
-		func() url.Values { q := rng(0, 4); q.Set("price", "Inf"); return q }(),
-		func() url.Values { q := rng(0, 4); q.Set("price", "NaN"); return q }(),
-	} {
-		code, _ := call(http.MethodPut, q)
-		assert.Equal(t, http.StatusBadRequest, code, q.Encode())
-	}
-	assert.Equal(t, 0.082, prices()[slot(1).Unix()], "rejected requests change nothing")
-
-	code, _ = call(http.MethodDelete, url.Values{"from": {slot(0).Format(time.RFC3339)}})
-	assert.Equal(t, http.StatusBadRequest, code)
-
-	// delete slot 0 and 1
-	code, body := call(http.MethodDelete, rng(0, 2))
-	assert.Equal(t, http.StatusOK, code)
-	assert.JSONEq(t, `{"deleted":2}`, body)
-	assert.Equal(t, map[int64]float64{slot(2).Unix(): 0.082, slot(3).Unix(): 0}, prices())
-}
-
 // TestGapFillRoutesDatabaseError: a failing database is a 500, an invalid range a 400
 func TestGapFillRoutesDatabaseError(t *testing.T) {
 	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
@@ -162,53 +94,6 @@ func TestGapFillRoutesDatabaseError(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		assert.Equal(t, http.StatusInternalServerError, call(method, base, base.AddDate(0, 0, 1)), method+" database error")
 	}
-}
-
-// kind=import sets and deletes the import price, the export price stays; an
-// unknown kind is a 400
-func TestEegPriceRoutesKind(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, metrics.SetupSchema())
-
-	base := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-	price, imp := 0.08, 0.14
-	require.NoError(t, metrics.PersistEegPrices(base, &price, &imp))
-
-	r := mux.NewRouter()
-	for _, rt := range customDbRoutes() {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
-	call := func(method string, extra url.Values) int {
-		q := url.Values{"from": {base.Format(time.RFC3339)}, "to": {base.Add(time.Hour).Format(time.RFC3339)}}
-		for k, v := range extra {
-			q[k] = v
-		}
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(method, "/metrics/tariffs/eeg?"+q.Encode(), nil))
-		return w.Code
-	}
-	row := func() (p, i *float64) {
-		var rows []struct {
-			Price  *float64
-			Import *float64
-		}
-		require.NoError(t, db.Instance.Table("tariffs_eeg").Find(&rows).Error)
-		require.Len(t, rows, 1)
-		return rows[0].Price, rows[0].Import
-	}
-
-	assert.Equal(t, http.StatusOK, call(http.MethodPut, url.Values{"price": {"0.2"}, "kind": {"import"}}))
-	p, i := row()
-	assert.Equal(t, 0.08, *p)
-	assert.Equal(t, 0.2, *i)
-
-	assert.Equal(t, http.StatusBadRequest, call(http.MethodPut, url.Values{"price": {"0.2"}, "kind": {"x"}}))
-	assert.Equal(t, http.StatusBadRequest, call(http.MethodDelete, url.Values{"kind": {"x"}}))
-
-	assert.Equal(t, http.StatusOK, call(http.MethodDelete, url.Values{"kind": {"import"}}))
-	p, i = row()
-	assert.Equal(t, 0.08, *p)
-	assert.Nil(t, i)
 }
 
 // a failing query of the summary is a 500, a bad parameter a 400

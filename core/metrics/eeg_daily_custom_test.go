@@ -67,8 +67,8 @@ func TestEegSummaryDaily(t *testing.T) {
 	require.Equal(t, eegDayKey("{}"), first.Key)
 	require.NoError(t, rollupDays(to.Add(3*time.Hour)))
 
-	// a new price for the second day drops the cached rows from there on along with evcc's
-	_, err = SetEegPrices(from.AddDate(0, 0, 1), from.AddDate(0, 0, 2), 0.25, "import")
+	// a change to the prices of the second day drops the cached rows from there on along with evcc's
+	_, err = DeleteTariffs(from.AddDate(0, 0, 1), from.AddDate(0, 0, 2), "feedin")
 	require.NoError(t, err)
 	require.Equal(t, []int64{from.Unix()}, cached())
 

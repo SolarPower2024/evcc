@@ -9,8 +9,6 @@ package metrics
 
 import (
 	"errors"
-	"math"
-	"strings"
 	"time"
 
 	"github.com/evcc-io/evcc/db"
@@ -225,77 +223,4 @@ func splitImportEeg(res []FeedInSplit, from, to time.Time, aggregate string) err
 			b.ImportEegBattery += bat
 		}
 	})
-}
-
-// ErrInvalidPrice is returned for a price that is not finite or negative
-var ErrInvalidPrice = errors.New("invalid price")
-
-// DeleteEegPrices removes the stored EEG prices of the slots in [from,to). The
-// count is the number of removed rows. Slots without a price count as without
-// revenue in the statistics.
-func DeleteEegPrices(from, to time.Time, kind string) (int64, error) {
-	col, err := eegPriceColumn(kind)
-	if err != nil {
-		return 0, err
-	}
-	if from.IsZero() || to.IsZero() {
-		return 0, errors.New("missing from/to")
-	}
-
-	// the costs per consumer of rolled up days use these prices, writeDays drops them
-	var rows int64
-	err = writeDays(from, to, func(tx *gorm.DB) error {
-		res := tx.Model(new(eegPrice)).
-			Where("ts >= ? AND ts < ? AND "+col+" IS NOT NULL", from.Unix(), to.Unix()).
-			Update(strings.Trim(col, `"`), nil)
-		if res.Error != nil {
-			return res.Error
-		}
-		rows = res.RowsAffected
-
-		// a row without any price is of no use
-		return tx.Where(`ts >= ? AND ts < ? AND price IS NULL AND "import" IS NULL AND battery IS NULL`, from.Unix(), to.Unix()).Delete(new(eegPrice)).Error
-	})
-	return rows, err
-}
-
-// ErrInvalidKind is returned for a price kind other than export, import or battery
-var ErrInvalidKind = errors.New("invalid kind")
-
-// eegPriceColumn maps the kind of a price (export, the default, import or battery) to its column
-func eegPriceColumn(kind string) (string, error) {
-	switch kind {
-	case "", "export":
-		return "price", nil
-	case "import":
-		return `"import"`, nil
-	case "battery":
-		return "battery", nil
-	}
-	return "", ErrInvalidKind
-}
-
-// SetEegPrices sets the price of the stored slots in [from,to). Slots without a
-// row stay without a price. The count is the number of changed rows.
-func SetEegPrices(from, to time.Time, price float64, kind string) (int64, error) {
-	col, err := eegPriceColumn(kind)
-	if err != nil {
-		return 0, err
-	}
-	if from.IsZero() || to.IsZero() {
-		return 0, errors.New("missing from/to")
-	}
-	if math.IsNaN(price) || math.IsInf(price, 0) || price < 0 {
-		return 0, ErrInvalidPrice
-	}
-
-	var rows int64
-	err = writeDays(from, to, func(tx *gorm.DB) error {
-		res := tx.Model(new(eegPrice)).
-			Where("ts >= ? AND ts < ?", from.Unix(), to.Unix()).
-			Update(strings.Trim(col, `"`), price)
-		rows = res.RowsAffected
-		return res.Error
-	})
-	return rows, err
 }

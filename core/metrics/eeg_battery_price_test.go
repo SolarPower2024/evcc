@@ -33,33 +33,6 @@ func TestPersistBatteryPrice(t *testing.T) {
 	require.InDelta(t, 0.05, *res[1].Battery, 1e-9)
 }
 
-// The battery price is fixed and deleted like the others, a row stays while it
-// has a price of any kind.
-func TestEegPricesKindBattery(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, db.Instance.AutoMigrate(new(eegPrice)))
-
-	base := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, PersistBatteryPrice(base, 0.05))
-	require.NoError(t, PersistBatteryPrice(base.Add(15*time.Minute), 0.05))
-	require.NoError(t, PersistEegPrices(base.Add(15*time.Minute), eegPriceOf(0.08), nil))
-	to := base.Add(time.Hour)
-
-	n, err := SetEegPrices(base, to, 0.07, "battery")
-	require.NoError(t, err)
-	require.EqualValues(t, 2, n)
-
-	n, err = DeleteEegPrices(base, to, "battery")
-	require.NoError(t, err)
-	require.EqualValues(t, 2, n)
-
-	var res []eegPrice
-	require.NoError(t, db.Instance.Find(&res).Error)
-	require.Len(t, res, 1, "the row with a price of its own stays, the other goes")
-	require.InDelta(t, 0.08, *res[0].Price, 1e-9)
-	require.Nil(t, res[0].Battery)
-}
-
 // The export of slots without a row of the EEG counter is not counted for an EEG share.
 func TestQueryFeedInSplitExportCounted(t *testing.T) {
 	require.NoError(t, db.NewInstance("sqlite", ":memory:"))

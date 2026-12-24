@@ -904,9 +904,9 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   sessions and the costs of the energy page; evcc's `battery.price` stays as it is.
   `POST /api/eeg` takes it with the pairs, the state `eeg` carries it and its value
   `batteryPrice`. It is read every cycle (`core/site_battery_price.go`); the first
-  value of each slot is stored once in `tariffs_eeg.battery` (`kind=battery` for the
-  fix routes below) and handed to `batStock.discharge` as `batEntity`. Empty, without
-  a value or in slots without a stored one evcc's price counts
+  value of each slot is stored once in `tariffs_eeg.battery` and handed to
+  `batStock.discharge` as `batEntity`. Empty, without a value or in slots without a
+  stored one evcc's price counts
 - charging sessions: evcc prices what the loadpoints draw per cycle from its pv and
   battery shares (`effectivePrice`: grid share × grid tariff, pv share × feed-in
   tariff, battery share × evcc's price of the stored energy). The fork
@@ -930,9 +930,7 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   `costDelta`; each consumer gets its part of the pv of its sink). It stays out
   of the flows of the whole site, because the savings of the summary correct them
   with `costDelta`. The energy from the battery is priced in evcc's flow
-  calculation, see above. Rolled up days
-  hold these costs: `PUT`/`DELETE` on the prices drop the rolled up days of the
-  range and the later ones
+  calculation, see above. Rolled up days hold these costs
 - optimizer (`core/site_optimizer_eeg.go`): the optimizer gets a feed-in price per
   slot (`PE`). With a complete export pair it is the blend of the EEG share of the
   export of that hour of the day over the last 28 days (`QueryFeedInSplit` per
@@ -975,14 +973,6 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
     (`TestEegSummaryDaily`)
 - only counters are used; pv control, load management and peak shaving are
   untouched
-- fix the stored price: the slots are written once, a price entered later does
-  not change them. `DELETE /api/db/metrics/tariffs/eeg?from=<rfc3339>&to=<rfc3339>`
-  removes the prices of the range (slots without a price count as without
-  revenue; a row without any price goes), `PUT /api/db/metrics/tariffs/eeg?from=…&to=…&price=0.082`
-  sets the price (currency per kWh, finite and not negative) of the stored slots in
-  the range; both take `kind=import` for the import price, the default is `export`; slots without a row stay without a price. Both bounds are required,
-  the group needs the admin password or the api key (`ensureDbAuth`), the change
-  cannot be undone: back up first (Configuration, Backup)
 
 On the energy page the summary shows the community (only with a complete pair; the
 EEG import energy counts in every slot of the counter, also before the price was set,
@@ -1833,7 +1823,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `cmd/root.go` | `logstash.CloseFile()` in `runRoot`, `forkUpdateCheck()` | [18](#18-log-file) |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter | [3](#3-switch-devices) |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance` | [4](#4-heater-in-stages) |
-| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth`, `addCustomDbRoutes` (`TestLogFileDownloadNotCompressed`, `TestGapFillRoutes`) | [Rules](#rules), [15](#15-energy-community-eeg), [18](#18-log-file), [24](#24-statistics-gaps) |
+| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth`, `addCustomDbRoutes` (`TestLogFileDownloadNotCompressed`, `TestGapFillRoutes`) | [Rules](#rules), [18](#18-log-file), [24](#24-statistics-gaps) |
 | `assets/js/views/App.vue` | `LoadManagement/GlobalModals.vue` | [8](#8-loads-and-events-in-the-dialog) |
 | `assets/js/views/Battery.vue` | battery cards, profile selection, `priceCardVisible`, `socCardShown`, `chargeSupported` (`gridChargeMode.test.ts`) | [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [12](#12-battery-profiles) |
 | `assets/js/views/Log.vue` | `LogFile/LogFileButton.vue` | [18](#18-log-file) |

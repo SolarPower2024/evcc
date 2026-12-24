@@ -243,36 +243,3 @@ func TestEegFlowPriceInRollup(t *testing.T) {
 	}
 	require.NotZero(t, flowCost(day, Consumer, "a", PV))
 }
-
-// A change to the stored prices of completed days drops their rolled up rows and
-// the later ones, which carry on with the battery stock.
-func TestEegPricesDropRollup(t *testing.T) {
-	for name, change := range map[string]func(from, to time.Time) error{
-		"set": func(from, to time.Time) error {
-			_, err := SetEegPrices(from, to, 0.1, "import")
-			return err
-		},
-		"delete": func(from, to time.Time) error {
-			_, err := DeleteEegPrices(from, to, "import")
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newEegFixture(t)
-			for n := range 2 {
-				f.put(n, eegSlotData{pv: 10, home: 10, grid: val(0.30), feedIn: val(0.08), importPrice: val(0.14)})
-			}
-
-			day := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
-			require.NoError(t, db.Instance.Create(&flowDay{Day: day.Unix(), Data: "{}"}).Error)
-			require.NoError(t, db.Instance.Create(&flowDay{Day: day.AddDate(0, 0, -5).Unix(), Data: "{}"}).Error)
-
-			require.NoError(t, change(day, day.AddDate(0, 0, 1)))
-
-			var flows []flowDay
-			require.NoError(t, db.Instance.Find(&flows).Error)
-			require.Len(t, flows, 1, "only the days before the change stay rolled up")
-			require.Equal(t, day.AddDate(0, 0, -5).Unix(), flows[0].Day)
-		})
-	}
-}
