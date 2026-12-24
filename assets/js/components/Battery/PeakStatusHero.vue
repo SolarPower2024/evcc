@@ -49,9 +49,9 @@ import "@h2d2/shopicons/es/regular/lightning";
 import "@h2d2/shopicons/es/regular/lock";
 import "@h2d2/shopicons/es/regular/powersupply";
 import { defineComponent, type PropType } from "vue";
-import formatter from "@/mixins/formatter";
+import peakFormat from "./peakFormat";
 import type { PeakState, PeakStatus } from "@/types/evcc-lm";
-import { heroText, heroTitle, heroTone, limitsText, makeFmt, miniValues } from "./peakStatus";
+import { heroText, heroTitle, heroTone, limitsText, miniValues } from "./peakStatus";
 
 // the tile at the top of the peak status dialog, see core/site_peak_status.go
 const ICONS: Record<PeakState, string> = {
@@ -69,7 +69,7 @@ const ICONS: Record<PeakState, string> = {
 
 export default defineComponent({
 	name: "PeakStatusHero",
-	mixins: [formatter],
+	mixins: [peakFormat],
 	props: {
 		status: { type: Object as PropType<PeakStatus>, required: true },
 	},
@@ -83,13 +83,6 @@ export default defineComponent({
 		icon(): string {
 			return ICONS[this.state];
 		},
-		fmt() {
-			return makeFmt(
-				(watt: number) => this.fmtW(watt),
-				(percent: number) => this.fmtPercentage(percent),
-				(watt: number) => this.fmtW(watt, this.POWER_UNIT.KW, false)
-			);
-		},
 		title(): string {
 			return heroTitle(this.status, this.tr);
 		},
@@ -101,11 +94,6 @@ export default defineComponent({
 		},
 		limits(): string {
 			return limitsText(this.status, this.tr, this.fmt);
-		},
-	},
-	methods: {
-		tr(key: string, params?: Record<string, unknown>): string {
-			return this.$t(key, params as Record<string, string>);
 		},
 	},
 });

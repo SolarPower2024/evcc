@@ -95,14 +95,14 @@
 import { defineComponent } from "vue";
 import api from "@/api";
 import store from "@/store";
-import formatter from "@/mixins/formatter";
+import peakFormat from "./peakFormat";
 import type { LmEvent, PeakStatus } from "@/types/evcc-lm";
 import GenericModal from "../Helper/GenericModal.vue";
 import PeakStatusHero from "./PeakStatusHero.vue";
 import PeakStatusLoads from "./PeakStatusLoads.vue";
 import PeakStatusEventList from "./PeakStatusEventList.vue";
 import { dialogTitleKey, loadsShown } from "./peakDialog";
-import { actionEvents, detailText, makeFmt, notes, peakEvents, windowInfo } from "./peakStatus";
+import { actionEvents, detailText, notes, peakEvents, windowInfo } from "./peakStatus";
 
 const TICK = 15_000;
 
@@ -113,7 +113,7 @@ const TICK = 15_000;
 export default defineComponent({
 	name: "PeakStatusModal",
 	components: { GenericModal, PeakStatusHero, PeakStatusLoads, PeakStatusEventList },
-	mixins: [formatter],
+	mixins: [peakFormat],
 	data() {
 		return {
 			visible: false,
@@ -132,13 +132,6 @@ export default defineComponent({
 		},
 		showLoads(): boolean {
 			return loadsShown(store.state);
-		},
-		fmt() {
-			return makeFmt(
-				(watt: number) => this.fmtW(watt),
-				(percent: number) => this.fmtPercentage(percent),
-				(watt: number) => this.fmtW(watt, this.POWER_UNIT.KW, false)
-			);
 		},
 		detail(): string {
 			return this.status ? detailText(this.status, this.tr, this.fmt) : "";
@@ -194,9 +187,6 @@ export default defineComponent({
 		clearInterval(this.timer);
 	},
 	methods: {
-		tr(key: string, params?: Record<string, unknown>): string {
-			return this.$t(key, params as Record<string, string>);
-		},
 		async load() {
 			try {
 				const res = await api.get<LmEvent[]>("peakshaving/events");
@@ -219,14 +209,8 @@ export default defineComponent({
 });
 </script>
 
+<style scoped src="./peakDialog.css"></style>
 <style scoped>
-.section-title {
-	font-size: 0.75rem;
-	font-weight: normal;
-	text-transform: uppercase;
-	color: var(--evcc-gray);
-	margin-bottom: 0.35rem;
-}
 .tiles {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -251,25 +235,6 @@ export default defineComponent({
 	min-height: 1.2em;
 	font-size: 0.8rem;
 	color: var(--evcc-gray);
-}
-.pill {
-	display: inline-block;
-	font-size: 0.8rem;
-	padding: 0.15rem 0.6rem;
-	border-radius: 1rem;
-	white-space: normal;
-}
-.pill-plain {
-	color: var(--evcc-gray);
-	background: var(--bs-secondary-bg);
-}
-.pill-ok {
-	color: var(--bs-success-text-emphasis);
-	background: var(--bs-success-bg-subtle);
-}
-.pill-bad {
-	color: var(--bs-danger-text-emphasis);
-	background: var(--bs-danger-bg-subtle);
 }
 .bar {
 	position: relative;

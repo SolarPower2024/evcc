@@ -46,12 +46,7 @@ export default {
 		BatteryIdentForm,
 	},
 	data() {
-		return { openGroups: {} };
-	},
-	computed: {
-		groups() {
-			return GROUPS;
-		},
+		return { groups: GROUPS, openGroups: {} };
 	},
 	methods: {
 		open() {

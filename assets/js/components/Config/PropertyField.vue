@@ -95,6 +95,7 @@
 		:id="id"
 		v-model="value"
 		:currency="currency"
+		data-testid="gridfee-zones"
 	/>
 	<PropertyZonesField
 		v-else-if="zones"

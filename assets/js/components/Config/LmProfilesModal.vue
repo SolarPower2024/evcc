@@ -306,20 +306,8 @@ export default {
 			this.error = "";
 		},
 		valueCount(p) {
-			const keys = [
-				"gridCharge",
-				"gridChargeStart",
-				"gridChargeStop",
-				"prioritySoc",
-				"bufferSoc",
-				"bufferStartSoc",
-				"dischargeControl",
-				"peakShaving",
-				"peakReserve",
-				"peakLimit",
-			];
 			return (
-				keys.filter((k) => p[k] !== undefined && p[k] !== null).length +
+				this.fieldKeys.filter((k) => p[k] !== undefined && p[k] !== null).length +
 				Object.keys(p.solarShare || {}).length
 			);
 		},
@@ -466,11 +454,6 @@ export default {
 </script>
 
 <style scoped>
-.container {
-	margin-left: calc(var(--bs-gutter-x) * -0.5);
-	margin-right: calc(var(--bs-gutter-x) * -0.5);
-	padding-right: 0;
-}
 .group {
 	border-top: 1px solid var(--bs-border-color);
 }

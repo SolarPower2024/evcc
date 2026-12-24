@@ -43,27 +43,17 @@
 			</div>
 			<p class="small evcc-gray">{{ $t("config.batteryident.useHelp") }}</p>
 
-			<div class="mt-4 d-flex justify-content-end">
-				<button
-					type="submit"
-					class="btn btn-primary flex-grow-1 flex-sm-grow-0 px-4"
-					data-testid="batteryident-save"
-					:disabled="saving || use === initialUse"
-				>
-					<span
-						v-if="saving"
-						class="spinner-border spinner-border-sm"
-						role="status"
-						aria-hidden="true"
-					></span>
-					{{ $t("config.general.save") }}
-				</button>
-			</div>
+			<SaveFooter
+				:saving="saving"
+				:disabled="use === initialUse"
+				testid="batteryident-save"
+			/>
 		</form>
 	</div>
 </template>
 
 <script>
+import SaveFooter from "./SaveFooter.vue";
 import formatter from "@/mixins/formatter";
 import store from "@/store";
 import api from "@/api";
@@ -75,6 +65,7 @@ const MIN_RUNS = 3;
 
 export default {
 	name: "BatteryIdentForm",
+	components: { SaveFooter },
 	mixins: [formatter],
 	emits: ["changed"],
 	data() {
@@ -125,10 +116,3 @@ export default {
 	},
 };
 </script>
-<style scoped>
-.container {
-	margin-left: calc(var(--bs-gutter-x) * -0.5);
-	margin-right: calc(var(--bs-gutter-x) * -0.5);
-	padding-right: 0;
-}
-</style>

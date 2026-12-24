@@ -12,13 +12,12 @@
 			></template>
 			<template #tags>
 				<div class="tags" data-testid="batterysettings-summary">
-					<div v-for="row in summary" :key="row.key" class="d-flex gap-2 overflow-hidden">
-						<div class="label flex-grow-1 text-truncate">{{ row.label }}</div>
-						<div
-							class="value text-truncate"
-							:data-testid="`batterysettings-${row.key}`"
-						>
-							{{ row.value }}
+					<div class="d-flex gap-2 overflow-hidden">
+						<div class="label flex-grow-1 text-truncate">
+							{{ $t("config.batterysettings.gridChargeMode") }}
+						</div>
+						<div class="value text-truncate" data-testid="batterysettings-mode">
+							{{ $t(`config.batterysettings.mode.${mode}`) }}
 						</div>
 					</div>
 				</div>
@@ -26,48 +25,14 @@
 		</DeviceCard>
 
 		<DeviceCard
-			:title="$t('config.lmpriorities.entryLabel')"
+			v-for="[name, icon] in tiles"
+			:key="name"
+			:title="$t(`config.${name}.entryLabel`)"
 			editable
-			data-testid="lmpriorities-entry"
-			@edit="openModal('lmpriorities')"
+			:data-testid="`${name}-entry`"
+			@edit="openModal(name)"
 		>
-			<template #icon><shopicon-regular-checklist></shopicon-regular-checklist></template>
-		</DeviceCard>
-
-		<DeviceCard
-			:title="$t('config.lmshedguard.entryLabel')"
-			editable
-			data-testid="lmshedguard-entry"
-			@edit="openModal('lmshedguard')"
-		>
-			<template #icon><shopicon-regular-shield></shopicon-regular-shield></template>
-		</DeviceCard>
-
-		<DeviceCard
-			:title="$t('config.peakshaving.entryLabel')"
-			editable
-			data-testid="peakshaving-entry"
-			@edit="openModal('peakshaving')"
-		>
-			<template #icon><shopicon-regular-lightning></shopicon-regular-lightning></template>
-		</DeviceCard>
-
-		<DeviceCard
-			:title="$t('config.lmprofiles.entryLabel')"
-			editable
-			data-testid="lmprofiles-entry"
-			@edit="openModal('lmprofiles')"
-		>
-			<template #icon><shopicon-regular-cloudsun></shopicon-regular-cloudsun></template>
-		</DeviceCard>
-
-		<DeviceCard
-			:title="$t('config.lmadvanced.entryLabel')"
-			editable
-			data-testid="lmadvanced-entry"
-			@edit="openModal('lmadvanced')"
-		>
-			<template #icon><shopicon-regular-settings></shopicon-regular-settings></template>
+			<template #icon><component :is="`shopicon-regular-${icon}`"></component></template>
 		</DeviceCard>
 	</div>
 </template>
@@ -90,20 +55,26 @@ import { gridChargeMode } from "@/utils/gridChargeMode";
 // LmPrioritiesModal, LmShedGuardModal, PeakShavingModal, LmProfilesModal and
 // LmAdvancedModal. The
 // switches, the peak limit and the soc values live on the battery page.
+
+// dialog and icon of the tiles after the battery's
+const TILES = [
+	["lmpriorities", "checklist"],
+	["lmshedguard", "shield"],
+	["peakshaving", "lightning"],
+	["lmprofiles", "cloudsun"],
+	["lmadvanced", "settings"],
+];
+
 export default defineComponent({
 	name: "PeakShavingConfig",
 	components: { DeviceCard },
+	data() {
+		return { tiles: TILES };
+	},
 	computed: {
 		// the battery card shows what grid charging goes by
-		summary(): { key: string; label: string; value: string }[] {
-			const mode = gridChargeMode(store.state.batteryGridChargeMode);
-			return [
-				{
-					key: "mode",
-					label: this.$t("config.batterysettings.gridChargeMode"),
-					value: this.$t(`config.batterysettings.mode.${mode}`),
-				},
-			];
+		mode() {
+			return gridChargeMode(store.state.batteryGridChargeMode);
 		},
 		// an entity needs a known charge power, grid charging stays off without it
 		chargePowerMissing(): boolean {

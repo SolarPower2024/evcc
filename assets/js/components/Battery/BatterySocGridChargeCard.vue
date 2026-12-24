@@ -28,7 +28,7 @@
 						:selected="selectedStart"
 						:label="fmtSoc(selectedStart)"
 						nowrap
-						@change="changeStart"
+						@change="changeSoc('start', $event)"
 					/>
 				</template>
 				<template #stop>
@@ -38,7 +38,7 @@
 						:selected="selectedStop"
 						:label="fmtSoc(selectedStop)"
 						nowrap
-						@change="changeStop"
+						@change="changeSoc('stop', $event)"
 					/>
 				</template>
 			</i18n-t>
@@ -108,8 +108,8 @@ export default defineComponent({
 	},
 	data() {
 		return {
-			selectedStart: 20,
-			selectedStop: 80,
+			selectedStart: this.startSoc,
+			selectedStop: this.stopSoc,
 			error: "",
 		};
 	},
@@ -169,17 +169,11 @@ export default defineComponent({
 		},
 	},
 	watch: {
-		startSoc: {
-			handler(soc) {
-				this.selectedStart = soc;
-			},
-			immediate: true,
+		startSoc(soc: number) {
+			this.selectedStart = soc;
 		},
-		stopSoc: {
-			handler(soc) {
-				this.selectedStop = soc;
-			},
-			immediate: true,
+		stopSoc(soc: number) {
+			this.selectedStop = soc;
 		},
 	},
 	methods: {
@@ -194,28 +188,16 @@ export default defineComponent({
 				console.error(err);
 			}
 		},
-		async changeStart($event: Event) {
+		async changeSoc(which: "start" | "stop", $event: Event) {
+			const key = which === "start" ? "selectedStart" : "selectedStop";
 			const soc = parseInt(($event.target as HTMLInputElement).value, 10);
-			const previous = this.selectedStart;
-			this.selectedStart = soc;
+			const previous = this[key];
+			this[key] = soc;
 			this.error = "";
 			try {
-				await api.post(`batterysocgridchargestart/${encodeURIComponent(soc)}`);
+				await api.post(`batterysocgridcharge${which}/${encodeURIComponent(soc)}`);
 			} catch (err: any) {
-				this.selectedStart = previous;
-				this.error = this.apiError(err);
-				console.error(err);
-			}
-		},
-		async changeStop($event: Event) {
-			const soc = parseInt(($event.target as HTMLInputElement).value, 10);
-			const previous = this.selectedStop;
-			this.selectedStop = soc;
-			this.error = "";
-			try {
-				await api.post(`batterysocgridchargestop/${encodeURIComponent(soc)}`);
-			} catch (err: any) {
-				this.selectedStop = previous;
+				this[key] = previous;
 				this.error = this.apiError(err);
 				console.error(err);
 			}

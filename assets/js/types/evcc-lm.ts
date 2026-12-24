@@ -275,7 +275,6 @@ export interface LmState {
   peakShavingWindowEnd?: string;
   /** Where the window's energy comes from. */
   peakShavingSource?: "circuit" | "meter" | "power";
-  /** Home Assistant grid import counter, used when the grid meter has none. */
   /** Monthly peak statistics, newest first. */
   peakMonths?: PeakMonth[];
   /** Capacity tariff with each month's cost with and without the battery, a zero price is off. */

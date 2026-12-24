@@ -31,35 +31,14 @@
 				</DragDropItem>
 			</DragDropList>
 
-			<div class="mt-4 d-flex justify-content-between gap-2 flex-column flex-sm-row">
-				<button
-					type="button"
-					class="btn btn-link text-muted btn-cancel"
-					data-bs-dismiss="modal"
-				>
-					{{ $t("config.general.cancel") }}
-				</button>
-
-				<button
-					type="submit"
-					class="btn btn-primary order-1 order-sm-2 flex-grow-1 flex-sm-grow-0 px-4"
-					:disabled="saving || !changed.length"
-				>
-					<span
-						v-if="saving"
-						class="spinner-border spinner-border-sm"
-						role="status"
-						aria-hidden="true"
-					></span>
-					{{ $t("config.general.save") }}
-				</button>
-			</div>
+			<SaveFooter cancel :saving="saving" :disabled="!changed.length" />
 		</form>
 	</GenericModal>
 </template>
 
 <script>
 import GenericModal from "../Helper/GenericModal.vue";
+import SaveFooter from "./SaveFooter.vue";
 import DragDropList from "@/components/Helper/DragDropList.vue";
 import DragDropItem from "@/components/Helper/DragDropItem.vue";
 import store from "@/store";
@@ -70,7 +49,7 @@ import { orderPriorities } from "@/utils/lmPriorityOrder";
 // shed first. Unlike the loadpoints' own settings, these take effect immediately.
 export default {
 	name: "LmPrioritiesModal",
-	components: { DragDropList, DragDropItem, GenericModal },
+	components: { DragDropList, DragDropItem, GenericModal, SaveFooter },
 	emits: ["changed"],
 	data() {
 		return {
@@ -145,10 +124,3 @@ export default {
 	},
 };
 </script>
-<style scoped>
-.container {
-	margin-left: calc(var(--bs-gutter-x) * -0.5);
-	margin-right: calc(var(--bs-gutter-x) * -0.5);
-	padding-right: 0;
-}
-</style>

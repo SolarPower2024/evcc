@@ -96,31 +96,11 @@
 				</div>
 			</section>
 
-			<div class="mt-4 d-flex justify-content-between gap-2 flex-column flex-sm-row">
-				<button
-					type="button"
-					class="btn btn-link text-muted btn-cancel"
-					data-bs-dismiss="modal"
-				>
-					{{ $t("config.general.cancel") }}
-				</button>
-
-				<button
-					type="submit"
-					class="btn btn-primary order-1 order-sm-2 flex-grow-1 flex-sm-grow-0 px-4"
-					:disabled="
-						saving || (!changed.length && !percentileChanged && !exportForecastChanged)
-					"
-				>
-					<span
-						v-if="saving"
-						class="spinner-border spinner-border-sm"
-						role="status"
-						aria-hidden="true"
-					></span>
-					{{ $t("config.general.save") }}
-				</button>
-			</div>
+			<SaveFooter
+				cancel
+				:saving="saving"
+				:disabled="!changed.length && !percentileChanged && !exportForecastChanged"
+			/>
 		</form>
 	</GenericModal>
 </template>
@@ -128,6 +108,7 @@
 <script>
 import GenericModal from "../Helper/GenericModal.vue";
 import FormRow from "./FormRow.vue";
+import SaveFooter from "./SaveFooter.vue";
 import DropdownIcon from "../MaterialIcon/Dropdown.vue";
 import store from "@/store";
 import api from "@/api";
@@ -135,27 +116,12 @@ import api from "@/api";
 // Ranges as checked by the server, see core/site_lm_advanced.go. The inputs have
 // no min, max or step: the browser would block the submit without a message.
 // group: the section of the dialog, see GROUPS.
+// all of them whole numbers
 const FIELDS = [
-	{ name: "timeout", group: "lm", unit: "min", min: 1, max: 60, integer: true, default: 10 },
-	{ name: "peakFreeze", group: "peak", unit: "min", min: 1, max: 14, integer: true, default: 12 },
-	{
-		name: "holdOff",
-		group: "gridCharge",
-		unit: "min",
-		min: 1,
-		max: 60,
-		integer: true,
-		default: 5,
-	},
-	{
-		name: "gridChargeWindow",
-		group: "gridCharge",
-		unit: "h",
-		min: 1,
-		max: 24,
-		integer: true,
-		default: 3,
-	},
+	{ name: "timeout", group: "lm", unit: "min", min: 1, max: 60, default: 10 },
+	{ name: "peakFreeze", group: "peak", unit: "min", min: 1, max: 14, default: 12 },
+	{ name: "holdOff", group: "gridCharge", unit: "min", min: 1, max: 60, default: 5 },
+	{ name: "gridChargeWindow", group: "gridCharge", unit: "h", min: 1, max: 24, default: 3 },
 ];
 
 const GROUPS = ["lm", "peak", "gridCharge", "optimizer"];
@@ -164,7 +130,7 @@ const GROUPS = ["lm", "peak", "gridCharge", "optimizer"];
 // dialog shows the values in effect.
 export default {
 	name: "LmAdvancedModal",
-	components: { DropdownIcon, FormRow, GenericModal },
+	components: { DropdownIcon, FormRow, GenericModal, SaveFooter },
 	emits: ["changed"],
 	data() {
 		return {
@@ -177,13 +143,11 @@ export default {
 			exportForecast: "",
 			initialExportForecast: "",
 			exportForecastError: "",
+			groups: GROUPS,
 			openGroups: {},
 		};
 	},
 	computed: {
-		groups() {
-			return GROUPS;
-		},
 		percentiles() {
 			// upstream profilePercentile in %, 0 = average
 			const res = [0, 60, 70, 80, 90];
@@ -226,13 +190,7 @@ export default {
 		invalidField() {
 			return FIELDS.find((f) => {
 				const v = this.values[f.name];
-				return (
-					typeof v !== "number" ||
-					Number.isNaN(v) ||
-					v < f.min ||
-					v > f.max ||
-					(f.integer && !Number.isInteger(v))
-				);
+				return !Number.isInteger(v) || v < f.min || v > f.max;
 			});
 		},
 		async save() {
@@ -311,10 +269,5 @@ export default {
 }
 .iconUp {
 	transform: rotate(-180deg);
-}
-.container {
-	margin-left: calc(var(--bs-gutter-x) * -0.5);
-	margin-right: calc(var(--bs-gutter-x) * -0.5);
-	padding-right: 0;
 }
 </style>

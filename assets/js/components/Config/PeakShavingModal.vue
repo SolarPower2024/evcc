@@ -32,47 +32,19 @@
 			</FormRow>
 
 			<FormRow
-				id="peakShavingProtSwitch"
-				:label="$t('config.peakshaving.protSwitchLabel')"
-				:help="$t('config.peakshaving.protSwitchHelp')"
+				v-for="f in fields"
+				:id="f.name"
+				:key="f.name"
+				:label="$t(`config.peakshaving.${f.text}Label`)"
+				:help="$t(`config.peakshaving.${f.text}Help`)"
 			>
 				<input
-					id="peakShavingProtSwitch"
-					v-model="protSwitch"
+					:id="f.name"
+					v-model="values[f.name]"
 					type="text"
 					class="form-control"
-					:placeholder="placeholder.protSwitch"
-					data-testid="peakshaving-prot-switch"
-				/>
-			</FormRow>
-
-			<FormRow
-				id="peakShavingProtLimit"
-				:label="$t('config.peakshaving.protLimitLabel')"
-				:help="$t('config.peakshaving.protLimitHelp')"
-			>
-				<input
-					id="peakShavingProtLimit"
-					v-model="protLimit"
-					type="text"
-					class="form-control"
-					:placeholder="placeholder.protLimit"
-					data-testid="peakshaving-prot-limit"
-				/>
-			</FormRow>
-
-			<FormRow
-				id="peakShavingProtSoc"
-				:label="$t('config.peakshaving.protSocLabel')"
-				:help="$t('config.peakshaving.protSocHelp')"
-			>
-				<input
-					id="peakShavingProtSoc"
-					v-model="protSoc"
-					type="text"
-					class="form-control"
-					:placeholder="placeholder.protSoc"
-					data-testid="peakshaving-prot-soc"
+					:placeholder="batteryType === 'marstek' ? f.marstek : f.byd"
+					:data-testid="f.testid"
 				/>
 			</FormRow>
 
@@ -109,34 +81,12 @@
 					v-model="windowSwitch"
 					type="text"
 					class="form-control"
-					:placeholder="placeholder.windowSwitch"
+					:placeholder="windowPlaceholder"
 					data-testid="peakshaving-window-switch"
 				/>
 			</FormRow>
 
-			<div class="mt-4 d-flex justify-content-between gap-2 flex-column flex-sm-row">
-				<button
-					type="button"
-					class="btn btn-link text-muted btn-cancel"
-					data-bs-dismiss="modal"
-				>
-					{{ $t("config.general.cancel") }}
-				</button>
-
-				<button
-					type="submit"
-					class="btn btn-primary order-1 order-sm-2 flex-grow-1 flex-sm-grow-0 px-4"
-					:disabled="saving || !changed"
-				>
-					<span
-						v-if="saving"
-						class="spinner-border spinner-border-sm"
-						role="status"
-						aria-hidden="true"
-					></span>
-					{{ $t("config.general.save") }}
-				</button>
-			</div>
+			<SaveFooter cancel :saving="saving" :disabled="!changed" />
 		</form>
 	</GenericModal>
 </template>
@@ -144,8 +94,39 @@
 <script>
 import GenericModal from "../Helper/GenericModal.vue";
 import FormRow from "./FormRow.vue";
+import SaveFooter from "./SaveFooter.vue";
 import store from "@/store";
 import api from "@/api";
+
+// The entities of the controller: name is the key in the state and the input id.
+const FIELDS = [
+	{
+		name: "peakShavingProtSwitch",
+		text: "protSwitch",
+		testid: "peakshaving-prot-switch",
+		route: "peakshavingprotswitch",
+		byd: "switch.evcc_peak_fronius_peak_shaving",
+		marstek: "switch.marstek_venus_system_spitzenlastkappung",
+	},
+	{
+		name: "peakShavingProtLimit",
+		text: "protLimit",
+		testid: "peakshaving-prot-limit",
+		route: "peakshavingprotlimit",
+		byd: "number.evcc_peak_fronius_limit",
+		marstek: "number.marstek_venus_system_spitzenlastkappung_limit",
+	},
+	{
+		name: "peakShavingProtSoc",
+		text: "protSoc",
+		testid: "peakshaving-prot-soc",
+		route: "peakshavingprotsoc",
+		byd: "number.evcc_peak_fronius_soc_threshold",
+		marstek: "number.marstek_venus_system_spitzenlastkappung_soc_schwelle",
+	},
+];
+
+const blankValues = () => Object.fromEntries(FIELDS.map((f) => [f.name, ""]));
 
 // Switch, limit and soc threshold of the peak shaving controller in Home Assistant
 // (Omnibattery for a Marstek, evcc Peak Fronius for a BYD) and the energy sensor
@@ -154,7 +135,7 @@ import api from "@/api";
 // operating controls and live on the battery page.
 export default {
 	name: "PeakShavingModal",
-	components: { FormRow, GenericModal },
+	components: { FormRow, GenericModal, SaveFooter },
 	emits: ["changed"],
 	data() {
 		return {
@@ -162,12 +143,9 @@ export default {
 			error: "",
 			batteryType: "byd",
 			initialBatteryType: "byd",
-			protSwitch: "",
-			initialProtSwitch: "",
-			protLimit: "",
-			initialProtLimit: "",
-			protSoc: "",
-			initialProtSoc: "",
+			fields: FIELDS,
+			values: blankValues(),
+			initial: blankValues(),
 			windowSource: "evcc",
 			initialWindowSource: "evcc",
 			windowSwitch: "",
@@ -179,11 +157,7 @@ export default {
 			return this.batteryType !== this.initialBatteryType;
 		},
 		protChanged() {
-			return (
-				this.protSwitch.trim() !== this.initialProtSwitch ||
-				this.protLimit.trim() !== this.initialProtLimit ||
-				this.protSoc.trim() !== this.initialProtSoc
-			);
+			return FIELDS.some((f) => this.values[f.name].trim() !== this.initial[f.name]);
 		},
 		windowChanged() {
 			return (
@@ -191,21 +165,10 @@ export default {
 				this.windowSwitch.trim() !== this.initialWindowSwitch
 			);
 		},
-		placeholder() {
-			if (this.batteryType === "marstek") {
-				return {
-					protSwitch: "switch.marstek_venus_system_spitzenlastkappung",
-					protLimit: "number.marstek_venus_system_spitzenlastkappung_limit",
-					protSoc: "number.marstek_venus_system_spitzenlastkappung_soc_schwelle",
-					windowSwitch: "switch.omnibattery_peak_window_15min_enabled",
-				};
-			}
-			return {
-				protSwitch: "switch.evcc_peak_fronius_peak_shaving",
-				protLimit: "number.evcc_peak_fronius_limit",
-				protSoc: "number.evcc_peak_fronius_soc_threshold",
-				windowSwitch: "switch.evcc_peak_fronius_window",
-			};
+		windowPlaceholder() {
+			return this.batteryType === "marstek"
+				? "switch.omnibattery_peak_window_15min_enabled"
+				: "switch.evcc_peak_fronius_window";
 		},
 		changed() {
 			return this.batteryTypeChanged || this.protChanged || this.windowChanged;
@@ -217,22 +180,17 @@ export default {
 	},
 	methods: {
 		reset() {
-			const protSwitch = store?.state?.peakShavingProtSwitch || "";
-			const protLimit = store?.state?.peakShavingProtLimit || "";
-			const protSoc = store?.state?.peakShavingProtSoc || "";
+			const values = blankValues();
+			FIELDS.forEach((f) => (values[f.name] = store?.state?.[f.name] || ""));
 			const batteryType = store?.state?.peakShavingBatteryType || "byd";
 			const windowSource = store?.state?.peakShavingWindowSource || "evcc";
 			const windowSwitch = store?.state?.peakShavingWindowSwitch || "";
 			this.saving = false;
 			this.error = "";
+			this.values = { ...values };
+			this.initial = { ...values };
 			this.batteryType = batteryType;
 			this.initialBatteryType = batteryType;
-			this.protSwitch = protSwitch;
-			this.initialProtSwitch = protSwitch;
-			this.protLimit = protLimit;
-			this.initialProtLimit = protLimit;
-			this.protSoc = protSoc;
-			this.initialProtSoc = protSoc;
 			this.windowSource = windowSource;
 			this.initialWindowSource = windowSource;
 			this.windowSwitch = windowSwitch;
@@ -251,10 +209,7 @@ export default {
 		},
 		async save() {
 			// peak shaving cannot run without the three entities of the controller
-			if (
-				store?.state?.peakShaving &&
-				(!this.protSwitch.trim() || !this.protLimit.trim() || !this.protSoc.trim())
-			) {
+			if (store?.state?.peakShaving && FIELDS.some((f) => !this.values[f.name].trim())) {
 				this.error = this.$t("config.peakshaving.protRequired");
 				return;
 			}
@@ -265,22 +220,12 @@ export default {
 			try {
 				// the entities first, the backend checks them; the type only changes
 				// once they are accepted
-				const protSwitch = this.protSwitch.trim();
-				if (protSwitch !== this.initialProtSwitch) {
-					await this.postEntity("peakshavingprotswitch", protSwitch);
-					this.initialProtSwitch = protSwitch;
-				}
-
-				const protLimit = this.protLimit.trim();
-				if (protLimit !== this.initialProtLimit) {
-					await this.postEntity("peakshavingprotlimit", protLimit);
-					this.initialProtLimit = protLimit;
-				}
-
-				const protSoc = this.protSoc.trim();
-				if (protSoc !== this.initialProtSoc) {
-					await this.postEntity("peakshavingprotsoc", protSoc);
-					this.initialProtSoc = protSoc;
+				for (const f of FIELDS) {
+					const entity = this.values[f.name].trim();
+					if (entity !== this.initial[f.name]) {
+						await this.postEntity(f.route, entity);
+						this.initial[f.name] = entity;
+					}
 				}
 
 				const windowSwitch = this.windowSwitch.trim();
@@ -315,10 +260,3 @@ export default {
 	},
 };
 </script>
-<style scoped>
-.container {
-	margin-left: calc(var(--bs-gutter-x) * -0.5);
-	margin-right: calc(var(--bs-gutter-x) * -0.5);
-	padding-right: 0;
-}
-</style>

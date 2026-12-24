@@ -190,7 +190,9 @@
         "tariff/embed.go",
         "tariff/fixed.go",
         "util/templates/defaults.yaml",
-        "assets/js/components/Config/PropertyZoneForm.vue"
+        "assets/js/components/Config/PropertyZoneForm.vue",
+        "assets/js/components/Config/PropertyZonesField.vue",
+        "assets/js/components/Config/PropertyZoneSummary.vue"
       ]
     },
     {

@@ -193,27 +193,20 @@ export default defineComponent({
 			// the switch follows the state from the server, not the click
 			(e.target as HTMLInputElement).checked = this.running;
 			if (on) this.start();
-			else this.cancel();
+			else this.run(() => api.delete("batterygridchargeonce"));
 		},
-		async start() {
+		start() {
+			const path =
+				this.when !== "now"
+					? `batterygridchargeonce/${this.target}/${encodeURIComponent(this.when)}`
+					: `batterygridchargeonce/${this.target}`;
+			return this.run(() => api.post(path));
+		},
+		async run(request: () => Promise<unknown>) {
 			this.busy = true;
 			this.error = "";
 			try {
-				const path =
-					this.when !== "now"
-						? `batterygridchargeonce/${this.target}/${encodeURIComponent(this.when)}`
-						: `batterygridchargeonce/${this.target}`;
-				await api.post(path);
-			} catch (e: any) {
-				this.error = e?.response?.data?.error || e?.message || String(e);
-			}
-			this.busy = false;
-		},
-		async cancel() {
-			this.busy = true;
-			this.error = "";
-			try {
-				await api.delete("batterygridchargeonce");
+				await request();
 			} catch (e: any) {
 				this.error = e?.response?.data?.error || e?.message || String(e);
 			}

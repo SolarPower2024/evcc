@@ -70,27 +70,13 @@
 			{{ setpointText }}
 		</p>
 
-		<div class="mt-4 d-flex justify-content-end">
-			<button
-				type="submit"
-				class="btn btn-primary flex-grow-1 flex-sm-grow-0 px-4"
-				data-testid="gridcharge-save"
-				:disabled="saving || !changed"
-			>
-				<span
-					v-if="saving"
-					class="spinner-border spinner-border-sm"
-					role="status"
-					aria-hidden="true"
-				></span>
-				{{ $t("config.general.save") }}
-			</button>
-		</div>
+		<SaveFooter :saving="saving" :disabled="!changed" testid="gridcharge-save" />
 	</form>
 </template>
 
 <script>
 import FormRow from "./FormRow.vue";
+import SaveFooter from "./SaveFooter.vue";
 import store from "@/store";
 import api from "@/api";
 import formatter from "@/mixins/formatter";
@@ -103,7 +89,7 @@ import { priceLimitIgnored } from "@/utils/optimizerAutomatic";
 // The mode decides whether it goes by soc, by price or both.
 export default {
 	name: "BatteryGridChargeForm",
-	components: { FormRow },
+	components: { FormRow, SaveFooter },
 	mixins: [formatter],
 	emits: ["changed"],
 	data() {
@@ -203,10 +189,3 @@ export default {
 	},
 };
 </script>
-<style scoped>
-.container {
-	margin-left: calc(var(--bs-gutter-x) * -0.5);
-	margin-right: calc(var(--bs-gutter-x) * -0.5);
-	padding-right: 0;
-}
-</style>

@@ -1,42 +1,25 @@
 <template>
 	<div class="row mb-4" data-testid="loadpoint-currents-1p">
 		<FormRow
-			id="loadpointMinCurrent1p"
-			:label="$t('config.loadpoint.minCurrent1pLabel')"
-			class="col-sm-6 mb-sm-0"
+			v-for="([key, id], i) in currents"
+			:id="id"
+			:key="key"
+			:label="$t(`config.loadpoint.${key}Label`)"
+			class="col-sm-6"
+			:class="i ? 'mb-0' : 'mb-sm-0'"
+			:warning="i ? maxCurrent1pWarning : undefined"
 			optional
 		>
 			<div class="d-flex align-items-center gap-2">
 				<PropertyField
-					id="loadpointMinCurrent1p"
-					v-model="values.minCurrent1p"
+					:id="id"
+					v-model="values[key]"
 					type="Float"
 					unit="A"
 					size="w-50 w-sm-100"
 				/>
-				<span v-if="values.minCurrent1p" class="evcc-gray text-nowrap power-hint">
-					≈ {{ fmtPhasePower(values.minCurrent1p, 1) }}
-				</span>
-			</div>
-		</FormRow>
-
-		<FormRow
-			id="loadpointMaxCurrent1p"
-			:label="$t('config.loadpoint.maxCurrent1pLabel')"
-			class="col-sm-6 mb-0"
-			:warning="maxCurrent1pWarning"
-			optional
-		>
-			<div class="d-flex align-items-center gap-2">
-				<PropertyField
-					id="loadpointMaxCurrent1p"
-					v-model="values.maxCurrent1p"
-					type="Float"
-					unit="A"
-					size="w-50 w-sm-100"
-				/>
-				<span v-if="values.maxCurrent1p" class="evcc-gray text-nowrap power-hint">
-					≈ {{ fmtPhasePower(values.maxCurrent1p, 1) }}
+				<span v-if="values[key]" class="evcc-gray text-nowrap power-hint">
+					≈ {{ fmtPhasePower(values[key], 1) }}
 				</span>
 			</div>
 		</FormRow>
@@ -47,30 +30,17 @@
 
 	<div class="row mb-4" data-testid="loadpoint-phase-delays">
 		<FormRow
-			id="loadpointPhaseScale3pDelay"
-			:label="$t('config.loadpoint.phaseScale3pDelayLabel')"
-			class="col-sm-6 mb-sm-0"
+			v-for="([key, id], i) in delays"
+			:id="id"
+			:key="key"
+			:label="$t(`config.loadpoint.${key}Label`)"
+			class="col-sm-6"
+			:class="i ? 'mb-0' : 'mb-sm-0'"
 			optional
 		>
 			<PropertyField
-				id="loadpointPhaseScale3pDelay"
-				v-model="values.phaseScale3pDelay"
-				type="Duration"
-				legacy-duration
-				unit="minute"
-				size="w-50 w-sm-100"
-			/>
-		</FormRow>
-
-		<FormRow
-			id="loadpointPhaseScale1pDelay"
-			:label="$t('config.loadpoint.phaseScale1pDelayLabel')"
-			class="col-sm-6 mb-0"
-			optional
-		>
-			<PropertyField
-				id="loadpointPhaseScale1pDelay"
-				v-model="values.phaseScale1pDelay"
+				:id="id"
+				v-model="values[key]"
 				type="Duration"
 				legacy-duration
 				unit="minute"
@@ -95,6 +65,16 @@ import PropertyField from "./PropertyField.vue";
 import formatter from "@/mixins/formatter";
 import type { ConfigLoadpoint } from "@/types/evcc";
 
+// value and input id of the fields, the second one of a row is the upper one
+const CURRENTS = [
+	["minCurrent1p", "loadpointMinCurrent1p"],
+	["maxCurrent1p", "loadpointMaxCurrent1p"],
+] as const;
+const DELAYS = [
+	["phaseScale3pDelay", "loadpointPhaseScale3pDelay"],
+	["phaseScale1pDelay", "loadpointPhaseScale1pDelay"],
+] as const;
+
 // Custom extension: 1p current limits and phase switching delays in the
 // loadpoint settings, see core/loadpoint_phasecurrents.go. Edits the fields of
 // the loadpoint modal's values in place, like its own fields do.
@@ -104,6 +84,9 @@ export default {
 	mixins: [formatter],
 	props: {
 		values: { type: Object as PropType<ConfigLoadpoint>, required: true },
+	},
+	data() {
+		return { currents: CURRENTS, delays: DELAYS };
 	},
 	computed: {
 		maxCurrent1pWarning() {
@@ -119,13 +102,7 @@ export default {
 
 // emptyUnsetPhaseSwitch shows unset values (0) as empty fields
 export function emptyUnsetPhaseSwitch(values: ConfigLoadpoint) {
-	const keys = [
-		"minCurrent1p",
-		"maxCurrent1p",
-		"phaseScale3pDelay",
-		"phaseScale1pDelay",
-	] as const;
-	for (const key of keys) {
+	for (const [key] of [...CURRENTS, ...DELAYS]) {
 		if (!values[key]) {
 			values[key] = undefined;
 		}

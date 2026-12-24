@@ -20,10 +20,10 @@
 
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
-import formatter from "@/mixins/formatter";
+import peakFormat from "./peakFormat";
 import type { LmEvent } from "@/types/evcc-lm";
 import { dayKey } from "@/utils/time";
-import { eventText, makeFmt } from "./peakStatus";
+import { eventText } from "./peakStatus";
 
 const FEW = 5;
 
@@ -31,7 +31,7 @@ const FEW = 5;
 // five and "more" for the rest (PeakStatusModal.vue)
 export default defineComponent({
 	name: "PeakStatusEventList",
-	mixins: [formatter],
+	mixins: [peakFormat],
 	props: {
 		events: { type: Array as PropType<LmEvent[]>, required: true },
 		title: { type: String, required: true },
@@ -50,18 +50,8 @@ export default defineComponent({
 		shown(): LmEvent[] {
 			return this.all ? this.events : this.events.slice(0, FEW);
 		},
-		fmt() {
-			return makeFmt(
-				(watt: number) => this.fmtW(watt),
-				(percent: number) => this.fmtPercentage(percent),
-				(watt: number) => this.fmtW(watt, this.POWER_UNIT.KW, false)
-			);
-		},
 	},
 	methods: {
-		tr(key: string, params?: Record<string, unknown>): string {
-			return this.$t(key, params as Record<string, string>);
-		},
 		eventTime(e: LmEvent): string {
 			const at = new Date(e.at);
 			const today = dayKey(this.now) === dayKey(at);
@@ -74,14 +64,8 @@ export default defineComponent({
 });
 </script>
 
+<style scoped src="./peakDialog.css"></style>
 <style scoped>
-.section-title {
-	font-size: 0.75rem;
-	font-weight: normal;
-	text-transform: uppercase;
-	color: var(--evcc-gray);
-	margin-bottom: 0.35rem;
-}
 .event {
 	display: grid;
 	grid-template-columns: 5rem minmax(0, 1fr);

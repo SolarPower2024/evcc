@@ -1487,7 +1487,7 @@ feed-in, planner or the other tariff types.
 
 See `templates/definition/tariff/fixed-netz.yaml`, `GridFeeZonesField.vue`,
 `utils/lmGridTariff.ts`; tests `tariff/fixed_netz_test.go`, `TestGridFeeZonesHook`,
-`TestGridFeeTemplateChoice`.
+`TestGridFeeZonesExtend`, `TestGridFeeTemplateChoice`.
 
 ---
 
@@ -1886,7 +1886,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | optimizer | `core/site_optimizer_lm.go`, `core/site_optimizer_gate.go`, `core/site_optimizer_reserve_pass.go`, `core/site_optimizer_soc_pass.go`, `core/site_lm_export_forecast.go`, `tariff/homeassistant_forecast.go`, `templates/definition/tariff/homeassistant-forecast.yaml` |
 | api, keys | `core/site/api_custom.go`, `server/http_custom.go`, `core/keys/site_custom.go` |
 | chart colors | `ui/colors_chart.go`, `server/http_custom_chartcolors.go`, `core/site_chartcolors.go`, `assets/js/chartColors.ts`, `assets/js/mixins/chartColorLegend.ts` |
-| ui | `assets/js/types/evcc-lm.ts`, `assets/js/utils/lmPriorityOrder.ts`, `assets/js/utils/socSteps.ts`, `assets/js/utils/gridChargeMode.ts`, `assets/js/utils/optimizerAutomatic.ts`, `assets/js/components/LoadManagement/`, the battery cards in `assets/js/components/Battery/` (`PeakStatusModal`, `PeakStatusHero`, `PeakStatusLoads`, `peakStatus.ts`, `peakDialog.ts`, `BatterySocGridChargeCard`, `BatteryGridChargeOnce`, `BatteryGridChargeOnceCard`, `BatteryPeakShavingCard`, `BatteryProfileCard`, `ProfileIcon`), `components/Optimize/EegFeedInNote`, the config components in `assets/js/components/Config/` (`PeakShavingConfig`, `LmConfigModals` and its dialogs, `BatteryConfigModal` with `BatteryGridChargeForm`, `BatteryIdentForm`, `EegCard`, `EegModal`, `PhaseSwitchFields`, `DebugModal`) |
+| ui | `assets/js/types/evcc-lm.ts`, `assets/js/utils/lmPriorityOrder.ts`, `assets/js/utils/socSteps.ts`, `assets/js/utils/gridChargeMode.ts`, `assets/js/utils/optimizerAutomatic.ts`, `assets/js/components/LoadManagement/`, the battery cards in `assets/js/components/Battery/` (`PeakStatusModal`, `PeakStatusHero`, `PeakStatusLoads`, `peakStatus.ts`, `peakDialog.ts`, `BatterySocGridChargeCard`, `BatteryGridChargeOnce`, `BatteryGridChargeOnceCard`, `BatteryPeakShavingCard`, `BatteryProfileCard`, `ProfileIcon`, `peakFormat.ts`, `peakDialog.css`), `components/Optimize/EegFeedInNote`, the config components in `assets/js/components/Config/` (`PeakShavingConfig`, `LmConfigModals` and its dialogs, `BatteryConfigModal` with `BatteryGridChargeForm`, `BatteryIdentForm`, `EegCard`, `EegModal`, `PhaseSwitchFields`, `DebugModal`, `SaveFooter`) |
 | build | `.github/workflows/custom-image.yml` |
 | start page | `.github/README.md` (GitHub shows it instead of the evcc `README.md`; its feature list follows part 1) |
 
@@ -1926,6 +1926,7 @@ tariff template; 16 plans with it only when it is the planner tariff).
 | `optimizerRequest`: `Ft` per slot, `PMaxImp` of the circuit, batteries moved in after the hook | 16, 19 | the series the fork changes are built before it | `TestForkOptimizerRequestOrder`, `TestSnowCoverOptimizerInput` |
 | optimizer: a goal binds from step 1 | 10, 16 | goals are set from step 1 | `TestLmOptimizerScenarios` (only with optimizer) |
 | `tariffs.Planner`, `currentRates` | 16 | planner tariff types, rates as evcc reads them | `site_optimizer_lm_test.go` |
+| zones field and zone summary of the config ui (`PropertyZonesField.vue`, `PropertyZoneSummary.vue`) | 20 | the grid fee components extend them: template and methods of the field, template and constraint text of the summary, `formattedPrice` as the shown value | `TestGridFeeZonesExtend` |
 | circuits (`config.Circuits`, `GetParent`, `GetMaxPower`, `GetMaxCurrent`) | 1, 2, 7, 11, 16 | the tree and its limits as evcc configures them | `site_lm*_test.go`, `site_peak_circuit_test.go` |
 | `MaxActivePhases`, `GetCircuit` of the loadpoint | 9, 16 | phases and circuit of a loadpoint | `loadpoint_phases_test.go` |
 | `homeassistant` connection of the add-on | 11, 16 (export forecast) | reads and writes states through it | local server tests |

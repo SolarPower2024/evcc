@@ -47,6 +47,29 @@ func TestGridFeeZonesHook(t *testing.T) {
 	}
 }
 
+// TestGridFeeZonesExtend pins what the grid fee components take over from evcc's
+// zone field and summary by extending them
+func TestGridFeeZonesExtend(t *testing.T) {
+	field := readRepoFile(t, "assets/js/components/Config/PropertyZonesField.vue")
+	for _, s := range []string{"<PropertyZoneForm", "<PropertyZoneSummary", "v-for=\"(zone, index) in modelValue\"", "editIndex", "@click=\"addZone\"", "removeZone(index: number)", "startEdit(index: number)", "@cancel=\"cancelEdit\"", "data-testid=\"property-zone\"", "components: { PropertyZoneSummary, PropertyZoneForm }"} {
+		assert.Contains(t, field, s, "evcc's zones field")
+	}
+
+	summary := readRepoFile(t, "assets/js/components/Config/PropertyZoneSummary.vue")
+	for _, s := range []string{"{{ formattedPrice }}", "formattedConstraints()", "currency: {", "zone: {"} {
+		assert.Contains(t, summary, s, "evcc's zone summary")
+	}
+
+	// extending needs the options api
+	assert.NotContains(t, field, "<script setup")
+	assert.NotContains(t, summary, "<script setup")
+
+	// the ui checks find the fork's field by the test id on the hook
+	assert.Contains(t, readRepoFile(t, "assets/js/components/Config/PropertyField.vue"), `data-testid="gridfee-zones"`)
+	assert.Contains(t, readRepoFile(t, "assets/js/components/Config/GridFeeZonesField.vue"), "extends: PropertyZonesField")
+	assert.Contains(t, readRepoFile(t, "assets/js/components/Config/GridFeeZoneSummary.vue"), "extends: PropertyZoneSummary")
+}
+
 // TestGridFeeI18n keeps the fork's texts in both languages
 func TestGridFeeI18n(t *testing.T) {
 	for _, lang := range []string{"de", "en"} {
