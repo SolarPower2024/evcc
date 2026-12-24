@@ -80,7 +80,7 @@ func TestResetMonthPeak(t *testing.T) {
 	assert.Equal(t, 8000.0, site.GetGridPeakTarget(), "evcc's limit again")
 	assert.Equal(t, 8000.0, site.GetPeakShavingLimit(), "the battery's limit with it")
 
-	// the statistics and the tariff card keep the real peak
+	// the statistics keep the real peak
 	m := site.custom.peak.months[0]
 	assert.Equal(t, 12000.0, m.Peak)
 	assert.Equal(t, 12000.0, m.Demand)

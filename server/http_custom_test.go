@@ -136,7 +136,6 @@ var customRouteSamples = map[string]string{
 	"gapfillauto":                   "/gapfillauto/true",
 	"peakshaving":                   "/peakshaving/false",
 	"peakshavinglimit":              "/peakshavinglimit/7000",
-	"peaktariff":                    "/peaktariff/price/40",
 	"peakshavingreserve":            "/peakshavingreserve/40",
 	"peakshavingbatterytype":        "/peakshavingbatterytype/marstek",
 	"peakshavingprotswitch":         "/peakshavingprotswitch/switch.marstek_venus_system_spitzenlastkappung",

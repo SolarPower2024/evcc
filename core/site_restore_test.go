@@ -33,7 +33,6 @@ func TestRestoreUnreadableJson(t *testing.T) {
 		keys.LmAdvanced:            (*Site).restoreLmAdvanced,
 		keys.LmProfiles:            (*Site).restoreLmProfiles,
 		keys.PeakMonths:            (*Site).restorePeakMonths,
-		keys.PeakTariff:            (*Site).restorePeakTariff,
 		keys.LmShedProtected:       (*Site).restoreLmGuard,
 		keys.BatteryGridChargeOnce: (*Site).restoreGridChargeOnce,
 	}
@@ -63,7 +62,6 @@ func TestRestoreFreshDatabase(t *testing.T) {
 
 	site.restoreLmSettings()
 	site.restorePeakMonths()
-	site.restorePeakTariff()
 	site.restoreLmProfiles()
 
 	assert.NotContains(t, buf.String(), "ERROR")
@@ -76,17 +74,18 @@ func TestRestoreFreshDatabase(t *testing.T) {
 // replaces the key and leaves the copy
 func TestRestoreLaterSaveKeepsInvalidCopy(t *testing.T) {
 	site, _ := restoreTestSite(t)
-	settings.SetString(keys.PeakTariff, "nope")
+	settings.SetString(keys.PeakMonths, "nope")
 
-	site.restorePeakTariff()
-	require.NoError(t, settings.SetJson(keys.PeakTariff, peakTariff{Price: 5}))
+	site.restorePeakMonths()
+	require.NoError(t, settings.SetJson(keys.PeakMonths, []peakMonth{{Month: "2026-10", Peak: 5000}}))
 
-	kept, _ := settings.String(keys.PeakTariff + invalidSuffix)
+	kept, _ := settings.String(keys.PeakMonths + invalidSuffix)
 	assert.Equal(t, "nope", kept)
 
-	var t2 peakTariff
-	require.NoError(t, settings.Json(keys.PeakTariff, &t2))
-	assert.Equal(t, 5.0, t2.Price)
+	var months []peakMonth
+	require.NoError(t, settings.Json(keys.PeakMonths, &months))
+	require.Len(t, months, 1)
+	assert.Equal(t, 5000.0, months[0].Peak)
 }
 
 // TestRestoreLmAdvancedKeepsGoodFields: a field of the wrong type does not take the others along

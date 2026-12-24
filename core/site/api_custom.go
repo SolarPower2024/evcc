@@ -80,9 +80,6 @@ type CustomAPI interface {
 	GetPeakShavingLimit() float64
 	SetPeakShavingLimit(float64) error
 
-	// capacity tariff, see core/site_peak_tariff.go
-	SetPeakTariff(name string, value float64) error
-
 	GetPeakShavingBatteryType() string
 	SetPeakShavingBatteryType(string) error
 	GetPeakShavingProtSwitch() string

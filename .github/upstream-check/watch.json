@@ -35,13 +35,12 @@
       "keywords": ["SetMaxChargePower", "MaxChargePower(", "BatteryChargePower"]
     },
     {
-      "name": "Peak Shaving / Leistungstarif",
+      "name": "Peak Shaving",
       "files": [
         "core/peak/",
         "core/site_peakshaving.go",
         "core/site_peak_limit.go",
-        "core/site_peak_stats.go",
-        "core/site_peak_tariff.go"
+        "core/site_peak_stats.go"
       ],
       "keywords": [
         "peakShaving",

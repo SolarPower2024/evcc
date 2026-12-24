@@ -38,7 +38,7 @@ var customConfigRoutes = []string{
 	"batteryidentuse", "lmadvanced", "lmexportforecast", "lmexportforecastdelete",
 	"lmprofile", "lmprofiledelete",
 	"eeg", "chartcolors", "logfile", "logfileset", "logfiledownload",
-	"peakshavinglimit", "peaktariff",
+	"peakshavinglimit",
 	"peakshavingbatterytype",
 	"peakshavingprotswitch", "peakshavingprotswitchdelete",
 	"peakshavingprotlimit", "peakshavingprotlimitdelete",
@@ -226,7 +226,6 @@ func customSiteRoutes(site site.API) map[string]route {
 		// peak shaving, see core/site_peakshaving.go
 		"peakshaving":                   {"POST", "/peakshaving/{value:[01truefalse]+}", boolHandler(site.SetPeakShaving, site.GetPeakShaving)},
 		"peakshavinglimit":              {"POST", "/peakshavinglimit/{value:[0-9.]+}", floatHandler(site.SetPeakShavingLimit, site.GetPeakShavingLimit)},
-		"peaktariff":                    {"POST", "/peaktariff/{name:[a-zA-Z]+}/{value:[0-9.]+}", peakTariffHandler(site)},
 		"peakshavingreserve":            {"POST", "/peakshavingreserve/{value:[0-9.]+}", floatHandler(site.SetPeakShavingReserve, site.GetPeakShavingReserve)},
 		"peakshavingbatterytype":        {"POST", "/peakshavingbatterytype/{value:byd|marstek}", stringHandler(site.SetPeakShavingBatteryType, site.GetPeakShavingBatteryType)},
 		"peakshavingprotswitch":         {"POST", "/peakshavingprotswitch/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetPeakShavingProtSwitch, site.GetPeakShavingProtSwitch)},
@@ -368,25 +367,6 @@ func lmProfileHandler(action func(string) error) http.HandlerFunc {
 		}
 
 		jsonWrite(w, id)
-	}
-}
-
-// peakTariffHandler sets one value of the capacity tariff
-func peakTariffHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		vars := mux.Vars(r)
-
-		value, err := strconv.ParseFloat(vars["value"], 64)
-		if err == nil {
-			err = site.SetPeakTariff(vars["name"], value)
-		}
-
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, value)
 	}
 }
 

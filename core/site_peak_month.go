@@ -2,7 +2,7 @@ package core
 
 // Custom extension: one month's peak. With a grid-peak collector the statistics of the
 // running month also hold evcc's peak (the highest completed quarter hour of its metrics,
-// `MetricsPeak`); the own measurement is `Peak`. What the card, status, tariff and the
+// `MetricsPeak`); the own measurement is `Peak`. What the card, status and the
 // battery's limit show is the higher of the two (`effective`). After a reset the battery's
 // limit uses the highest quarter hour since (`resetPeak`). The running quarter hour is
 // left out of the metrics' peak (why: wiki fork/peak-shaving.md, Eine Grenze).

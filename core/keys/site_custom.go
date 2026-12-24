@@ -37,7 +37,6 @@ const (
 	PeakStatus                      = "peakStatus"                // what peak shaving does with the battery and why, see core/site_peak_status.go
 	PeakShavingChargeEntity         = "peakShavingChargeEntity"   // grid charge power target
 	PeakShavingChargeSetpoint       = "peakShavingChargeSetpoint" // grid charge power written, 0 = not charging
-	PeakTariff                      = "peakTariff"                // capacity tariff, see core/site_peak_tariff.go
 
 	// published: the loadpoints' shed priorities
 	LmPriorities = "lmPriorities"

@@ -144,5 +144,4 @@ func (site *Site) savePeakMonths() {
 	}
 
 	site.publish(keys.PeakMonths, effectivePeakMonths(months)) // one number, see site_peak_month.go
-	site.publishPeakTariff()
 }

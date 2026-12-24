@@ -569,7 +569,7 @@ card opens this dialog, its static tab also without experimental and country), w
 battery's limit (`peakShavingLimit`, no longer stored) is the higher of the two; a
 new month starts at the limit again. Without a limit there is no reserve. A changed limit counts for the window in the same cycle, also its cap of 2 x limit (`TestPeakLimitChangeSameCycle`); the month's peak of a window that just completed follows in the cycle after. See `core/site_peak_limit.go`.
 
-**One month's peak** (`core/site_peak_month.go`, `PeakCompleted` in `core/metrics/peak_completed_custom.go`): with a grid-peak collector (`gridPeakCollector`: the circuit meter's, else the grid meter's) the statistics of the running month also hold evcc's peak from the metrics: the highest completed quarter hour of the whole month (not the running one, no recovered slots; evcc's `dailyPeakEnergy` plus a query for the start of that slot, cached per slot) in `metricsPeak`/`metricsPeakAt`, set again every cycle, so it goes down when the metrics are corrected (no migration, missing = 0). The own measurement (`peak`, `peakAt`, raised by every completed window) stays as it is. What the card, the status, the tariff and the published months show, and what the battery's limit takes without a reset, is the higher of the two with its time (`effective`); the limit is rounded down to 10 W. A source that starts mid-month (a circuit meter set up later) or a failed query therefore does not take the peak away, a corrected outlier in the metrics does lower it. With a reset this month the limit takes the higher of the metrics' peak since the reset (a second query, cache of its own) and the own one (`resetPeak`); the statistics keep the real peak. The caches belong to the collector and are only kept once it has moved into the running slot, before that it has not written the slot that just ended. `demand` and the interventions stay the own measurement (evcc does not know them), as does the quarter hour that is running (budget, `allowed`). Tests `TestMonthPeak*` (`TestMonthPeakSourceSwitch`, `TestMonthPeakCorrection`), `TestPeakCompleted*`.
+**One month's peak** (`core/site_peak_month.go`, `PeakCompleted` in `core/metrics/peak_completed_custom.go`): with a grid-peak collector (`gridPeakCollector`: the circuit meter's, else the grid meter's) the statistics of the running month also hold evcc's peak from the metrics: the highest completed quarter hour of the whole month (not the running one, no recovered slots; evcc's `dailyPeakEnergy` plus a query for the start of that slot, cached per slot) in `metricsPeak`/`metricsPeakAt`, set again every cycle, so it goes down when the metrics are corrected (no migration, missing = 0). The own measurement (`peak`, `peakAt`, raised by every completed window) stays as it is. What the card, the status and the published months show, and what the battery's limit takes without a reset, is the higher of the two with its time (`effective`); the limit is rounded down to 10 W. A source that starts mid-month (a circuit meter set up later) or a failed query therefore does not take the peak away, a corrected outlier in the metrics does lower it. With a reset this month the limit takes the higher of the metrics' peak since the reset (a second query, cache of its own) and the own one (`resetPeak`); the statistics keep the real peak. The caches belong to the collector and are only kept once it has moved into the running slot, before that it has not written the slot that just ended. `demand` and the interventions stay the own measurement (evcc does not know them), as does the quarter hour that is running (budget, `allowed`). Tests `TestMonthPeak*` (`TestMonthPeakSourceSwitch`, `TestMonthPeakCorrection`), `TestPeakCompleted*`.
 
 **Statistics** (collected, no dialog at the moment; *Mehr → Peak Shaving* shows the peak status): per month the highest quarter hour with
 and without the battery and how often it covered a peak; only quarter hours
@@ -578,14 +578,6 @@ metered from their start count, kept for 24 months (`peakMonths`,
 battery gave to the house, not what it fed into the grid (`TestMeterCompleted`;
 with a counter an approximation, as the import counter knows no export). Each month also keeps its baseline, the highest
 limit set by hand in it. A month is looked up, never assumed to be the first entry; one entered late (a window of the month before) is put in its place with no baseline.
-
-**Capacity tariff** (no dialog at the moment, the entry comes back with evcc's own view; route `peaktariff` and the stored values stay): price per kW
-and year up to a threshold, a higher one above, at least a minimum and a share
-of the agreed power; zero price = off. Each month's cost with and without the
-battery and the saving are kept with the statistics (not shown at the moment); the saving only counts
-above the month's baseline, as the grid draw up to it is allowed anyway. Prefilled with the
-Austrian draft for 2027 (33.82 EUR/kW/year up to 10 kW, double above, at least
-20 % of the agreed power and 2 kW). See `core/site_peak_tariff.go`.
 
 **Battery type Marstek (Omnibattery)** (*Lastmanagement-Details → Peak Shaving →
 Batterietyp*). Omnibattery regulates the battery itself (zero feed-in) and has a
@@ -1462,7 +1454,7 @@ gap routes the admin password like evcc's own deletion routes (`api/db`).
   Netzbezugsspitze* again. The battery's limit takes the highest quarter hour since the reset: the higher of the
   highest completed one of the metrics (with a collector, see One month's peak) and the
   own measurement (`resetPeak`, raised when a window completes, stored as `peakResetPeak`). The
-  peak statistics and the peak tariff card keep the real peak of the month. The handler only sets the time; the
+  peak statistics keep the real peak of the month. The handler only sets the time; the
   next cycle of the site loop works the limits out (no call at the collector from the handler).
   The measurements stay as stored (energy history, forecasts, battery identification see
   nothing); the settings `peakResetAt` and `peakResetPeak` are restored at the start, without
@@ -1754,7 +1746,7 @@ in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
 | List | Routes |
 |---|---|
 | `customOperateRoutes` (open): switches, actions, soc thresholds of the main and battery page | `batterysocgridcharge`, `batterysocgridchargestart`, `batterysocgridchargestop`, `batterygridchargeonce`, `batterygridchargeonceuntil`, `batterygridchargeoncecancel`, `lmprofileapply`, `snowcover`, `snowauto`, `peakshaving`, `peakshavingreserve`, `peakshavingevents`, `feedinsplit`, `eegsummary`, `gridcharge`, `trips`, `tripsset`, `tripskip`, `tripskipclear`, `tripsource` (absences and trips of a vehicle, [section 25](#25-absences-and-trips)) |
-| `customConfigRoutes` (login or api key): limits, entities, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peaktariff`, `peakshavingbatterytype`, `gapfillauto`, `peakshavingwindow` and the `peakshaving…entity` routes (protswitch, protlimit, protsoc, windowswitch, charge, each with delete) |
+| `customConfigRoutes` (login or api key): limits, entities, tariffs, profiles, files, priorities | `lmpriority`, `lmshedguard`, `lmshedprotect`, `batteryidentuse`, `batterygridchargemode`, `lmadvanced`, `lmexportforecast(delete)`, `lmprofile(delete)`, `eeg`, `logfile`, `logfileset`, `logfiledownload`, `peakshavinglimit`, `peakshavingbatterytype`, `gapfillauto`, `peakshavingwindow` and the `peakshaving…entity` routes (protswitch, protlimit, protsoc, windowswitch, charge, each with delete) |
 
 ## Upstream touch points
 
@@ -1824,7 +1816,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | switch devices, stages | `charger/switchsocket_lm.go`, `charger/staged-heater_lm.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
 | grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go`, `core/site_lm_grid_blocked.go` (soc-based in `core/site_lm.go`) |
-| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
+| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |

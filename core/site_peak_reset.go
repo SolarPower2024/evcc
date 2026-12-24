@@ -1,7 +1,7 @@
 package core
 
 // Custom extension: resets the month's peak (Konfiguration → System → Debug). The quarter
-// hours before the reset no longer count for the limits; statistics and tariff card keep
+// hours before the reset no longer count for the limits; the statistics keep
 // the real peak. Details: wiki fork/debug.md.
 
 import (

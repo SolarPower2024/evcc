@@ -96,8 +96,6 @@ type peakState struct {
 
 	baseline float64 // W, evcc's grid import peak limit, see site_peak_limit.go
 
-	tariff peakTariff // capacity tariff, see site_peak_tariff.go
-
 	// grid charge power control: the battery charges at a power evcc writes to
 	// this entity, sized to stay below the peak limit
 	chargeEntity   string
@@ -180,7 +178,6 @@ func (site *Site) restorePeakSettings() {
 
 	site.restorePeakMonths()
 	site.updatePeakLimit()
-	site.restorePeakTariff()
 	site.publishPeakSettings()
 
 	site.registerPeakShutdown() // hands the battery back on stopping, see site_peak_shutdown.go

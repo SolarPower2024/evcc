@@ -66,32 +66,6 @@ export interface PeakMonth {
   baseline?: number;
 }
 
-export interface PeakTariffMonth {
-  /** YYYY-MM */
-  month: string;
-  /** kW billed. */
-  billed: number;
-  /** Capacity cost of the month with the battery. */
-  cost: number;
-  /** The same without the battery. */
-  costWithout: number;
-  /** W, the month's highest limit set by hand, 0 = none. */
-  baseline: number;
-  /** What the battery saved above the baseline, negative when grid charging raised the peak above it. */
-  saving: number;
-}
-
-export interface PeakTariff {
-  /** Per kW and year up to the threshold, 0 = off. */
-  price: number;
-  threshold: number;
-  priceAbove: number;
-  agreed: number;
-  minShare: number;
-  minimum: number;
-  months: PeakTariffMonth[];
-}
-
 // load management overview, see core/site_lm_status.go
 export interface LmLoadStatus {
   name: string;
@@ -277,8 +251,6 @@ export interface LmState {
   peakShavingSource?: "circuit" | "meter" | "power";
   /** Monthly peak statistics, newest first. */
   peakMonths?: PeakMonth[];
-  /** Capacity tariff with each month's cost with and without the battery, a zero price is off. */
-  peakTariff?: PeakTariff;
   /** Battery capacity and efficiency learned from the stored slots. */
   batteryIdent?: {
     use: boolean;
