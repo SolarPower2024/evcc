@@ -79,7 +79,7 @@ func TestEegPairRule(t *testing.T) {
 	again.restoreImportEeg()
 	again.restoreEegPrices()
 	assert.Equal(t, s.GetEeg(), again.GetEeg())
-	assert.Equal(t, "sensor.eeg_export", again.GetFeedInEegEntity())
+	assert.Equal(t, "sensor.eeg_export", again.GetEeg().ExportEntity)
 
 	// off again: counters and prices are removed
 	require.NoError(t, s.SetEeg(site.Eeg{}))

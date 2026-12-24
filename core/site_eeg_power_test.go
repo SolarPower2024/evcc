@@ -27,7 +27,7 @@ func importEegSite(t *testing.T) (*Site, *clock.Mock, *float64) {
 	site := &Site{log: util.NewLogger("test")}
 	s := site.importEeg()
 	s.clock = clk
-	require.NoError(t, site.applyImportEegEntity("", false))
+	require.NoError(t, site.applyEegCounter(site.importEeg(), "", false))
 	s.entity, s.get = "sensor.eeg_import", func() (float64, error) { return *counter, nil }
 	price := 0.11
 	s.price = &price
@@ -121,7 +121,7 @@ func TestImportEegPowerCounterReset(t *testing.T) {
 	}
 	assert.InDelta(t, 6000, site.importEegPower(), 1, "0.2 kWh in 2 minutes after the reset")
 
-	require.NoError(t, site.applyImportEegEntity("", true))
+	require.NoError(t, site.applyEegCounter(site.importEeg(), "", true))
 	assert.Nil(t, site.importEeg().readings, "a changed counter starts fresh")
 }
 

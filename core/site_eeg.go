@@ -120,10 +120,10 @@ func (site *Site) SetEeg(cfg site.Eeg) error {
 	// the same state is published whichever way this ends
 	defer site.publishEeg()
 
-	if err := site.SetFeedInEegEntity(cfg.ExportEntity); err != nil {
+	if err := site.setEegCounter(site.eeg(), cfg.ExportEntity); err != nil {
 		return err
 	}
-	if err := site.SetImportEegEntity(cfg.ImportEntity); err != nil {
+	if err := site.setEegCounter(site.importEeg(), cfg.ImportEntity); err != nil {
 		return err
 	}
 	if err := site.SetBatteryPriceEntity(cfg.BatteryPriceEntity); err != nil {

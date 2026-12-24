@@ -105,7 +105,7 @@ func TestHAGuardEegCounter(t *testing.T) {
 	site := sc.site
 	h := hangHA(sc)
 
-	require.NoError(t, site.applyFeedInEegEntity("", false))
+	require.NoError(t, site.applyEegCounter(site.eeg(), "", false))
 
 	conn := site.peak().conn
 	clk := clock.NewMock()

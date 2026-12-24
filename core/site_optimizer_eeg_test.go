@@ -281,26 +281,24 @@ func TestEegHoursFailureCachedPerHour(t *testing.T) {
 	}
 
 	now := time.Date(2026, 10, 10, 9, 10, 0, 0, time.Local)
-	hours, err := site.eegHours(now)
-	require.NoError(t, err)
+	hours := site.eegHours(now)
 	require.Equal(t, 8, hours[12].days)
 
 	// the next hour fails: the old values, one try, one warning
 	fail = true
 	for range 5 {
-		hours, err = site.eegHours(now.Add(time.Hour))
-		require.NoError(t, err)
+		hours = site.eegHours(now.Add(time.Hour))
 		assert.Equal(t, 8, hours[12].days, "the values of the last good read")
 	}
 	assert.Equal(t, 2, calls)
 	assert.Equal(t, 1, strings.Count(buf.String(), "WARN"))
 
 	// the hour after: one more try, no second warning, then it recovers
-	hours, _ = site.eegHours(now.Add(2 * time.Hour))
+	hours = site.eegHours(now.Add(2 * time.Hour))
 	assert.Equal(t, 3, calls)
 	assert.Equal(t, 1, strings.Count(buf.String(), "WARN"))
 	fail = false
-	hours, _ = site.eegHours(now.Add(3 * time.Hour))
+	hours = site.eegHours(now.Add(3 * time.Hour))
 	assert.Equal(t, 4, calls)
 	assert.Equal(t, 8, hours[12].days)
 

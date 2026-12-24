@@ -13,10 +13,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/benbjohnson/clock"
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db"
@@ -26,14 +24,9 @@ import (
 )
 
 type batteryPriceState struct {
-	mu      sync.Mutex
-	entity  string                  // Home Assistant entity, empty = off
-	get     func() (float64, error) // resolved from entity, currency per kWh
-	price   *float64                // last valid reading, nil = none
-	slot    time.Time               // last slot whose price was persisted
-	failing bool                    // a failing read was logged
-	retryAt time.Time               // no read before, after a timeout
-	clock   clock.Clock             // for tests, nil = real time
+	haReader           // the entity, currency per kWh
+	price    *float64  // last valid reading, nil = none
+	slot     time.Time // last slot whose price was persisted
 }
 
 func (site *Site) batteryPrice() *batteryPriceState {
@@ -154,31 +147,13 @@ func (site *Site) SetBatteryPriceEntity(entity string) error {
 	return nil
 }
 
-// checkBatteryPriceEntity checks the entity: a sensor or input_number that Home
-// Assistant knows, with a price per kWh as its unit. Empty is fine, it turns the
-// setting off. The value may be missing now, it is read every cycle.
+// checkBatteryPriceEntity checks the entity, with a price per kWh as its unit,
+// see checkHAEntity
 func (site *Site) checkBatteryPriceEntity(entity string) error {
-	if entity == "" {
-		return nil
-	}
-
-	if !strings.HasPrefix(entity, "sensor.") && !strings.HasPrefix(entity, "input_number.") {
-		return fmt.Errorf("must be a sensor or input_number entity: %s", entity)
-	}
-
-	conn, err := site.haConnection()
-	if err != nil {
+	return site.checkHAEntity(entity, func(unit string) error {
+		_, err := batteryPriceFactor(unit, site.currencyCode())
 		return err
-	}
-	state, err := conn.GetState(entity)
-	if err != nil {
-		return fmt.Errorf("%s: %w", entity, err)
-	}
-	if _, err := batteryPriceFactor(state.Attributes.UnitOfMeasurement, site.currencyCode()); err != nil {
-		return fmt.Errorf("%s %w", entity, err)
-	}
-
-	return nil
+	})
 }
 
 // applyBatteryPriceEntity resolves the entity, the price is read from the next cycle on
@@ -215,56 +190,24 @@ func (site *Site) applyBatteryPriceEntity(entity string) error {
 // and as soon as there is a value. Called every cycle, does nothing without an
 // entity. A read that fails leaves no price (evcc's counts then).
 func (site *Site) updateBatteryPrice() {
+	const label = "battery price"
+
 	s := site.batteryPrice()
+	now := s.now()
 
-	now := time.Now()
-	if s.clock != nil {
-		now = s.clock.Now()
-	}
-
-	s.mu.Lock()
-	entity, get, wait := s.entity, s.get, now.Before(s.retryAt)
-	s.mu.Unlock()
-
-	if wait {
-		return
-	}
-
-	// Home Assistant was not reachable when the entity was resolved: resolve again, at
-	// most once per retry period
-	if entity != "" && get == nil {
-		if err := site.applyBatteryPriceEntity(entity); err != nil {
-			s.mu.Lock()
-			warn := !s.failing
-			s.failing, s.retryAt = true, now.Add(eegRetry)
-			s.mu.Unlock()
-			if warn {
-				site.log.WARN.Printf("battery price: %s: %v", entity, err)
-			}
-			return
-		}
-		s.mu.Lock()
-		get = s.get
-		s.mu.Unlock()
-	}
-
+	entity, get := s.open(site, label, now, site.applyBatteryPriceEntity, func() {})
 	if get == nil {
 		return
 	}
 
-	v, err := get()
+	v, err := s.read(site, label, entity, now, get)
 
-	// refused after a call timed out in this cycle, that call logged the cause
+	// refused: keeps the price, unlike a failed read
 	if errors.Is(err, errHAHung) {
 		return
 	}
 
 	s.mu.Lock()
-	warn, recovered := err != nil && !s.failing, err == nil && s.failing
-	s.failing = err != nil
-	if err != nil && isTimeout(err) {
-		s.retryAt = now.Add(eegRetry)
-	}
 	changed := (s.price == nil) != (err != nil) || (s.price != nil && err == nil && *s.price != v)
 	if err != nil {
 		s.price = nil
@@ -272,13 +215,6 @@ func (site *Site) updateBatteryPrice() {
 		s.price = &v
 	}
 	s.mu.Unlock()
-
-	switch {
-	case warn:
-		site.log.WARN.Printf("battery price: %s: %v", entity, err)
-	case recovered:
-		site.log.INFO.Printf("battery price: %s readable again", entity)
-	}
 
 	if changed {
 		site.publishEeg()

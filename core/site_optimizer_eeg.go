@@ -56,7 +56,7 @@ func (site *Site) eegOptimizer() *eegOptimizerState {
 
 // eegHours returns the export by hour of the day of the last 28 days, read once
 // per hour
-func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
+func (site *Site) eegHours(now time.Time) [24]eegHour {
 	s := site.eegOptimizer()
 
 	s.mu.Lock()
@@ -64,13 +64,13 @@ func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
 
 	hour := now.Truncate(time.Hour)
 	if s.read && s.at.Equal(hour) {
-		return s.hours, nil
+		return s.hours
 	}
 
 	history := s.history
 	if history == nil {
 		if db.Instance == nil {
-			return [24]eegHour{}, nil
+			return [24]eegHour{}
 		}
 		history = metrics.QueryFeedInSplit
 	}
@@ -83,7 +83,7 @@ func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
 			s.failing = true
 			site.log.WARN.Printf("eeg: optimizer feed-in: %v", err)
 		}
-		return s.hours, nil
+		return s.hours
 	}
 	s.failing = false
 
@@ -100,7 +100,7 @@ func (site *Site) eegHours(now time.Time) ([24]eegHour, error) {
 	}
 
 	s.hours, s.at, s.read = hours, hour, true
-	return hours, nil
+	return hours
 }
 
 // eegFeedInRates returns the feed-in rates with the EEG share of the export at the
@@ -112,7 +112,7 @@ func (site *Site) eegFeedInRates(feedIn, grid api.Rates) api.Rates {
 		return feedIn
 	}
 
-	hours, _ := site.eegHours(time.Now())
+	hours := site.eegHours(time.Now())
 
 	var export, eeg, plain float64
 	for _, h := range hours {

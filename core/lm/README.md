@@ -1018,8 +1018,9 @@ an entity, "von evcc".
 The import needs to be set up in evcc as a pv system (the grid meter is the
 supplier only).
 
-See `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`,
-`core/metrics/feedin_eeg_custom.go`.
+See `core/site_eeg.go`, `core/site_feedin_eeg.go` (both counters),
+`core/site_import_eeg.go`, `core/site_ha_reader.go` (reading from Home Assistant,
+shared with the battery price), `core/metrics/feedin_eeg_custom.go`.
 
 ### Battery grid charging on the energy page
 
@@ -1875,7 +1876,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_daily_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/flowLabels.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_ha_reader.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_daily_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/flowLabels.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | statistics gaps | `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/collector_gap_custom.go`, `assets/js/utils/debugGapFill.ts` (the section itself is in `DebugModal.vue`) |
@@ -1984,7 +1985,9 @@ unused:
   Headless: `testtools/steps_eegsum.mjs` (scenario `eegsum`).
   EEG in the bills: `TestImportEegPower*` (power from the counter: steady, window,
   reset, stale), `TestEegStockPrice*` (the EEG import in the battery stock),
-  `TestBatteryPrice*` (units, wrong unit, unavailable, restart, once per slot),
+  `TestBatteryPrice*` (units, wrong unit, unavailable, restart, once per slot, a refused
+  call keeps the price, after a timeout no read for a minute), `TestEegCounter*` (both
+  counters: inert, recorded, a changed counter starts fresh),
   `TestEegEffectivePrice*`/`TestEegBlend`
   (charging price, evcc's without a pair and battery price),
   `TestEegChargingPriceScenario` (only EEG 11 ct, only battery 4.8 ct, own pv 0),

@@ -1,6 +1,9 @@
 package core
 
 import (
+	"bytes"
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -167,6 +170,48 @@ func TestBatteryPriceInertWithoutEntity(t *testing.T) {
 	var n int64
 	require.NoError(t, db.Instance.Table("tariffs_eeg").Count(&n).Error)
 	assert.Zero(t, n)
+}
+
+// A call refused after a timeout in this cycle keeps the price and logs nothing. A
+// read that times out drops it, and there is no read for the retry period.
+func TestBatteryPriceRefusedAndTimedOut(t *testing.T) {
+	var buf bytes.Buffer
+	clk := clock.NewMock()
+	clk.Set(time.Date(2026, 9, 10, 12, 5, 0, 0, time.UTC))
+	db.Instance = nil
+
+	s := &Site{log: testLogger(&buf)}
+	calls, fail := 0, error(nil)
+	p := s.batteryPrice()
+	p.clock = clk
+	p.entity, p.get = "sensor.mix", func() (float64, error) {
+		calls++
+		return 0.05, fail
+	}
+
+	s.updateBatteryPrice()
+	require.NotNil(t, s.GetBatteryPrice())
+
+	fail = errHAHung
+	s.updateBatteryPrice()
+	assert.NotNil(t, s.GetBatteryPrice())
+	assert.NotContains(t, buf.String(), "WARN")
+
+	fail = context.DeadlineExceeded
+	s.updateBatteryPrice()
+	assert.Nil(t, s.GetBatteryPrice())
+	assert.Equal(t, 1, strings.Count(buf.String(), "WARN"))
+
+	fail = nil
+	clk.Add(eegRetry - time.Second)
+	s.updateBatteryPrice()
+	assert.Equal(t, 3, calls, "not read during the wait")
+
+	clk.Add(time.Second)
+	s.updateBatteryPrice()
+	assert.Equal(t, 4, calls)
+	assert.NotNil(t, s.GetBatteryPrice())
+	assert.Equal(t, 1, strings.Count(buf.String(), "readable again"))
 }
 
 // Home Assistant was not reachable at the start: the entity is kept and resolved again
