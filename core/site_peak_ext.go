@@ -4,20 +4,21 @@ package core
 // (Omnibattery) and BYD (the integration evcc Peak Fronius). A controller in Home Assistant
 // regulates the discharge, evcc is its input: the soc threshold (the reserve, the maximum
 // while the optimizer holds, see site_peak_omni_hold.go), the limit (the grid power allowed
-// in the running 15 minute window) and the switch (on while peak shaving runs). evcc keeps
-// marks of what it turned on (protOwned) to release it again. Marstek specifics are in
-// site_peak_omni.go.
+// in the running 15 minute window) and the switch (on while peak shaving runs). The limit is
+// also evcc's sign of life, see omniWriteLimit. evcc keeps marks of what it turned on
+// (protOwned) to release it again, see releasePeak. The battery type is in site_peak_omni.go.
+// Why: wiki fork/peak-shaving.md, Regelung.
 
 import (
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
-	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/peak"
 	"github.com/evcc-io/evcc/db/settings"
@@ -35,24 +36,16 @@ func (s *peakState) configured() bool {
 	return s.entitiesSet() && s.limit > 0
 }
 
-// entitiesSet returns whether the entities of the controller are set: without them
-// peak shaving cannot be switched on, without a limit it just holds no reserve
+// entitiesSet returns whether the entities of the controller are set, with a connection to
+// write to them (none outside the add-on): without them peak shaving cannot be switched on,
+// without a limit it just holds no reserve. Called with mu held.
 func (s *peakState) entitiesSet() bool {
-	return s.protSwitch != "" && s.protLimit != "" && s.protSocSet != nil
+	return s.protSwitch != "" && s.protLimit != "" && s.protSoc != "" && s.conn != nil
 }
 
-// extName names the battery type in the log
-func (site *Site) extName() string {
-	if site.omniType() {
-		return batteryTypeMarstek
-	}
-
-	return batteryTypeBYD
-}
-
-// minBydLimit is the lowest limit written to the integration of the battery type
-// BYD: it takes 0 for a limit that ran out, see bydLimitRule
-const minBydLimit = 100.0
+// minWrittenLimit is the lowest limit written to the controller: the integration for BYD
+// takes 0 for a limit that ran out, the entity of Omnibattery has a higher minimum itself
+const minWrittenLimit = 100.0
 
 // peakConfigured reports whether peak shaving has what it needs to run, see
 // peakState.configured
@@ -69,8 +62,8 @@ func (site *Site) peakConfigured() bool {
 // runs the soc threshold is the reserve (Marstek: at least 20 %), the limit the allowed power
 // of the running window (the peak limit without meter values or with the window measured in
 // Home Assistant, see site_peak_window.go) and the switch on. Otherwise the switch is turned
-// off, but only if evcc turned it on (protOwned). For BYD the limit is checked in every cycle,
-// see bydLimitRule. Called with s.out held.
+// off, but only if evcc turned it on (protOwned), and the limit stays the sign of life. Called
+// with s.out held.
 func (site *Site) applyOmniProtection() {
 	s := site.peak()
 
@@ -78,7 +71,7 @@ func (site *Site) applyOmniProtection() {
 	configured := site.batteryConfigured()
 	want := s.enabled && s.configured() && configured
 	keepAlive := !want && s.protLimit != "" && configured
-	owned, raised, sw, limitEntity, socSet := s.protOwned, s.holdSoc > 0, s.protSwitch, s.protLimit, s.protSocSet
+	owned, raised, sw, limitEntity, socEntity := s.protOwned, s.holdSoc > 0, s.protSwitch, s.protLimit, s.protSoc
 	threshold := s.effectiveReserve()
 
 	// the window of the allowed power is the running one (why: wiki fork/peak-shaving.md,
@@ -95,7 +88,7 @@ func (site *Site) applyOmniProtection() {
 
 		if keepAlive {
 			// the sign of life is the limit of the setting as well, so the window switch is set here too
-			if conn, err := site.haConnection(); site.logWrite(site.extName()+" connect", "connect", err) {
+			if conn, err := site.haConnection(); site.logWrite("peak shaving connect", "connect", err) {
 				limit, basis, exact := site.extLimit(conn, peakLimit, allowed, running)
 				site.omniWriteLimit(conn, limitEntity, limit, basis, true, exact)
 			}
@@ -111,14 +104,15 @@ func (site *Site) applyOmniProtection() {
 	}
 
 	// threshold and limit first, so the peak shaving never starts with old values
-	if !site.omniWriteNumber("peak shaving soc threshold", "%", socSet, threshold) {
+	set, _ := site.numberSetter(socEntity, true) // the connection is there, see entitiesSet
+	if !site.writeOutput("peak shaving soc threshold", "%", set, threshold) {
 		return
 	}
 	if !hold {
 		site.setHoldSoc(0)
 	}
 	conn, err := site.haConnection()
-	if !site.logWrite(site.extName()+" connect", "connect", err) {
+	if !site.logWrite("peak shaving connect", "connect", err) {
 		return
 	}
 
@@ -127,18 +121,15 @@ func (site *Site) applyOmniProtection() {
 		return
 	}
 
-	state, err := omniRead(conn, sw)
-	if !site.logWrite(site.extName()+" peak shaving switch read", "read "+sw, err) {
+	res, err := conn.GetState(sw)
+	if !site.logWrite("peak shaving switch read", "read "+sw, err) {
 		return
 	}
 
-	if strings.EqualFold(state, "on") {
+	if strings.EqualFold(res.State, "on") {
 		// nothing to write, the switch is on: an earlier failed write is over, see peakStatus
-		site.logWrite(site.extName()+" peak shaving switch", "switch is on", nil)
-	}
-
-	if !strings.EqualFold(state, "on") &&
-		!site.logWrite(site.extName()+" peak shaving switch", "switch on", conn.CallSwitchService(sw, true)) {
+		site.logWrite("peak shaving switch", "switch is on", nil)
+	} else if !site.logWrite("peak shaving switch", "switch on", conn.CallSwitchService(sw, true)) {
 		return
 	}
 
@@ -159,17 +150,22 @@ const omniRiseMargin = 2000.0
 // when it is below the limit in the entity or at least minOmniLimitRise above it; a rise only
 // once the demand comes near the limit (omniRiseNeeded) if gated. exact (the window measured
 // in Home Assistant, the peak limit is written) writes every change. Below the entity's minimum
-// the minimum is written. An entity that cannot be read is not written. BYD never gets less
-// than minBydLimit, see bydLimitRule. basis says in the log why the limit is what it is.
+// the minimum is written, never less than minWrittenLimit. An entity that cannot be read is
+// not written. As evcc's sign of life the limit is written again when the entity shows 0, and
+// at least once per quarter hour. basis says in the log why the limit is what it is.
 func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, limit float64, basis string, gated, exact bool) bool {
 	r, current, err := numberState(conn, entity)
 	if !site.logWrite("peak shaving limit read", "read "+entity, err) {
 		return false
 	}
 
-	floor, due := site.bydLimitRule()
+	s := site.peak()
 
-	limit = r.Fit(math.Floor(max(limit, floor)), false)
+	s.mu.Lock()
+	due := s.limitWritten.Before(s.clock.Now().Truncate(peak.Window))
+	s.mu.Unlock()
+
+	limit = r.Fit(math.Floor(max(limit, minWrittenLimit)), false)
 	if v, perr := strconv.ParseFloat(current, 64); perr == nil && v != 0 && !due &&
 		(limit == v || !exact && limit > v && (limit < v+minOmniLimitRise || gated && !site.omniRiseNeeded(v))) {
 		// nothing to write, the entity shows the limit: an earlier failed write is over, see peakStatus
@@ -181,7 +177,9 @@ func (site *Site) omniWriteLimit(conn *homeassistant.Connection, entity string, 
 		return false
 	}
 
-	site.setBydWritten()
+	s.mu.Lock()
+	s.limitWritten = s.clock.Now()
+	s.mu.Unlock()
 
 	if basis != "" {
 		basis = " (" + basis + ")"
@@ -201,18 +199,6 @@ func (site *Site) omniRiseNeeded(entity float64) bool {
 	defer s.mu.Unlock()
 
 	return s.metersLost || s.demand >= entity-omniRiseMargin
-}
-
-// omniWriteNumber writes a value through set, the setter skips what the entity
-// already shows, and reports whether it landed
-func (site *Site) omniWriteNumber(name, unit string, set func(float64) error, value float64) bool {
-	if !site.logWrite(name, fmt.Sprintf("write %.0f%s", value, unit), set(value)) {
-		return false
-	}
-
-	site.log.DEBUG.Printf("%s: %.0f%s", name, value, unit)
-
-	return true
 }
 
 // setProtOwned records whether evcc turned on Omnibattery's peak shaving
@@ -248,7 +234,7 @@ func (site *Site) releaseProt() bool {
 		return true
 	}
 
-	if sw != "" && !site.omniSwitchOff(site.extName()+" peak shaving switch", sw) {
+	if sw != "" && !site.omniSwitchOff(sw) {
 		return false
 	}
 
@@ -257,51 +243,50 @@ func (site *Site) releaseProt() bool {
 	return true
 }
 
-// omniSwitchOff switches the entity off unless it is already, and reports whether it is.
-// An entity not readable is not written to (Home Assistant would answer success and do
+// omniSwitchOff switches the peak shaving switch off unless it is already, and reports whether
+// it is off. An entity not readable is not written to (Home Assistant would answer success and do
 // nothing), what evcc holds stays held; only an entity Home Assistant does not know (404)
 // counts as off. Why: wiki fork/peak-shaving.md, HA-Wächter.
-func (site *Site) omniSwitchOff(name, entity string) bool {
+func (site *Site) omniSwitchOff(entity string) bool {
 	conn, err := site.haConnection()
-	if !site.logWrite(site.extName()+" connect", "connect", err) {
+	if !site.logWrite("peak shaving connect", "connect", err) {
 		return false
 	}
 
-	state, err := omniRead(conn, entity)
+	res, err := conn.GetState(entity)
 	if notFound(err) {
-		site.log.WARN.Printf("%s: %s not found, nothing to switch off", name, entity)
+		site.log.WARN.Printf("peak shaving switch: %s not found, nothing to switch off", entity)
 		return true
 	}
 
-	if !site.logWrite(name+" read", "read "+entity, err) {
+	if !site.logWrite("peak shaving switch read", "read "+entity, err) {
 		return false
 	}
 
-	if strings.EqualFold(state, "off") {
+	if strings.EqualFold(res.State, "off") {
 		return true
 	}
 
-	return site.logWrite(name, "switch off", conn.CallSwitchService(entity, false))
+	return site.logWrite("peak shaving switch", "switch off", conn.CallSwitchService(entity, false))
 }
 
-// releaseOutput writes the value that hands an output back, like writeOutput, and reports
-// whether it is handed back. An entity Home Assistant does not know (404) counts as handed
-// back, any other failure leaves it held and the next cycle tries again.
-func (site *Site) releaseOutput(name string, set func(float64) error, value float64) bool {
-	if set == nil {
-		return false
-	}
+// releaseCharge writes 0 to the grid charge power entity and reports whether it is handed
+// back, as it is without one. An entity Home Assistant does not know (404) counts as handed
+// back, any other failure leaves it held and the next cycle tries again. Called with s.out held.
+func (site *Site) releaseCharge() bool {
+	// without a connection there is no setter either, nothing is held then
+	set, _ := site.numberSetter(site.GetPeakShavingChargeEntity(), false)
 
-	return site.writeOutput(name, func(v float64) error {
+	return set == nil || site.writeOutput("grid charge power", "W", func(v float64) error {
 		err := set(v)
 
 		if notFound(err) {
-			site.log.WARN.Printf("%s: %v, nothing to hand back", name, err)
+			site.log.WARN.Printf("grid charge power: %v, nothing to hand back", err)
 			return nil
 		}
 
 		return err
-	}, value)
+	}, 0)
 }
 
 // notFound reports whether Home Assistant does not know the entity
@@ -311,25 +296,65 @@ func notFound(err error) bool {
 	return errors.As(err, &se) && se.StatusCode() == http.StatusNotFound
 }
 
-// omniRead reads the state of an entity. An unknown or not
-// available entity is reported as api.ErrNotAvailable, as GetState does.
-func omniRead(conn *homeassistant.Connection, entity string) (string, error) {
-	var res struct {
-		State string `json:"state"`
-	}
-
-	err := conn.GetJSON(fmt.Sprintf("%s/api/states/%s", conn.URI(), url.PathEscape(entity)), &res)
-	if err == nil && notAvailable(res.State) {
-		err = api.ErrNotAvailable
-	}
-
-	return res.State, err
-}
-
 // errProtMissing refuses peak shaving without what it needs
+var errProtMissing = errors.New("no peak shaving switch, limit or soc threshold entity configured")
+
+// the domains of the entities peak shaving writes to
 var (
-	errProtMissing = errors.New("no peak shaving switch, limit or soc threshold entity configured")
+	switchDomains = []string{"switch", "input_boolean"}
+	numberDomains = []string{"number", "input_number"}
 )
+
+// setPeakEntity sets one of the entities peak shaving writes to, name points to it in the
+// state. release hands back what evcc holds through the old one, if it fails the old one
+// stays. Without an entity of the controller peak shaving is turned off, it cannot do
+// anything then; the grid charge power is optional.
+func (site *Site) setPeakEntity(key, entity string, name *string, domains []string, release func() bool) error {
+	if domain, _, ok := strings.Cut(entity, "."); entity != "" && !(ok && slices.Contains(domains, domain)) {
+		return fmt.Errorf("must be a %s entity: %s", strings.Join(domains, " or "), entity)
+	}
+
+	s := site.peak()
+
+	s.mu.Lock()
+	changed := *name != entity
+	s.mu.Unlock()
+
+	if !changed {
+		return nil
+	}
+
+	// a number cannot be written without a connection, said here rather than in the log
+	if entity != "" && key != keys.PeakShavingProtSwitch {
+		if _, err := site.haConnection(); err != nil {
+			return err
+		}
+	}
+
+	// handed back and swapped in one go, no cycle writes in between
+	s.out.Lock()
+	released := release()
+	if released {
+		s.mu.Lock()
+		*name = entity
+		s.mu.Unlock()
+	}
+	s.out.Unlock()
+
+	if !released {
+		return errHandBack
+	}
+
+	site.log.DEBUG.Println("set", key+":", entity)
+	settings.SetString(key, entity)
+	site.publish(key, entity)
+
+	if entity == "" && key != keys.PeakShavingChargeEntity {
+		return site.SetPeakShaving(false)
+	}
+
+	return nil
+}
 
 // GetPeakShavingProtSwitch returns the switch of Omnibattery's peak shaving
 func (site *Site) GetPeakShavingProtSwitch() string {
@@ -341,40 +366,10 @@ func (site *Site) GetPeakShavingProtSwitch() string {
 	return s.protSwitch
 }
 
-// SetPeakShavingProtSwitch sets the switch of Omnibattery's peak shaving. A switch
-// evcc turned on is turned off first. Without it the battery type Marstek cannot
-// shave peaks, so peak shaving is turned off then.
+// SetPeakShavingProtSwitch sets the switch of the external peak shaving. A switch evcc turned
+// on is turned off first.
 func (site *Site) SetPeakShavingProtSwitch(entity string) error {
-	if entity != "" && !strings.HasPrefix(entity, "switch.") && !strings.HasPrefix(entity, "input_boolean.") {
-		return fmt.Errorf("must be a switch or input_boolean entity: %s", entity)
-	}
-
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := s.protSwitch != entity
-	s.mu.Unlock()
-
-	if !changed {
-		return nil
-	}
-
-	// a switch evcc holds is released before it is forgotten
-	s.out.Lock()
-	if !site.releaseProt() {
-		s.out.Unlock()
-		return errHandBack
-	}
-	s.mu.Lock()
-	s.protSwitch = entity
-	s.mu.Unlock()
-	s.out.Unlock()
-
-	site.log.DEBUG.Println("set peak shaving switch:", entity)
-	settings.SetString(keys.PeakShavingProtSwitch, entity)
-	site.publish(keys.PeakShavingProtSwitch, entity)
-
-	return site.omniProtRemoved(entity)
+	return site.setPeakEntity(keys.PeakShavingProtSwitch, entity, &site.peak().protSwitch, switchDomains, site.releaseProt)
 }
 
 // GetPeakShavingProtLimit returns the number entity of Omnibattery's peak shaving
@@ -388,14 +383,22 @@ func (site *Site) GetPeakShavingProtLimit() string {
 	return s.protLimit
 }
 
-// SetPeakShavingProtLimit sets the number entity receiving the allowed grid power.
-// Without it the battery type Marstek cannot shave peaks, so peak shaving is
-// turned off and Omnibattery's peak shaving released then.
+// SetPeakShavingProtLimit sets the number entity receiving the allowed grid power. Without it
+// the peak shaving is released while the switch is still known.
 func (site *Site) SetPeakShavingProtLimit(entity string) error {
-	s := site.peak()
+	return site.setPeakEntity(keys.PeakShavingProtLimit, entity, &site.peak().protLimit, numberDomains, func() bool {
+		if entity == "" && !site.releaseProt() {
+			return false
+		}
 
-	// written by omniWriteLimit, with its own rule for a rising limit
-	return site.setProtNumber(entity, keys.PeakShavingProtLimit, &s.protLimit, nil)
+		// the new entity has no sign of life yet
+		s := site.peak()
+		s.mu.Lock()
+		s.limitWritten = time.Time{}
+		s.mu.Unlock()
+
+		return true
+	})
 }
 
 // GetPeakShavingProtSoc returns the number entity of Omnibattery's peak shaving
@@ -409,121 +412,11 @@ func (site *Site) GetPeakShavingProtSoc() string {
 	return s.protSoc
 }
 
-// SetPeakShavingProtSoc sets the number entity receiving the reserve. Without it
-// the battery type Marstek cannot shave peaks, see SetPeakShavingProtLimit.
+// SetPeakShavingProtSoc sets the number entity receiving the reserve. Without it the peak
+// shaving is released, see SetPeakShavingProtLimit. A threshold the optimizer's hold raised
+// goes back on the old entity, see site_peak_omni_hold.go.
 func (site *Site) SetPeakShavingProtSoc(entity string) error {
-	s := site.peak()
-
-	return site.setProtNumber(entity, keys.PeakShavingProtSoc, &s.protSoc, &s.protSocSet)
-}
-
-// setProtNumber sets one of the two number entities of Omnibattery's peak shaving,
-// name points to it in the state. set, if given, receives the setter resolved
-// from it, see protSocSetter.
-func (site *Site) setProtNumber(entity, key string, name *string, set *func(float64) error) error {
-	if entity != "" && !strings.HasPrefix(entity, "number.") && !strings.HasPrefix(entity, "input_number.") {
-		return fmt.Errorf("must be a number or input_number entity: %s", entity)
-	}
-
-	s := site.peak()
-
-	s.mu.Lock()
-	changed := *name != entity
-	s.mu.Unlock()
-
-	if !changed {
-		return nil
-	}
-
-	var setter func(float64) error
-
-	if entity != "" {
-		var err error
-		if set != nil {
-			setter, err = site.protSocSetter(entity)
-		} else {
-			_, err = site.haConnection()
-		}
-		if err != nil {
-			return err
-		}
-	}
-
-	// without the entity the peak shaving is turned off: released while the switch
-	// is still known
-	s.out.Lock()
-	if entity == "" && !site.releaseProt() {
-		s.out.Unlock()
-		return errHandBack
-	}
-	// a threshold the optimizer's hold raised goes back on the old entity, see
-	// site_peak_omni_hold.go
-	if set != nil && !site.restoreOmniThreshold() {
-		s.out.Unlock()
-		return errHandBack
-	}
-	s.mu.Lock()
-	*name = entity
-	if set != nil {
-		*set = setter
-	}
-	s.mu.Unlock()
-	s.out.Unlock()
-
-	site.log.DEBUG.Println("set", key+":", entity)
-	settings.SetString(key, entity)
-	site.publish(key, entity)
-
-	return site.omniProtRemoved(entity)
-}
-
-// protSocSetter returns the setter of the soc threshold entity. It rounds up to
-// the step: the threshold has to cover the reserve.
-func (site *Site) protSocSetter(entity string) (func(float64) error, error) {
-	return site.numberSetter(entity, true)
-}
-
-// rebuildProtSetter resolves the setter of the soc threshold entity
-func (site *Site) rebuildProtSetter() error {
-	s := site.peak()
-
-	s.mu.Lock()
-	soc := s.protSoc
-	s.mu.Unlock()
-
-	var set func(float64) error
-
-	if soc != "" {
-		var err error
-		if set, err = site.protSocSetter(soc); err != nil {
-			return err
-		}
-	}
-
-	s.mu.Lock()
-	s.protSocSet = set
-	s.mu.Unlock()
-
-	return nil
-}
-
-// protMissing reports whether one of the three entities of the external peak
-// shaving is missing
-func (site *Site) protMissing() bool {
-	s := site.peak()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.protSwitch == "" || s.protLimit == "" || s.protSoc == ""
-}
-
-// omniProtRemoved turns peak shaving off once it lost one of the entities of the
-// external peak shaving: it cannot do anything without
-func (site *Site) omniProtRemoved(entity string) error {
-	if entity != "" || !site.protMissing() {
-		return nil
-	}
-
-	return site.SetPeakShaving(false)
+	return site.setPeakEntity(keys.PeakShavingProtSoc, entity, &site.peak().protSoc, numberDomains, func() bool {
+		return (entity != "" || site.releaseProt()) && site.restoreOmniThreshold()
+	})
 }

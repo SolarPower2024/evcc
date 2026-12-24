@@ -191,6 +191,41 @@ func TestPeakStatusStorage(t *testing.T) {
 		assert.True(t, sc.site.peakStatusNow().StorageOk, "connected again")
 	})
 
+	// every entity evcc reads or writes in a cycle
+	for name, tc := range map[string]struct{ entity, service string }{
+		"threshold read":  {haProtSoc, ""},
+		"limit read":      {haProtLimit, ""},
+		"switch read":     {haProtSwitch, ""},
+		"threshold write": {"", "number/set_value"},
+		"limit write":     {"", "number/set_value"},
+		"switch write":    {"", "switch/turn_on"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sc, ha := bydHold(t)
+			if name == "limit write" {
+				ha.set(haProtSoc, "100") // in place, only the limit is written
+				sc.site.setHoldSoc(30)
+			}
+
+			if tc.entity != "" {
+				ha.set(tc.entity, "unavailable")
+			} else {
+				ha.fail[tc.service] = http.StatusInternalServerError
+			}
+			sc.cycle(50, 8000, 0)
+			assert.False(t, sc.site.peakStatusNow().StorageOk)
+
+			// back after the hold ended: the threshold is not read any more
+			if tc.entity != "" {
+				ha.set(tc.entity, "20")
+			}
+			delete(ha.fail, tc.service)
+			sc.suggest(api.BatteryNormal.String())
+			sc.cycle(50, 8000, 0)
+			assert.True(t, sc.site.peakStatusNow().StorageOk, "connected again")
+		})
+	}
+
 	t.Run("grid charge power", func(t *testing.T) {
 		sc, ha := charging(t)
 		require.True(t, sc.site.peakStatusNow().StorageOk)
@@ -439,7 +474,7 @@ func TestPeakStatusStorageBack(t *testing.T) {
 
 	// switching on fails (a timeout in Home Assistant), the switch stays off
 	ha.set(haBydSwitch, "off")
-	delete(site.peak().writeErr, "byd peak shaving switch")
+	delete(site.peak().writeErr, "peak shaving switch")
 	ha.fail["switch/turn_on"] = http.StatusInternalServerError
 	site.peak().protOwned = false
 	sc.cycle(25, 3000, 0)

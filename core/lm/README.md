@@ -723,7 +723,7 @@ discharge limit so only what exceeds the limit is covered. evcc is the input, as
   `errHandBack`. A crash or a kill is covered by the integration (sign of life)
   and by the stored mark of the switch at the next start.
 - The reserve steps are 5 % for this type, the hysteresis a fixed 2 %, the band of the
-  integration (`bydHysteresis`). Code in `core/site_peak_byd.go`; no new hook.
+  integration (`peak.DefaultHysteresis`). Code in `core/site_peak_ext.go`; no new hook.
 
 As a Marstek does not go below 11 % soc, the soc selects of *Netzladen nach SoC*
 offer 15 % down to 11 % in 1 % steps for this type and nothing lower; the peak
@@ -1824,7 +1824,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | switch devices, stages | `charger/switchsocket_lm.go`, `charger/staged-heater_lm.go`, `core/loadpoint_stages.go`, `core/loadpoint_pollwarn.go`, `server/http_config_custom.go`, `templates/definition/charger/homeassistant-stages.yaml` |
 | phase switching | `core/loadpoint_phasecurrents.go`, `core/loadpoint/config_custom.go`, `core/keys/loadpoint_custom.go` |
 | grid charging | `core/site_lm_once.go`, `core/site_lm_grid_mode.go`, `core/site_lm_grid_blocked.go` (soc-based in `core/site_lm.go`) |
-| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_byd.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
+| peak shaving | `core/peak/`, `core/site_peakshaving.go`, `core/site_peak_readings.go`, `core/site_peak_ext.go`, `core/site_peak_omni.go`, `core/site_peak_omni_hold.go`, `core/site_peak_shutdown.go`, `core/site_ha_guard.go`, `core/site_peak_limit.go`, `core/site_peak_stats.go`, `core/site_peak_tariff.go`, `core/site_peak_reset.go`, `core/metrics/peak_reset_custom.go`, `core/site_peak_month.go`, `core/metrics/peak_completed_custom.go`, `core/site_lm_events.go`, `core/site_peak_status.go` |
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |

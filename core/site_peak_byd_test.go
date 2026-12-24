@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// externalControl makes peak shaving count as set up, without a Home Assistant
+// externalControl makes peak shaving count as set up, against a fake Home Assistant
 func externalControl(s *peakState) {
 	s.protSwitch, s.protLimit, s.protSoc = haProtSwitch, haProtLimit, haProtSoc
-	s.protSocSet = func(float64) error { return nil }
+	s.conn = fakeConnection(newFakeHA())
 }
 
 // newByd is newOmni with the battery type BYD, set up as the integration evcc Peak
@@ -161,6 +161,22 @@ func TestBydLimitEveryQuarter(t *testing.T) {
 	assert.Empty(t, ha.take())
 }
 
+// TestBydLimitEntityChange: a new limit entity gets the sign of life at once, not only
+// with the next quarter hour, also when it shows a limit that would not be written
+func TestBydLimitEntityChange(t *testing.T) {
+	sc, ha := newByd(t)
+	sc.cycle(50, 1000, 0)
+	ha.take()
+
+	ha.mu.Lock()
+	ha.states["number.other_limit"] = &haEntity{"4800", map[string]any{"min": 0.0, "max": 20000.0, "step": 1.0}}
+	ha.mu.Unlock()
+
+	require.NoError(t, sc.site.SetPeakShavingProtLimit("number.other_limit"))
+	sc.cycle(50, 1000, 0)
+	assert.Equal(t, []string{"set_value number.other_limit 5000"}, ha.take())
+}
+
 // TestBydLimitWithoutPeakShaving verifies that evcc goes on writing the limit
 // without peak shaving, whatever the battery mode: the integration takes evcc as
 // gone otherwise. Rules as before: at least 100 W, again at 0, no small rise.
@@ -271,7 +287,6 @@ func TestBydRelease(t *testing.T) {
 		s := again.site.peak()
 		s.batteryType = batteryTypeBYD
 		s.enabled = false
-		require.NoError(t, again.site.rebuildChargeSetter())
 
 		assert.True(t, s.protOwned)
 		for range 3 {
@@ -293,12 +308,11 @@ func TestBydNeedsEntities(t *testing.T) {
 	for _, missing := range []func(){
 		func() { s.protSwitch = "" },
 		func() { s.protLimit = "" },
-		func() { s.protSoc, s.protSocSet = "", nil },
+		func() { s.protSoc = "" },
 	} {
 		missing()
 		require.ErrorIs(t, sc.site.SetPeakShaving(true), errProtMissing)
 		s.protSwitch, s.protLimit, s.protSoc = haProtSwitch, haProtLimit, haProtSoc
-		require.NoError(t, sc.site.rebuildProtSetter())
 	}
 
 	require.NoError(t, sc.site.SetPeakShaving(true))

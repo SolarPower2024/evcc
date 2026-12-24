@@ -109,7 +109,7 @@ func TestOptimizerChargeHoldsWithoutCurrentSoc(t *testing.T) {
 	ageSocFailure(sc.site, batterySocMaxAge)
 	sc.cycle(20, 3000, 0)
 	assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-	assert.Equal(t, 0.0, val(sc.charge))
+	assert.Equal(t, 0.0, sc.charge())
 	_, b := sc.blocked()
 	assert.Equal(t, gridBlockedSoc, b.Reason)
 

@@ -33,12 +33,13 @@ func (site *Site) omniThreshold(reserve float64) (threshold float64, hold, ok bo
 
 	if !raised {
 		conn, err := site.haConnection()
-		if !site.logWrite(site.extName()+" connect", "connect", err) {
+		if !site.logWrite("peak shaving connect", "connect", err) {
 			return 0, true, false
 		}
 
 		_, state, err := numberState(conn, entity)
-		if !site.logWrite("peak shaving soc threshold read", "read "+entity, err) {
+		// the name of the write: the threshold written after the hold ends the error, see peakStatus
+		if !site.logWrite("peak shaving soc threshold", "read "+entity, err) {
 			return 0, true, false
 		}
 
@@ -71,20 +72,21 @@ func (site *Site) setHoldSoc(soc float64) {
 }
 
 // restoreOmniThreshold writes back the threshold the optimizer's hold raised and
-// reports whether nothing is left raised. Without the setter (entity removed)
-// there is nothing to write to. Called with s.out held.
+// reports whether nothing is left raised. Without the entity there is nothing to
+// write to. Called with s.out held.
 func (site *Site) restoreOmniThreshold() bool {
 	s := site.peak()
 
 	s.mu.Lock()
-	before, set := s.holdSoc, s.protSocSet
+	before, entity := s.holdSoc, s.protSoc
 	s.mu.Unlock()
 
 	if before <= 0 {
 		return true
 	}
 
-	if set != nil && !site.omniWriteNumber("peak shaving soc threshold", "%", set, before) {
+	set, _ := site.numberSetter(entity, true) // none without a connection either
+	if set != nil && !site.writeOutput("peak shaving soc threshold", "%", set, before) {
 		return false
 	}
 

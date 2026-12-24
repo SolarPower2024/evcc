@@ -6,6 +6,7 @@ package core
 // Home Assistant entities.
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -18,7 +19,6 @@ import (
 	"github.com/evcc-io/evcc/util"
 	"github.com/evcc-io/evcc/util/config"
 	"github.com/evcc-io/evcc/util/grid"
-	"github.com/evcc-io/evcc/util/homeassistant"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -78,7 +78,6 @@ type scenario struct {
 	peaks   []float64 // every one of them
 	ha      *fakeHA   // the Home Assistant of the external peak control
 	values  chan util.Param
-	charge  *float64 // last charge power written
 	rate    api.Rate
 }
 
@@ -107,14 +106,9 @@ func newScenario(t *testing.T) *scenario {
 	setPeakLimit(site, 5000)
 
 	// the external peak control against a fake Home Assistant, as the battery types use it
-	conn, err := homeassistant.NewConnection(util.NewLogger("test"), homeassistant.SupervisorURI, "", false)
-	require.NoError(t, err)
 	sc.ha = newFakeHA()
-	conn.Client.Transport = sc.ha
-	guardHA(conn, util.NewLogger("test"))
-	s.conn = conn
+	s.conn = fakeConnection(sc.ha)
 	s.protSwitch, s.protLimit, s.protSoc = haProtSwitch, haProtLimit, haProtSoc
-	require.NoError(t, site.rebuildProtSetter())
 
 	// the setpoint is published, see updatePeakShaving
 	sc.values = make(chan util.Param, 1<<16)
@@ -155,9 +149,21 @@ func (sc *scenario) withCircuit(maxPower float64, loads ...*scenarioLoad) {
 	}
 }
 
-// withDynamicCharge sets a charge power entity
+// withDynamicCharge sets a charge power entity taking every whole watt, -1 until evcc writes it
 func (sc *scenario) withDynamicCharge() {
-	sc.site.peak().chargeSet = func(v float64) error { sc.charge = &v; return nil }
+	sc.ha.mu.Lock()
+	sc.ha.states[haChargeNum] = &haEntity{"-1", map[string]any{"min": 0.0, "max": 100000.0, "step": 1.0}}
+	sc.ha.mu.Unlock()
+
+	sc.site.peak().chargeEntity = haChargeNum
+}
+
+// charge returns the last charge power written, -1 = none
+func (sc *scenario) charge() float64 {
+	v, err := strconv.ParseFloat(sc.ha.get(haChargeNum), 64)
+	require.NoError(sc.t, err)
+
+	return v
 }
 
 // cycle runs one site cycle and returns whether a grid charge request passed the gate,
@@ -413,7 +419,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		} {
 			got := sc.cycle(20, st.demand+st.charging, -st.charging)
 			assert.Equal(t, st.wantCharging, got, st.name)
-			assert.Equal(t, st.want, val(sc.charge), st.name)
+			assert.Equal(t, st.want, sc.charge(), st.name)
 		}
 	})
 
@@ -422,10 +428,10 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		sc.withDynamicCharge()
 
 		assert.True(t, sc.cycle(20, 1000, 0))
-		assert.Equal(t, 4000.0, val(sc.charge))
+		assert.Equal(t, 4000.0, sc.charge())
 
 		assert.False(t, sc.cycle(20, 8000+4000, -4000))
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 		assert.Equal(t, 3000.0, val(sc.peak))
 		assert.Equal(t, api.BatteryNormal, sc.mode())
 	})
@@ -436,7 +442,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		sc.site.peak().enabled = false
 
 		assert.True(t, sc.cycle(20, 9000, 0))
-		assert.Equal(t, 6250.0, val(sc.charge))
+		assert.Equal(t, 6250.0, sc.charge())
 	})
 
 	t.Run("circuit full: setpoint 0, evcc holds", func(t *testing.T) {
@@ -447,19 +453,19 @@ func TestScenarioDynamicCharge(t *testing.T) {
 
 		// the 4000 W the peak limit leaves do not fit, the setpoint is not trimmed to the 2000 W left
 		assert.True(t, sc.cycle(20, 1000, 0))
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 
 		// room: only the peak limit trims
 		wallbox.power = 2000
 		assert.True(t, sc.cycle(20, 1000, 0))
-		assert.Equal(t, 4000.0, val(sc.charge))
+		assert.Equal(t, 4000.0, sc.charge())
 		assert.Equal(t, api.BatteryCharge, sc.mode())
 
 		// over the limit while charging
 		wallbox.power = 5200
 		assert.True(t, sc.cycle(20, 5000, -4000))
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 
@@ -516,7 +522,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 				for _, st := range tc.steps {
 					home.power = st.demand + min(0, st.charging) // the circuit's meter sees a discharge
 					sc.cycle(20, st.demand+st.charging, -st.charging)
-					assert.Equal(t, st.want, val(sc.charge), st.name)
+					assert.Equal(t, st.want, sc.charge(), st.name)
 					assert.Equal(t, st.mode, sc.mode(), st.name)
 					assert.Equal(t, st.skip, sc.skip, st.name)
 				}
@@ -534,9 +540,9 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		sc.cycle(20, 1000, 0)
 		home.power = 2000
 		sc.cycle(20, 2000+4000, -4000)
-		require.Equal(t, 3000.0, val(sc.charge))
+		require.Equal(t, 3000.0, sc.charge())
 
-		sc.site.peak().chargeSet = nil
+		sc.site.peak().chargeEntity = ""
 		home.power = 5500
 		sc.site.peak().enabled = false
 		sc.cycle(20, 5500+4000, -4000)
@@ -552,7 +558,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		sc.site.hems = h
 
 		sc.cycle(20, 1000, 0)
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	})
 
@@ -563,7 +569,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		sc.site.batteryModeExternal = api.BatteryHoldDischarge
 
 		sc.cycle(20, 1000, 0)
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 	})
 
 	t.Run("unknown charge power: no charging", func(t *testing.T) {
@@ -572,7 +578,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		setGridChargePower(sc.site, 0)
 
 		assert.False(t, sc.cycle(20, 1000, 0))
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 	})
 
 	t.Run("stop writes zero", func(t *testing.T) {
@@ -581,7 +587,7 @@ func TestScenarioDynamicCharge(t *testing.T) {
 
 		assert.True(t, sc.cycle(20, 1000, 0))
 		assert.False(t, sc.cycle(80, 1000, 0))
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 	})
 }
 

@@ -68,6 +68,18 @@ func newFakeHA() *fakeHA {
 	}
 }
 
+// fakeConnection returns a guarded connection to the fake Home Assistant
+func fakeConnection(ha *fakeHA) *homeassistant.Connection {
+	conn, err := homeassistant.NewConnection(util.NewLogger("test"), homeassistant.SupervisorURI, "", false)
+	if err != nil {
+		panic(err)
+	}
+	conn.Client.Transport = ha
+	guardHA(conn, util.NewLogger("test"))
+
+	return conn
+}
+
 func (f *fakeHA) set(entity, state string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -176,21 +188,14 @@ func newOmni(t *testing.T) (*scenario, *fakeHA) {
 
 	ha := newFakeHA()
 
-	conn, err := homeassistant.NewConnection(util.NewLogger("test"), homeassistant.SupervisorURI, "", false)
-	require.NoError(t, err)
-	conn.Client.Transport = ha
-	guardHA(conn, util.NewLogger("test"))
-
 	s := sc.site.peak()
 	s.clock = clock.NewMock()
-	s.conn = conn
+	s.conn = fakeConnection(ha)
 	s.batteryType = batteryTypeMarstek
 	s.chargeEntity = haChargeNum
 	s.protSwitch = haProtSwitch
 	s.protLimit = haProtLimit
 	s.protSoc = haProtSoc
-	require.NoError(t, sc.site.rebuildChargeSetter())
-	require.NoError(t, sc.site.rebuildProtSetter())
 
 	return sc, ha
 }
@@ -332,6 +337,7 @@ func TestOmniProtectionLimitRounding(t *testing.T) {
 		want   string
 	}{
 		{"below the minimum", haProtLimit, nil, 120, "500"},
+		{"never 0", "number.limit_min0", map[string]any{"min": 0.0, "max": 20000.0, "step": 1.0}, 0, "100"},
 		{"without a step", "number.limit_nostep", map[string]any{"min": 500.0, "max": 20000.0, "step": 0.0}, 4733.8, "4733"},
 	}
 
@@ -695,7 +701,6 @@ func TestOmniGridChargeWithoutChargeEntity(t *testing.T) {
 	sc.site.lms().socChargeEnabled = true
 
 	sc.site.peak().chargeEntity = ""
-	require.NoError(t, sc.site.rebuildChargeSetter())
 
 	assert.True(t, sc.cycle(20, 1000, 0))
 	assert.True(t, sc.cycle(20, 1000, 0))
@@ -1088,7 +1093,7 @@ func TestOmniEntityChecks(t *testing.T) {
 		require.NoError(t, tc.set(tc.good), tc.name)
 		assert.Equal(t, tc.good, tc.check(), tc.name)
 	}
-	assert.True(t, sc.site.peakConfigured(), "the swapped setter is there")
+	assert.True(t, sc.site.peakConfigured(), "the swapped entities are there")
 
 	// the battery type
 	require.Error(t, sc.site.SetPeakShavingBatteryType("zendure"))
@@ -1102,17 +1107,15 @@ func TestOmniPeakShavingNeedsEntities(t *testing.T) {
 	s := sc.site.peak()
 	s.enabled = false
 	s.chargeEntity = ""
-	require.NoError(t, sc.site.rebuildChargeSetter())
 
 	for _, missing := range []func(){
 		func() { s.protSwitch = "" },
 		func() { s.protLimit = "" },
-		func() { s.protSoc, s.protSocSet = "", nil },
+		func() { s.protSoc = "" },
 	} {
 		missing()
 		require.ErrorIs(t, sc.site.SetPeakShaving(true), errProtMissing)
 		s.protSwitch, s.protLimit, s.protSoc = haProtSwitch, haProtLimit, haProtSoc
-		require.NoError(t, sc.site.rebuildProtSetter())
 	}
 
 	require.NoError(t, sc.site.SetPeakShaving(true), "without the charge power")

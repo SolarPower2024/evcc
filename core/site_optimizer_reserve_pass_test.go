@@ -596,7 +596,7 @@ func TestLmGridChargeBlocked(t *testing.T) {
 	site := &Site{log: util.NewLogger("test")}
 	assert.False(t, site.lmGridChargeBlocked(), "switched on and off, evcc checks the circuit")
 
-	site.peak().chargeSet = func(float64) error { return nil }
+	site.peak().chargeEntity, site.peak().conn = haChargeNum, fakeConnection(newFakeHA())
 	assert.True(t, site.lmGridChargeBlocked(), "entity with unknown charge power")
 
 	setGridChargePower(site, 5000)

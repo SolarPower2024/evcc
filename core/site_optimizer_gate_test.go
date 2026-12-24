@@ -88,7 +88,7 @@ func TestLmGateOptimizerCharge(t *testing.T) {
 	// the full grid charge power: peak shaving of this type is not set up here, so
 	// nothing trims it to the room below the peak limit
 	assert.Equal(t, 6250.0, sc.site.peak().chargeSetpoint, "setpoint")
-	assert.Equal(t, 6250.0, val(sc.charge), "written")
+	assert.Equal(t, 6250.0, sc.charge(), "written")
 }
 
 // A charge request is refused during a running peak, the battery covers it (normal).
@@ -102,7 +102,7 @@ func TestLmGateOptimizerChargeRefused(t *testing.T) {
 
 		assert.Equal(t, api.BatteryNormal, sc.mode(), "the battery covers the peak")
 		assert.NotContains(t, sc.applied(), api.BatteryHoldDischarge)
-		assert.Equal(t, 0.0, val(sc.charge), "no setpoint")
+		assert.Equal(t, 0.0, sc.charge(), "no setpoint")
 	})
 
 	t.Run("circuit full", func(t *testing.T) {
@@ -123,7 +123,7 @@ func TestLmGateOptimizerChargeRefused(t *testing.T) {
 		sc.cycle(50, 3000, 0)
 
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-		assert.Equal(t, 0.0, val(sc.charge), "no setpoint")
+		assert.Equal(t, 0.0, sc.charge(), "no setpoint")
 	})
 
 	t.Run("allowed again", func(t *testing.T) {
@@ -211,20 +211,20 @@ func TestLmGateReleaseGridCharge(t *testing.T) {
 	sc.withDynamicCharge()
 
 	sc.cycle(50, 3000, 0)
-	require.Equal(t, 2000.0, val(sc.charge))
+	require.Equal(t, 2000.0, sc.charge())
 
 	sc.suggest(api.BatteryNormal.String())
 	sc.cycle(50, 3000, 0)
-	assert.Equal(t, 0.0, val(sc.charge))
+	assert.Equal(t, 0.0, sc.charge())
 	assert.Equal(t, 0.0, sc.site.peak().chargeSetpoint)
 
 	sc.suggest(api.BatteryCharge.String())
 	sc.cycle(50, 3000, 0)
-	require.Equal(t, 2000.0, val(sc.charge))
+	require.Equal(t, 2000.0, sc.charge())
 
 	sc.suggest(api.BatteryHoldDischarge.String())
 	sc.cycle(50, 3000, 0)
-	assert.Equal(t, 0.0, val(sc.charge))
+	assert.Equal(t, 0.0, sc.charge())
 }
 
 // While the optimizer is in control the fork's own grid charging does not charge: the
@@ -238,7 +238,7 @@ func TestLmGateNoOwnGridCharge(t *testing.T) {
 	assert.True(t, sc.site.batterySocChargeActive(), "the hysteresis keeps tracking")
 	assert.False(t, sc.site.batteryGridChargeRequested(api.Rate{}))
 	assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
-	assert.Equal(t, 0.0, val(sc.charge))
+	assert.Equal(t, 0.0, sc.charge())
 }
 
 // Without a current result the fork's soc grid charging applies as without the
@@ -312,7 +312,7 @@ func TestLmGatePeakShavingActive(t *testing.T) {
 		require.True(t, sc.site.peakShavingActive())
 
 		assert.Equal(t, api.BatteryCharge, sc.mode())
-		assert.Equal(t, 2000.0, val(sc.charge))
+		assert.Equal(t, 2000.0, sc.charge())
 	})
 
 	t.Run("charge, peak", func(t *testing.T) {
@@ -321,7 +321,7 @@ func TestLmGatePeakShavingActive(t *testing.T) {
 
 		sc.cycle(25, 8000, 0)
 		assert.Equal(t, api.BatteryNormal, sc.mode(), "refused, the battery covers the peak")
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 	})
 
 	t.Run("hold", func(t *testing.T) {
@@ -333,7 +333,7 @@ func TestLmGatePeakShavingActive(t *testing.T) {
 
 		assert.Equal(t, api.BatteryNormal, sc.mode(), "the reserve is held for peaks")
 		assert.Equal(t, 3000.0, val(sc.peak))
-		assert.Equal(t, 0.0, val(sc.charge))
+		assert.Equal(t, 0.0, sc.charge())
 	})
 }
 

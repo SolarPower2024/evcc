@@ -71,15 +71,14 @@ type peakState struct {
 
 	// external peak control, see site_peak_ext.go: evcc drives the peak shaving of Omnibattery
 	// (Marstek) or of the integration evcc Peak Fronius (BYD)
-	batteryType string // "" and byd, or marstek
+	batteryType string // byd (default) or marstek
 
-	protSwitch string              // switch of the external peak shaving
-	protLimit  string              // number entity of its limit, see omniWriteLimit
-	bydWritten time.Time           // the limit last written, see bydLimitRule
-	protSoc    string              // number entity of its soc threshold
-	protSocSet func(float64) error // resolved from protSoc
-	protOwned  bool                // evcc turned the switch on, persisted
-	holdSoc    float64             // threshold before the optimizer's hold raised it, 0 = not raised, persisted, see site_peak_omni_hold.go
+	protSwitch   string    // switch of the external peak shaving
+	protLimit    string    // number entity of its limit, see omniWriteLimit
+	limitWritten time.Time // the limit was last written then, see omniWriteLimit
+	protSoc      string    // number entity of its soc threshold
+	protOwned    bool      // evcc turned the switch on, persisted
+	holdSoc      float64   // threshold before the optimizer's hold raised it, 0 = not raised, persisted, see site_peak_omni_hold.go
 
 	// who measures the 15 minute window, see site_peak_window.go
 	windowSource string // "" and evcc, or ha
@@ -102,7 +101,6 @@ type peakState struct {
 	// grid charge power control: the battery charges at a power evcc writes to
 	// this entity, sized to stay below the peak limit
 	chargeEntity   string
-	chargeSet      func(float64) error
 	chargeSetpoint float64 // last computed setpoint in W, 0 = not charging
 	lpSkipped      bool    // the last cycle had no loadpoint update, only used by the control loop
 	chargeGiveWay  float64 // what this cycle's setpoint is below the last one, see batteryGiveWay
@@ -124,6 +122,7 @@ type peakState struct {
 func (site *Site) peak() *peakState {
 	site.custom.peak.once.Do(func() {
 		site.custom.peak.reserve = defaultPeakReserve
+		site.custom.peak.batteryType = batteryTypeBYD
 		if site.custom.peak.clock == nil {
 			site.custom.peak.clock = clock.New()
 		}
@@ -131,8 +130,8 @@ func (site *Site) peak() *peakState {
 	return &site.custom.peak
 }
 
-// restorePeakSettings restores the persisted peak shaving settings and resolves
-// the output plugin
+// restorePeakSettings restores the persisted peak shaving settings and connects to Home
+// Assistant if it is needed
 func (site *Site) restorePeakSettings() {
 	s := site.peak()
 
@@ -143,61 +142,40 @@ func (site *Site) restorePeakSettings() {
 		s.reserve = v
 		s.mu.Unlock()
 	}
+	site.restorePeakWindow()
+
+	s.mu.Lock()
 	if v, err := settings.Bool(keys.PeakShaving); err == nil {
-		s.mu.Lock()
 		s.enabled = v
-		s.mu.Unlock()
-	}
-
-	if v, err := settings.String(keys.PeakShavingChargeEntity); err == nil {
-		s.mu.Lock()
-		s.chargeEntity = v
-		s.mu.Unlock()
-	}
-
-	if v, err := settings.String(keys.PeakShavingBatteryType); err == nil {
-		s.mu.Lock()
-		s.batteryType = v
-		s.mu.Unlock()
-	}
-	if v, err := settings.String(keys.PeakShavingProtSwitch); err == nil {
-		s.mu.Lock()
-		s.protSwitch = v
-		s.mu.Unlock()
-	}
-	if v, err := settings.String(keys.PeakShavingProtLimit); err == nil {
-		s.mu.Lock()
-		s.protLimit = v
-		s.mu.Unlock()
-	}
-	if v, err := settings.String(keys.PeakShavingProtSoc); err == nil {
-		s.mu.Lock()
-		s.protSoc = v
-		s.mu.Unlock()
 	}
 	if v, err := settings.Bool(keys.PeakShavingProtOwned); err == nil {
-		s.mu.Lock()
 		s.protOwned = v
-		s.mu.Unlock()
 	}
-	site.restorePeakWindow()
 	if v, err := settings.Float(keys.PeakShavingHoldSoc); err == nil {
-		s.mu.Lock()
 		s.holdSoc = v
-		s.mu.Unlock()
 	}
+	for key, name := range map[string]*string{
+		keys.PeakShavingChargeEntity: &s.chargeEntity,
+		keys.PeakShavingBatteryType:  &s.batteryType,
+		keys.PeakShavingProtSwitch:   &s.protSwitch,
+		keys.PeakShavingProtLimit:    &s.protLimit,
+		keys.PeakShavingProtSoc:      &s.protSoc,
+	} {
+		if v, err := settings.String(key); err == nil {
+			*name = v
+		}
+	}
+	connect := s.chargeEntity != "" || s.protSoc != ""
 
 	// a start during a meter outage counts as without meter values from now on,
 	// see peakCheckMeters, rather than keeping the setpoint written before it
-	s.mu.Lock()
 	s.updated = s.clock.Now()
 	s.mu.Unlock()
 
-	if err := site.rebuildChargeSetter(); err != nil {
-		site.log.ERROR.Printf("grid charge power: %v", err)
-	}
-	if err := site.rebuildProtSetter(); err != nil {
-		site.log.ERROR.Printf("peak shaving soc threshold: %v", err)
+	if connect {
+		if _, err := site.haConnection(); err != nil {
+			site.log.ERROR.Printf("peak shaving: %v", err)
+		}
 	}
 
 	site.restorePeakMonths()
@@ -219,30 +197,7 @@ func (site *Site) peakURI() (string, error) {
 	return "", errors.New("no Home Assistant connection: only available in the Home Assistant add-on")
 }
 
-// rebuildChargeSetter resolves the grid charge power output from its entity
-func (site *Site) rebuildChargeSetter() error {
-	s := site.peak()
-
-	s.mu.Lock()
-	entity := s.chargeEntity
-	s.mu.Unlock()
-
-	var set func(float64) error
-
-	if entity != "" {
-		var err error
-		if set, err = site.numberSetter(entity, false); err != nil { // a charge power has to stay within the limits
-			return err
-		}
-	}
-
-	s.mu.Lock()
-	s.chargeSet = set
-	s.mu.Unlock()
-
-	return nil
-}
-
+// haConnection returns the connection to Home Assistant, built on first use
 func (site *Site) haConnection() (*homeassistant.Connection, error) {
 	s := site.peak()
 
@@ -278,8 +233,12 @@ func (site *Site) haConnection() (*homeassistant.Connection, error) {
 // numberSetter returns a setter writing to a Home Assistant number entity. Each value is
 // fitted to the entity's min, max and step (peak.Range.Fit, up rounds up) and only written
 // if the entity shows something else, so a value changed by hand is corrected. An entity
-// that cannot be read is not written.
+// that cannot be read is not written. No entity, no setter.
 func (site *Site) numberSetter(entity string, up bool) (func(float64) error, error) {
+	if entity == "" {
+		return nil, nil
+	}
+
 	conn, err := site.haConnection()
 	if err != nil {
 		return nil, err
@@ -377,13 +336,13 @@ func (site *Site) peakFreeze() time.Duration {
 // peakHysteresis returns the soc band of the reserve. The battery type Marstek
 // has none: Omnibattery switches exactly at the threshold, and evcc's state of
 // the reserve has to change there as well. The battery type BYD has the fixed band
-// of the integration, see bydHysteresis.
+// in which the integration keeps holding the battery back.
 func (site *Site) peakHysteresis() float64 {
 	if site.omniType() {
 		return 0
 	}
 
-	return bydHysteresis
+	return peak.DefaultHysteresis
 }
 
 // peakShavingActive reports whether the battery is currently held back for peaks.
@@ -525,28 +484,30 @@ func (site *Site) writeChargeValue(value float64) {
 	}
 
 	s.mu.Lock()
-	set := s.chargeSet
+	entity := s.chargeEntity
 	s.chargeSetpoint = value
 	s.mu.Unlock()
 
 	site.publish(keys.PeakShavingChargeSetpoint, value)
 
-	site.writeOutput("grid charge power", set, value)
+	// rounded down, it has to stay within the limits; without a setter charging is switched
+	set, _ := site.numberSetter(entity, false)
+	site.writeOutput("grid charge power", "W", set, value)
 }
 
 // writeOutput writes a value through set and reports whether it landed. Called every cycle,
 // the setter skips an unchanged value, so a change by hand is corrected.
-func (site *Site) writeOutput(name string, set func(float64) error, value float64) bool {
+func (site *Site) writeOutput(name, unit string, set func(float64) error, value float64) bool {
 	if set == nil {
 		return false
 	}
 
 	err := set(value)
-	if !site.logWrite(name, fmt.Sprintf("write %.0fW", value), err) {
+	if !site.logWrite(name, fmt.Sprintf("write %.0f%s", value, unit), err) {
 		return false
 	}
 
-	site.log.DEBUG.Printf("%s: %.0fW", name, value)
+	site.log.DEBUG.Printf("%s: %.0f%s", name, value, unit)
 
 	return true
 }
@@ -944,71 +905,34 @@ func (site *Site) GetPeakShavingChargeEntity() string {
 // grid charge power. With it, grid charging is throttled to stay below the peak
 // limit instead of being switched off; empty returns to on/off charging.
 func (site *Site) SetPeakShavingChargeEntity(entity string) error {
-	if entity != "" && !strings.HasPrefix(entity, "number.") && !strings.HasPrefix(entity, "input_number.") {
-		return fmt.Errorf("must be a number or input_number entity: %s", entity)
-	}
-
 	s := site.peak()
 
-	s.mu.Lock()
-	changed := s.chargeEntity != entity
-	previous := s.chargeEntity
-	s.chargeEntity = entity
-	s.mu.Unlock()
+	return site.setPeakEntity(keys.PeakShavingChargeEntity, entity, &s.chargeEntity, numberDomains, func() bool {
+		// the previous target would otherwise keep its last power, unknown to evcc from then on
+		if !site.releaseCharge() {
+			return false
+		}
 
-	if !changed {
-		return nil
-	}
-
-	// swapped and handed back in one go, no cycle writes in between
-	s.out.Lock()
-	s.mu.Lock()
-	previousSet := s.chargeSet
-	s.mu.Unlock()
-
-	err := site.rebuildChargeSetter()
-	// the previous target would otherwise keep its last power, unknown to evcc from then on
-	if err == nil && previousSet != nil && !site.releaseOutput("grid charge power", previousSet, 0) {
-		err = errHandBack
-
-		s.mu.Lock()
-		s.chargeSet = previousSet
-		s.mu.Unlock()
-	}
-	if err == nil {
 		// on/off charging writes no setpoint, the overview would keep the last one
 		s.mu.Lock()
 		s.chargeSetpoint = 0
 		s.mu.Unlock()
-	}
-	s.out.Unlock()
 
-	if err != nil {
-		s.mu.Lock()
-		s.chargeEntity = previous
-		s.mu.Unlock()
+		site.publish(keys.PeakShavingChargeSetpoint, 0.0)
 
-		return err
-	}
-
-	site.publish(keys.PeakShavingChargeSetpoint, 0.0)
-
-	site.log.DEBUG.Println("set grid charge power entity:", entity)
-	settings.SetString(keys.PeakShavingChargeEntity, entity)
-	site.publish(keys.PeakShavingChargeEntity, entity)
-
-	return nil
+		return true
+	})
 }
 
 // chargePowerControlled reports whether the grid charge power is set through an
-// entity rather than charging being switched on or off
+// entity rather than charging being switched on or off, as without a connection to it
 func (site *Site) chargePowerControlled() bool {
 	s := site.peak()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.chargeSet != nil
+	return s.chargeEntity != "" && s.conn != nil
 }
 
 func (site *Site) GetPeakShavingLimit() float64 {

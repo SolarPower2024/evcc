@@ -144,7 +144,7 @@ func (s scenarioSettings) site() *Site {
 		site.peak().demand = s.peakDemand
 	}
 	if s.chargeEntity {
-		site.peak().chargeSet = func(float64) error { return nil }
+		site.peak().chargeEntity, site.peak().conn = haChargeNum, fakeConnection(newFakeHA())
 	}
 
 	lms := site.lms()

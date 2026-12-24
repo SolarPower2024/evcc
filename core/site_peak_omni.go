@@ -5,7 +5,8 @@ package core
 // capacity protection: reserve as threshold, allowed power as limit, switch on
 // (applyOmniProtection). Grid charging and holding are evcc's battery mode: its scripts set
 // the request of the controller, as with BYD.
-// BYD works the same way via site_peak_byd.go, the shared part is in site_peak_ext.go.
+// BYD (evcc Peak Fronius, behind a Fronius inverter) works the same way, the shared part is
+// in site_peak_ext.go.
 // Why: wiki fork/peak-marstek-omnibattery.md.
 
 import (
@@ -68,10 +69,6 @@ func (site *Site) publishOmniSettings() {
 	protSwitch, protLimit, protSoc := s.protSwitch, s.protLimit, s.protSoc
 	s.mu.Unlock()
 
-	if typ == "" {
-		typ = batteryTypeBYD
-	}
-
 	site.publish(keys.PeakShavingBatteryType, typ)
 	site.publish(keys.PeakShavingProtSwitch, protSwitch)
 	site.publish(keys.PeakShavingProtLimit, protLimit)
@@ -90,10 +87,6 @@ func (site *Site) GetPeakShavingBatteryType() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.batteryType == "" {
-		return batteryTypeBYD
-	}
-
 	return s.batteryType
 }
 
@@ -111,7 +104,7 @@ func (site *Site) SetPeakShavingBatteryType(typ string) error {
 	s := site.peak()
 
 	// running peak shaving would otherwise stay on without writing anything
-	if site.GetPeakShaving() && site.protMissing() {
+	if site.GetPeakShaving() && !site.peakConfigured() {
 		return errProtMissing
 	}
 

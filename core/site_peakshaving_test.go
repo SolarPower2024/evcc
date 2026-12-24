@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,9 @@ import (
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/peak"
+	"github.com/evcc-io/evcc/db/settings"
 	"github.com/evcc-io/evcc/util"
+	"github.com/evcc-io/evcc/util/homeassistant"
 	"github.com/evcc-io/evcc/util/request"
 	jww "github.com/spf13/jwalterweatherman"
 	"github.com/stretchr/testify/assert"
@@ -74,7 +77,7 @@ func TestPeakWriteErrorLoggedOnce(t *testing.T) {
 
 	err = errors.New("rejected")
 	for range 10 {
-		assert.False(t, site.writeOutput("peak shaving", set, 2000))
+		assert.False(t, site.writeOutput("peak shaving", "W", set, 2000))
 	}
 	assert.Equal(t, 1, count("ERROR"))
 	assert.Equal(t, 9, count("DEBUG"))
@@ -82,25 +85,25 @@ func TestPeakWriteErrorLoggedOnce(t *testing.T) {
 	// another error is a new line
 	err = errors.New("unreachable")
 	for range 3 {
-		site.writeOutput("peak shaving", set, 2000)
+		site.writeOutput("peak shaving", "W", set, 2000)
 	}
 	assert.Equal(t, 2, count("ERROR"))
 
 	// another output has its own state
-	site.writeOutput("grid charge power", set, 0)
+	site.writeOutput("grid charge power", "W", set, 0)
 	assert.Equal(t, 3, count("ERROR"))
 
 	// a landing write is reported once
 	err = nil
 	for range 3 {
-		assert.True(t, site.writeOutput("peak shaving", set, 2000))
+		assert.True(t, site.writeOutput("peak shaving", "W", set, 2000))
 	}
 	assert.Equal(t, 1, count("INFO"))
 	assert.Contains(t, buf.String(), "peak shaving: write 2000W ok again")
 
 	// and the next failure is an error again
 	err = errors.New("unreachable")
-	site.writeOutput("peak shaving", set, 2000)
+	site.writeOutput("peak shaving", "W", set, 2000)
 	assert.Equal(t, 4, count("ERROR"))
 }
 
@@ -156,15 +159,14 @@ func TestPeakEntityRemovedHandsBack(t *testing.T) {
 	sc.withDynamicCharge()
 
 	s := sc.site.peak()
-	s.chargeEntity = "number.charge"
 
 	// below the reserve and grid charging
 	assert.True(t, sc.cycle(20, 1000, 0))
 	assert.Equal(t, 0.0, val(sc.peak))
-	assert.Equal(t, 4000.0, val(sc.charge))
+	assert.Equal(t, 4000.0, sc.charge())
 
 	require.NoError(t, sc.site.SetPeakShavingChargeEntity(""))
-	assert.Equal(t, 0.0, val(sc.charge))
+	assert.Equal(t, 0.0, sc.charge())
 	assert.False(t, sc.site.chargePowerControlled())
 	assert.Equal(t, 0.0, s.chargeSetpoint, "overview setpoint")
 }
@@ -209,25 +211,55 @@ func TestBatteryChargeSetpoint(t *testing.T) {
 }
 
 // TestChargeValueWrittenEveryCycle verifies that the charge setpoint reaches the
-// entity every time, also when unchanged
+// entity every time, also when unchanged: a value changed by hand is corrected
 func TestChargeValueWrittenEveryCycle(t *testing.T) {
 	site := &Site{log: util.NewLogger("test")}
-
-	var writes []float64
+	ha := newFakeHA()
 
 	s := site.peak()
-	s.chargeSet = func(v float64) error {
-		writes = append(writes, v)
-		return nil
+	s.chargeEntity, s.conn = haChargeNum, fakeConnection(ha)
+
+	for _, v := range []float64{4000, 4000, 0, 0} {
+		ha.set(haChargeNum, "100")
+		site.writeChargeValue(v)
+		assert.Equal(t, []string{fmt.Sprintf("set_value %s %.0f", haChargeNum, v)}, ha.take())
 	}
 
-	site.writeChargeValue(4000)
-	site.writeChargeValue(4000)
-	site.writeChargeValue(0)
-	site.writeChargeValue(0)
+	site.writeChargeValue(4009)
+	assert.Equal(t, "4000", ha.get(haChargeNum), "rounded down, it has to stay below the limit")
 
-	assert.Equal(t, []float64{4000, 4000, 0, 0}, writes)
 	assert.True(t, site.chargePowerControlled())
+}
+
+// TestPeakWithoutConnection verifies that the stored entities without a connection to Home
+// Assistant (outside the add-on) count as not set up: no peak shaving, grid charging is
+// switched on and off
+func TestPeakWithoutConnection(t *testing.T) {
+	freshSettings(t)
+	t.Setenv(homeassistant.SupervisorToken, "")
+
+	for key, v := range map[string]string{
+		keys.PeakShavingBatteryType:  batteryTypeMarstek,
+		keys.PeakShavingChargeEntity: haChargeNum,
+		keys.PeakShavingProtSwitch:   haProtSwitch,
+		keys.PeakShavingProtLimit:    haProtLimit,
+		keys.PeakShavingProtSoc:      haProtSoc,
+	} {
+		settings.SetString(key, v)
+	}
+
+	site := &Site{log: util.NewLogger("test")}
+	site.restorePeakSettings()
+
+	assert.Equal(t, batteryTypeMarstek, site.GetPeakShavingBatteryType())
+	assert.Equal(t, haChargeNum, site.GetPeakShavingChargeEntity())
+	assert.Equal(t, haProtSwitch, site.GetPeakShavingProtSwitch())
+	assert.Equal(t, haProtLimit, site.GetPeakShavingProtLimit())
+	assert.Equal(t, haProtSoc, site.GetPeakShavingProtSoc())
+	assert.False(t, site.peakConfigured())
+	assert.False(t, site.chargePowerControlled())
+	assert.Error(t, site.SetPeakShavingProtLimit("number.other"), "no number without a connection")
+	assert.Equal(t, haProtLimit, site.GetPeakShavingProtLimit())
 }
 
 // TestPeakValueWrittenEveryCycle replays the log of a peak shaving run with
@@ -237,19 +269,17 @@ func TestChargeValueWrittenEveryCycle(t *testing.T) {
 // does not stick.
 func TestPeakValueWrittenEveryCycle(t *testing.T) {
 	sc := newScenario(t)
-
-	var charges []float64
-
-	s := sc.site.peak()
+	sc.withDynamicCharge()
 	setPeakLimit(sc.site, 10000)
-	s.chargeSet = func(v float64) error { charges = append(charges, v); return nil }
 
 	for range 3 {
+		sc.ha.set(haChargeNum, "100")
+		sc.ha.take()
 		sc.cycle(20, 8160, 6250)
+		assert.Equal(t, []string{"set_value " + haChargeNum + " 0"}, withoutProt(sc.ha.take()), "the peak pauses grid charging")
 	}
 
 	assert.Equal(t, []float64{4410, 4410, 4410}, sc.peaks)
-	assert.Equal(t, []float64{0, 0, 0}, charges, "the peak pauses grid charging")
 }
 
 // TestPeakMetersLost verifies that the meters failing end the reserve after
@@ -592,7 +622,7 @@ func TestPeakShavingOffWithoutBattery(t *testing.T) {
 	s.protSwitch, s.protSoc = "switch.prot", "number.soc"
 	require.NoError(t, site.SetPeakShavingProtSwitch(""))
 	s.protSoc = "number.soc"
-	require.NoError(t, site.setProtNumber("", keys.PeakShavingProtSoc, &s.protSoc, &s.protSocSet))
+	require.NoError(t, site.SetPeakShavingProtSoc(""))
 
 	assert.NotPanics(t, site.applyOmni)
 }

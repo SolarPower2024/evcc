@@ -77,11 +77,10 @@ func (site *Site) releasePeak() {
 
 	s.mu.Lock()
 	typ, limit, limitEntity, protOwned := s.batteryType, s.limit, s.protLimit, s.protOwned
-	chargeSet := s.chargeSet
 	s.mu.Unlock()
 
 	// also without a setpoint: the last 0 may not have landed. An entity at 0 is not written
-	released := chargeSet == nil || site.releaseOutput("grid charge power", chargeSet, 0)
+	released := site.releaseCharge()
 
 	if typ == batteryTypeMarstek {
 		if !released {
@@ -104,7 +103,7 @@ func (site *Site) releasePeak() {
 	// the limit 0 tells the integration evcc is gone: it lets the battery go at once
 	if limitEntity != "" {
 		if conn, err := site.haConnection(); err == nil {
-			site.logWrite("byd peak shaving limit", "write 0W", conn.CallNumberService(limitEntity, 0))
+			site.logWrite("peak shaving limit", "write 0W", conn.CallNumberService(limitEntity, 0))
 		}
 	}
 }

@@ -232,7 +232,7 @@
     },
     {
       "name": "BYD über Fronius (Peak Shaving)",
-      "files": ["core/site_peak_byd.go", "core/site_peak_omni_hold.go"],
+      "files": ["core/site_peak_ext.go", "core/site_peak_omni_hold.go"],
       "keywords": ["byd", "BYD", "fronius", "Fronius"],
       "paths": ["core/site_battery.go", "meter/"]
     },

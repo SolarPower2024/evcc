@@ -10,6 +10,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -134,8 +135,8 @@ func (d *peakDebounce) reset() {
 }
 
 // step takes the current value and returns the change to log, if there is one
-// that lasted: the value it was before and when it changed
-func (d *peakDebounce) step(cur string, now time.Time) (change bool, from string, at time.Time) {
+// that lasted: when it changed
+func (d *peakDebounce) step(cur string, now time.Time) (change bool, at time.Time) {
 	switch {
 	case !d.set:
 		d.set, d.value = true, cur
@@ -144,28 +145,20 @@ func (d *peakDebounce) step(cur string, now time.Time) (change bool, from string
 	case d.pending != cur:
 		d.pending, d.since = cur, now
 	case now.Sub(d.since) >= peakEventDebounce:
-		from, at = d.value, d.since
 		d.value, d.pending = cur, ""
-		return true, from, at
+		return true, d.since
 	}
 
-	return false, "", time.Time{}
+	return false, time.Time{}
 }
 
 // peakStorageWrites are the outputs written in every cycle while peak shaving or grid
 // charging runs and the connection to Home Assistant: if one failed the last time, the
 // storage is not reachable.
-func peakStorageWrites(batteryType string) []string {
-	name := batteryTypeBYD
-	if batteryType == batteryTypeMarstek {
-		name = batteryTypeMarstek
-	}
-
-	return []string{
-		name + " connect", "peak shaving soc threshold", "peak shaving limit read", "peak shaving limit",
-		name + " peak shaving switch read", name + " peak shaving switch", peakWindowSwitchName,
-		"grid charge power",
-	}
+var peakStorageWrites = []string{
+	"peak shaving connect", "peak shaving soc threshold", "peak shaving limit read", "peak shaving limit",
+	"peak shaving switch read", "peak shaving switch", peakWindowSwitchName,
+	"grid charge power",
 }
 
 // bydStatusEntity returns the status sensor of the integration, derived from its peak
@@ -208,7 +201,7 @@ func (site *Site) readBydStatus() string {
 		return ""
 	}
 
-	state, err := omniRead(conn, entity)
+	res, err := conn.GetState(entity)
 	if err != nil {
 		if !errors.Is(err, errHAHung) {
 			site.log.TRACE.Printf("peak status: %s: %v", entity, err)
@@ -217,7 +210,7 @@ func (site *Site) readBydStatus() string {
 		return ""
 	}
 
-	return state
+	return res.State
 }
 
 // peakStatusWith derives the status from the state of the last cycle, with the
@@ -245,7 +238,7 @@ func (site *Site) peakStatusWith(mode api.BatteryMode) peakStatus {
 
 	st := peakStatus{
 		State:       peakStateFree,
-		Type:        batteryTypeBYD,
+		Type:        s.batteryType,
 		Soc:         soc,
 		Reserve:     s.effectiveReserve(),
 		Limit:       s.limit,
@@ -255,10 +248,6 @@ func (site *Site) peakStatusWith(mode api.BatteryMode) peakStatus {
 		Setpoint:    s.setpoint,
 		BatteryMode: mode.String(),
 		StorageOk:   true,
-	}
-
-	if omni {
-		st.Type = batteryTypeMarstek
 	}
 
 	if hyst > 0 {
@@ -279,7 +268,7 @@ func (site *Site) peakStatusWith(mode api.BatteryMode) peakStatus {
 	}
 
 	// the storage: the writes to its entities work and it delivers values
-	for _, name := range peakStorageWrites(s.batteryType) {
+	for _, name := range peakStorageWrites {
 		if _, failed := s.writeErr[name]; failed {
 			st.StorageOk = false
 		}
@@ -396,7 +385,7 @@ func (site *Site) trackModeMismatch(by string, mode api.BatteryMode) {
 	var mismatch bool
 
 	switch {
-	case by == "" || site.omniTypeLocked():
+	case by == "" || s.batteryType == batteryTypeMarstek:
 	case mode == api.BatteryHoldDischarge || mode == api.BatteryHoldCharge:
 		// held, or shaving: the integration covers a peak while it holds
 		mismatch = by != bydStatusHold && by != bydStatusShaving
@@ -410,11 +399,6 @@ func (site *Site) trackModeMismatch(by string, mode api.BatteryMode) {
 	case s.status.mismatchSince.IsZero():
 		s.status.mismatchSince = s.clock.Now()
 	}
-}
-
-// omniTypeLocked is omniType for a caller holding s.mu
-func (site *Site) omniTypeLocked() bool {
-	return site.peak().batteryType == batteryTypeMarstek
 }
 
 // peakStatusTransitions logs the changes against the last status as events. The
@@ -447,7 +431,7 @@ func (site *Site) peakStatusTransitions(st peakStatus, mode api.BatteryMode) {
 
 	// the mode: evcc sets the first one after the start, that is no change
 	if mode != api.BatteryUnknown {
-		if change, _, at := m.modeChange.step(mode.String(), now); change {
+		if change, at := m.modeChange.step(mode.String(), now); change {
 			add2(lm.EventBatteryMode, mode.String(), 0, 0, at)
 		}
 	}
@@ -457,11 +441,11 @@ func (site *Site) peakStatusTransitions(st peakStatus, mode api.BatteryMode) {
 		m.meterChange.reset()
 		m.storageChange.reset()
 	} else {
-		if change, _, at := m.meterChange.step(boolString(s.metersLost), now); change {
+		if change, at := m.meterChange.step(strconv.FormatBool(s.metersLost), now); change {
 			add2(lm.EventMeter, "", boolFloat(s.metersLost), 0, at)
 		}
 
-		if change, _, at := m.storageChange.step(boolString(!storageOk), now); change {
+		if change, at := m.storageChange.step(strconv.FormatBool(!storageOk), now); change {
 			add2(lm.EventStorage, "", boolFloat(!storageOk), 0, at)
 		}
 	}
@@ -493,14 +477,6 @@ func (site *Site) peakStatusTransitions(st peakStatus, mode api.BatteryMode) {
 	// the reserve state counts while peak shaving runs only: switching it off
 	// resets it and must not look like a rise above the reserve
 	m.below, m.belowKnown = below, enabled
-}
-
-func boolString(b bool) string {
-	if b {
-		return "1"
-	}
-
-	return "0"
 }
 
 func boolFloat(b bool) float64 {

@@ -65,12 +65,12 @@ func (site *Site) syncWindowSwitch(conn *homeassistant.Connection, sw string, on
 		want = "on"
 	}
 
-	state, err := omniRead(conn, sw)
+	res, err := conn.GetState(sw)
 	if !site.logWrite(peakWindowSwitchName, "read "+sw, err) {
 		return false
 	}
 
-	if strings.EqualFold(state, want) {
+	if strings.EqualFold(res.State, want) {
 		return true
 	}
 
@@ -80,12 +80,12 @@ func (site *Site) syncWindowSwitch(conn *homeassistant.Connection, sw string, on
 
 	site.log.DEBUG.Printf("%s: %s", peakWindowSwitchName, want)
 
-	state, err = omniRead(conn, sw)
+	res, err = conn.GetState(sw)
 	if !site.logWrite(peakWindowSwitchName, "read "+sw, err) {
 		return false
 	}
 
-	return strings.EqualFold(state, want)
+	return strings.EqualFold(res.State, want)
 }
 
 // limitBasis says why the limit written to the controller is what it is

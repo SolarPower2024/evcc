@@ -81,7 +81,6 @@ func TestHAGuardOneTimeoutPerCycleBYD(t *testing.T) {
 
 	s := sc.site.peak()
 	s.batteryType = batteryTypeBYD
-	require.NoError(t, sc.site.rebuildChargeSetter())
 
 	h := hangHA(sc)
 	h.hang.Store(true)
