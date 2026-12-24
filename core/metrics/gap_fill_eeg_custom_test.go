@@ -42,7 +42,7 @@ func eegGap(t *testing.T) (exp, imp entity) {
 		require.NoError(t, persist(c.e, before, 0, 0, nil, false))
 		require.NoError(t, persist(c.e, after, c.in, c.out, nil, true))
 	}
-	require.NoError(t, PersistEegPrices(after, eegPriceOf(0.1), eegPriceOf(0.2)))
+	require.NoError(t, PersistEegPrices(after, val(0.1), val(0.2)))
 
 	return exp, imp
 }
@@ -122,7 +122,7 @@ func TestGapFillEegWithoutParent(t *testing.T) {
 func TestGapFillEegKeepsPrice(t *testing.T) {
 	eegGap(t)
 	ts := gapTime(10, 9, 30)
-	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.5), nil))
+	require.NoError(t, PersistEegPrices(ts, val(0.5), nil))
 
 	_, err := FillGaps(gapTime(10, 0, 0), gapTime(11, 0, 0))
 	require.NoError(t, err)

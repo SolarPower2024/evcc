@@ -1,34 +1,26 @@
 package metrics
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/evcc-io/evcc/db"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestQueryFeedInSplit(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, SetupSchema())
-	require.NoError(t, db.Instance.AutoMigrate(new(tariffValue), new(eegPrice)))
-
-	grid, err := createEntity(Grid, Grid, Grid)
-	require.NoError(t, err)
-	eeg, err := createEntity(Meter, FeedInEeg, "EEG")
-	require.NoError(t, err)
+	f := newEegFixture(t)
+	grid, eeg := f.grid, f.exportEeg
 
 	loc := time.UTC
-	setLocal(t, loc)
 	slot := func(month time.Month, n int) time.Time {
 		return time.Date(2026, month, 10, 12, 0, 0, 0, loc).Add(time.Duration(n) * 15 * time.Minute)
 	}
-	feedin := func(v float64) *float64 { return &v }
 
 	// August: counter not configured yet, all export is standard
 	require.NoError(t, persist(grid, slot(8, 0), 0, 2, nil, false))
-	require.NoError(t, PersistTariffs(slot(8, 0), nil, feedin(0.08), nil, nil))
+	require.NoError(t, PersistTariffs(slot(8, 0), nil, val(0.08), nil, nil))
 
 	// September
 	for _, s := range []struct {
@@ -37,10 +29,10 @@ func TestQueryFeedInSplit(t *testing.T) {
 		price          *float64 // eeg
 		feedin         *float64
 	}{
-		{0, 3, 1, feedin(0.12), feedin(0.08)},   // 1 eeg, 2 standard
-		{1, 1, 1.5, feedin(0.12), feedin(0.08)}, // counter above export: EEG capped at the export
-		{2, 2, 0.5, nil, nil},                   // no prices: energy only
-		{3, 0, 0.2, feedin(0.12), feedin(0.08)}, // export 0 (coarse grid counter)
+		{0, 3, 1, val(0.12), val(0.08)},   // 1 eeg, 2 standard
+		{1, 1, 1.5, val(0.12), val(0.08)}, // counter above export: EEG capped at the export
+		{2, 2, 0.5, nil, nil},             // no prices: energy only
+		{3, 0, 0.2, val(0.12), val(0.08)}, // export 0 (coarse grid counter)
 	} {
 		ts := slot(9, s.n)
 		require.NoError(t, persist(grid, ts, 0, s.export, nil, false))
@@ -90,7 +82,7 @@ func TestQueryFeedInSplit(t *testing.T) {
 	// a price of 0 is a price: the energy counts as priced, without revenue
 	require.NoError(t, persist(grid, slot(10, 0), 0, 2, nil, false))
 	require.NoError(t, persist(eeg, slot(10, 0), 1, 0, nil, false))
-	require.NoError(t, PersistEegPrices(slot(10, 0), feedin(0), nil))
+	require.NoError(t, PersistEegPrices(slot(10, 0), val(0), nil))
 	res, err = QueryFeedInSplit(slot(10, 0), slot(10, 1), "day")
 	require.NoError(t, err)
 	require.Len(t, res, 1)
@@ -101,52 +93,100 @@ func TestQueryFeedInSplit(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestPersistFeedInEegPrice(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, db.Instance.AutoMigrate(new(eegPrice)))
+// The prices of a slot share one row, in either order: the first one of each kind
+// stays, 0 as well, a missing one joins later.
+func TestPersistEegPrices(t *testing.T) {
+	newEegFixture(t)
 
-	ts := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0), nil))
-	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.12), nil))
+	var want []eegPrice
+	for n, tc := range []struct {
+		steps []eegPrice // stored one after the other, the battery's on its own
+		want  eegPrice
+	}{
+		{[]eegPrice{{Price: val(0)}, {Price: val(0.12)}}, eegPrice{Price: val(0)}},
+		{[]eegPrice{{Price: val(0.12)}, {Price: val(0.2), Import: val(0.14)}, {Import: val(0.3)}}, eegPrice{Price: val(0.12), Import: val(0.14)}},
+		{[]eegPrice{{Battery: val(0.048)}, {Price: val(0.12), Import: val(0.14)}, {Battery: val(0.09)}}, eegPrice{Price: val(0.12), Import: val(0.14), Battery: val(0.048)}},
+		{[]eegPrice{{Import: val(0.14)}, {Battery: val(0.05)}}, eegPrice{Import: val(0.14), Battery: val(0.05)}},
+	} {
+		ts := eegSlotTime(n)
+		for _, p := range tc.steps {
+			if p.Battery != nil {
+				require.NoError(t, PersistBatteryPrice(ts, *p.Battery))
+			} else {
+				require.NoError(t, PersistEegPrices(ts, p.Price, p.Import))
+			}
+		}
+		tc.want.Timestamp = ts.Unix()
+		want = append(want, tc.want)
+	}
 
 	var res []eegPrice
-	require.NoError(t, db.Instance.Find(&res).Error)
-	require.Len(t, res, 1)
-	require.NotNil(t, res[0].Price)
-	require.Zero(t, *res[0].Price, "0 is a valid price and kept")
-	require.Nil(t, res[0].Import)
+	require.NoError(t, db.Instance.Order("ts").Find(&res).Error)
+	require.Equal(t, want, res)
 }
 
-func eegPriceOf(v float64) *float64 { return &v }
+// The import from the energy community comes with the split, per bucket, and
+// changes nothing else; without a counter the field is 0.
+func TestQueryFeedInSplitImportEeg(t *testing.T) {
+	f := newEegFixture(t)
+	require.NoError(t, db.Instance.Delete(&f.importEeg).Error)
 
-// The import price joins the row of the slot later, a price stored before stays.
-func TestPersistEegImportPrice(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, db.Instance.AutoMigrate(new(eegPrice)))
+	slot := eegSlotTime
+	from, to := slot(0), slot(8)
+	require.NoError(t, persist(f.grid, slot(0), 3, 0, nil, false))
+	require.NoError(t, persist(f.grid, slot(1), 1, 2, nil, false))
 
-	ts := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.12), nil))
-	require.NoError(t, PersistEegPrices(ts, eegPriceOf(0.2), eegPriceOf(0.14)))
-	require.NoError(t, PersistEegPrices(ts, nil, eegPriceOf(0.3)))
-
-	var res []eegPrice
-	require.NoError(t, db.Instance.Find(&res).Error)
+	// no counter: nothing to show
+	res, err := QueryFeedInSplit(from, to, "15m")
+	require.NoError(t, err)
 	require.Len(t, res, 1)
-	require.InDelta(t, 0.12, *res[0].Price, 1e-9)
-	require.InDelta(t, 0.14, *res[0].Import, 1e-9)
+	require.Zero(t, res[0].ImportEeg)
+
+	imp, err := createEntity(Meter, ImportEeg, ImportEeg)
+	require.NoError(t, err)
+	require.NoError(t, persist(imp, slot(0), 0.4, 0, nil, false))
+	require.NoError(t, persist(imp, slot(1), 0.6, 0, nil, false))
+	// a slot the grid has no row for is not part of the chart
+	require.NoError(t, persist(imp, slot(5), 9, 0, nil, false))
+
+	res, err = QueryFeedInSplit(from, to, "15m")
+	require.NoError(t, err)
+	require.Len(t, res, 2)
+	require.InDelta(t, 0.4, res[0].ImportEeg, 1e-9)
+	require.InDelta(t, 0.6, res[1].ImportEeg, 1e-9)
+	require.InDelta(t, 2, res[1].Export, 1e-9, "export as before")
+	require.Zero(t, res[1].Eeg)
+
+	// the route sends it as importEeg
+	b, err := json.Marshal(res[1])
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"importEeg":0.6`)
+
+	res, err = QueryFeedInSplit(from, to, "day")
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	require.InDelta(t, 1.0, res[0].ImportEeg, 1e-9)
+
+	// the counter is a monitoring meter: it is in no flow
+	before, err := QueryFlow(time.Time{}, time.Time{})
+	require.NoError(t, err)
+	require.NoError(t, db.Instance.Where("meter = ?", imp.Id).Delete(new(meter)).Error)
+	after, err := QueryFlow(time.Time{}, time.Time{})
+	require.NoError(t, err)
+	require.Equal(t, before, after)
 }
 
-// The EEG part never exceeds the export of the slot.
-func TestSplitSlotCapsEeg(t *testing.T) {
-	eeg, standard := splitSlot(1, eegPriceOf(1.5))
-	assert.Equal(t, 1.0, eeg)
-	assert.Zero(t, standard)
+// The export of slots without a row of the EEG counter is not counted for an EEG share.
+func TestQueryFeedInSplitExportCounted(t *testing.T) {
+	f := newEegFixture(t)
+	require.NoError(t, persist(f.grid, eegSlotTime(0), 0, 2, nil, false)) // before the counter
+	require.NoError(t, persist(f.grid, eegSlotTime(1), 0, 3, nil, false))
+	require.NoError(t, persist(f.exportEeg, eegSlotTime(1), 1, 0, nil, false))
 
-	eeg, standard = splitSlot(3, eegPriceOf(1))
-	assert.Equal(t, 1.0, eeg)
-	assert.Equal(t, 2.0, standard)
-
-	eeg, standard = splitSlot(3, nil)
-	assert.Zero(t, eeg)
-	assert.Equal(t, 3.0, standard)
+	res, err := QueryFeedInSplit(eegSlotTime(0), eegSlotTime(4), "hour")
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	require.InDelta(t, 5, res[0].Export, 1e-9)
+	require.InDelta(t, 3, res[0].ExportCounted, 1e-9)
+	require.InDelta(t, 1, res[0].Eeg, 1e-9)
 }

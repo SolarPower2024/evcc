@@ -946,8 +946,7 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
   battery's energy for the optimizer and the end of horizon value are not changed
 - `GET /api/eegsummary?from&to` returns the part of the energy community of a
   period for the summary of the energy page (`core/metrics/eeg_summary_custom.go`;
-  the slots are read the same way as in evcc's flow calculation and
-  attributed with evcc's `attribute`):
+  a part of evcc's flow calculation, attributed with evcc's `attribute`):
   - import: the energy community feeds the plant as a pv system. Per slot the
     counter, capped at the pv energy that reached home, loadpoints and battery
     (what is exported is no EEG import), is EEG import: home first, then
@@ -957,20 +956,16 @@ allowed), *EEG-Bezug* and *EEG-Einspeisung*. There is no role switch.
     home and loadpoints the EEG import price counts instead: `costDelta` =
     kWh × (import price − feed-in price), only for slots with grid price and
     import price, without a feed-in price evcc values pv at 0 and so does the
-    delta (`deltaEnergy` is the kWh it covers)
-  - export: of the grid meter's export the counter is EEG (`exportEeg`, of it from
-    pv `exportEegPv`), the rest regular, with the revenue of both; only slots with
-    an export price are split
+    delta
+  - export: of the grid meter's export the counter is EEG, `exportEegPv` is what of
+    it came from pv; only slots with an export price count
   - slots without a price row (before the pair was complete) stay as evcc counts
     them
-  - days evcc has rolled up (`meters_flows_daily`) are kept per day in
-    `eeg_summary_daily` (`core/metrics/eeg_daily_custom.go`): the missing days of a
-    period are summed in one pass when it is first read, so a year then reads
-    about 365 rows instead of every slot. A row counts only with the key of evcc's
-    row it was made with (hash of that row and `eegDailyVersion`, raise it when
-    `EegSummary` or `add` change); a change that drops evcc's rolled up days drops
-    them too (hook in `deleteDaily`); the rest of the period is read from the slots as before
-    (`TestEegSummaryDaily`)
+  - it is a part of evcc's `flowAcc` (field `Eeg`, added in `flowAcc.merge`, filled by
+    `eegFlowPrice`): evcc rolls it up with the day in `meters_flows_daily`, and whatever
+    makes evcc sum up a day again does so for this part too (`TestEegSummaryDaily`).
+    `eegFlowVersion` is the fork's part of evcc's `flowVersion`: raise it when
+    `EegSummary`, `add` or the EEG prices in the flows change
 - only counters are used; pv control, load management and peak shaving are
   untouched
 
@@ -1805,8 +1800,8 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak`, `peakResetInSlot` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
-| `core/metrics/daily.go` | `deleteEegDaily` in `deleteDaily` (`TestEegSummaryDaily`, `watch.json`) | [15](#15-energy-community-eeg) |
-| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulateSlots` (`TestEegFlowPrice*`, `watch.json`); `eegStockPrice` in `sinkSlotsUnsplit`, `eegCharge` and `batEntity` in `flowSlot`, `batStock.charge` and `batStock.discharge` (`TestEegStockPrice*`, `TestEegFlowPriceBattery`) | [15](#15-energy-community-eeg) |
+| `core/metrics/daily.go` | `eegFlowVersion` in `flowVersion` (`TestEegFlowVersion`, red when evcc raises its own number, `watch.json`) | [15](#15-energy-community-eeg) |
+| `core/metrics/db_flow.go` | `eegFlowPrice` in `accumulateSlots` (`TestEegFlowPrice*`, `watch.json`); `Eeg` in `flowAcc` and its `merge` (`TestEegSummaryDaily`); `eegStockPrice` in `sinkSlotsUnsplit`, `eegCharge` and `batEntity` in `flowSlot`, `batStock.charge` and `batStock.discharge` (`TestEegStockPrice*`, `TestEegFlowPriceBattery`) | [15](#15-energy-community-eeg) |
 | `assets/js/components/Config/HemsModal.vue` | `experimental`, `peakLimitAvailable` also on the static tab | [11](#11-peak-shaving) |
 | `core/site_optimizer.go`, `site_optimizer_request.go`, `site_optimizer_result.go` | `optimizerGridTariff`, `eegFeedInRates`, `applyLmOptimizerInputs`, `lmOptimizerResult`, `lmForecastLowest`; field `Trips` of `batteryDetail` (`TestEegFeedInRatesHookBeforePE`, `TestTripOptimizerHookRuns`, `watch.json`); `applyLmOptimizerInputs` before evcc caps the fixed loadpoint demand at `PMaxImp` (`TestForkOptimizerRequestOrder`, `TestLmPeakLimitCapsFixedDemand`) | [15](#15-energy-community-eeg), [16](#16-optimizer-inputs), [25](#25-absences-and-trips) |
 | `core/site/api.go` | embeds `CustomAPI` | [Rules](#rules) |
@@ -1866,7 +1861,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | profiles | `core/lm/profile/`, `core/site_lm_profiles.go` |
 | update hint | `cmd/root_custom.go` (`forkUpdateCheck`, off in the fork) |
 | battery identification | `core/site_battery_ident.go`, `core/metrics/slots_custom.go` |
-| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_ha_reader.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_daily_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/flowLabels.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
+| EEG | `core/site_eeg.go`, `core/site_feedin_eeg.go`, `core/site_import_eeg.go`, `core/site_ha_reader.go`, `core/site_battery_price.go`, `core/site_eeg_price.go`, `core/site_optimizer_eeg.go`, `core/metrics/feedin_eeg_custom.go`, `core/metrics/eeg_summary_custom.go`, `core/metrics/eeg_flow_custom.go`, `assets/js/components/Energy/feedInEeg.ts`, `assets/js/components/Energy/flowLabels.ts`, `assets/js/components/Energy/eegSummary.ts`, `assets/js/utils/eeg.ts`, `assets/js/components/Config/EegCard.vue`, `assets/js/components/Config/EegModal.vue`, `assets/js/components/Optimize/EegFeedInNote.vue` |
 | peak from the circuit meter | `core/site_peak_circuit.go`, `core/metrics/grid_peak_custom.go` |
 | log file | `util/logstash/file_custom.go`, `util/logstash/file_list_custom.go`, `core/site_logfile.go`, `assets/js/components/LogFile/` |
 | statistics gaps | `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/collector_gap_custom.go`, `assets/js/utils/debugGapFill.ts` (the section itself is in `DebugModal.vue`) |
@@ -1909,7 +1904,7 @@ tariff template; 16 plans with it only when it is the planner tariff).
 
 | evcc part | Fork feature | Relies on | Test |
 |---|---|---|---|
-| `attribute` and the slots of `sinkSlots` (`core/metrics/db_flow.go`) | 15 | `QueryEegSummary` reads the slots like evcc's flow calculation and splits pv with `attribute`, without a hook | `TestQueryEegSummaryExample`, `TestQueryEegSummaryCapAndOrder` |
+| `attribute` and the slots of `sinkSlots` (`core/metrics/db_flow.go`) | 15 | the EEG summary splits the pv of a slot with `attribute`, without a hook | `TestQueryEegSummaryExample`, `TestQueryEegSummaryCapAndOrder` |
 | order in `Site.update` (meters, battery, `updatePower`) | 2, 10, 11 | the fork's cycle after the meters, battery calls in order, then the loadpoint | `TestForkUpdateOrder` |
 | `requiredBatteryMode`, `batterySuggestionMode` | 11, 16 | evcc's own decision on hold and the optimizer's mode for the first battery | `TestLmGate*`, peak reserve tests, `TestBatterySuggestionModeContract` |
 | `batteryChargeExceedsCircuit`, `batteryCircuitManaged` | 2, 8, 10 | the same answer in one cycle for the setpoint, the reason on the cards and the overview as for evcc's battery mode | `TestScenarioCircuit*`, `TestGridChargeBlockedCircuit`, `TestLmStatusBattery` |
@@ -1967,7 +1962,7 @@ unused:
   `paths` entry is a directory or the start of an existing file name.
 - Energy community (EEG): `TestEegPairRule` and `TestEegRoute` (a pair needs counter and price,
   one of them alone is refused and changes nothing, 0 is a price, settings survive a restart),
-  `TestEegPersistPrices` and `TestPersistEegImportPrice` (prices once per slot, a later price
+  `TestEegPersistPrices` and `TestPersistEegPrices` (prices once per slot, a later price
   joins the row), `TestQueryEegSummaryExample` (the example: pv 240 of which 60 EEG, export 50 of
   which 30 EEG, prices 30/11/14 ct, a battery giving 5 kWh: evcc's savings 37.05 become 35.25),
   `TestQueryEegSummaryCapAndOrder`, `TestQueryEegSummaryNoPrice`; ui: `utils/eeg.test.ts`,

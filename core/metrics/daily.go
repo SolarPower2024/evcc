@@ -50,7 +50,7 @@ type flowDay struct {
 
 // flowVersion is the version of what a day sums up to. Raise it with every
 // change to the attribution, the pricing or the fields of flowAcc.
-const flowVersion = 1
+const flowVersion = 1 + 100*eegFlowVersion // custom: the EEG part counts as well, see eeg_summary_custom.go
 
 func (flowDay) TableName() string {
 	return "meters_flows_daily"
@@ -138,9 +138,6 @@ func LoadDaily() error {
 // the transaction tx, a day with only one of them is read wrong.
 func deleteDaily(tx *gorm.DB, from, to int64) error {
 	if err := tx.Where("day >= ? AND day < ?", from, to).Delete(new(energySum)).Error; err != nil {
-		return err
-	}
-	if err := deleteEegDaily(tx, from, to); err != nil { // custom: the EEG summary per day, see eeg_daily_custom.go
 		return err
 	}
 	return tx.Where("day >= ? AND day < ?", from, to).Delete(new(flowDay)).Error

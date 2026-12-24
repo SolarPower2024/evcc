@@ -12,8 +12,6 @@ package metrics
 import (
 	"slices"
 	"time"
-
-	"github.com/evcc-io/evcc/db"
 )
 
 // eegFlowDelta is the change of the cost of a slot per sink, per source of
@@ -47,20 +45,16 @@ func eegSlotDelta(s flowSlot, row eegRow) (d eegFlowDelta) {
 // eegFlowPrice adds the corrections of the EEG prices to the attribution acc of
 // [from,to) made from slots and the energy of the entities per slot. A consumer
 // or loadpoint gets its part of the sink's change, the way evcc scales the sink's
-// split to it (flowEntity.share).
+// split to it (flowEntity.share). It also sums up the summary of the energy community
+// (eeg_summary_custom.go).
 func eegFlowPrice(acc *flowAcc, slots []flowSlot, perSlot map[int64][]slotEnergy, from, to time.Time) error {
 	rows, err := queryEegRows(from, to)
 	if err != nil {
 		return err
 	}
 
-	byTs := make(map[int64]eegRow, len(rows))
-	for _, r := range rows {
-		byTs[r.Ts] = r
-	}
-
 	for _, s := range slots {
-		row, ok := byTs[s.Ts]
+		row, ok := rows[s.Ts]
 		if !ok {
 			continue
 		}
@@ -72,6 +66,7 @@ func eegFlowPrice(acc *flowAcc, slots []flowSlot, perSlot map[int64][]slotEnergy
 			}
 		}
 
+		acc.Eeg.add(s, row)
 		d := eegSlotDelta(s, row)
 
 		scale := func(e *flowEntity, energy, metered float64, delta [3]float64) {
@@ -109,44 +104,20 @@ func eegStockPrice(slots []flowSlot, from, to time.Time) error {
 		return err
 	}
 
-	byTs := make(map[int64]eegRow)
-	battery := make(map[int64]*float64)
-	for _, r := range rows {
-		if r.ImportPrice != nil && r.ImportCount != nil && *r.ImportCount > 0 {
-			byTs[r.Ts] = r
-		}
-		if r.BatteryPrice != nil {
-			battery[r.Ts] = r.BatteryPrice
-		}
-	}
-	for i := range slots {
-		slots[i].batEntity = battery[slots[i].Ts]
-	}
-	if len(byTs) == 0 {
+	if len(rows) == 0 {
 		return nil
 	}
 
-	// evcc's slots do not carry the loadpoints
-	var lps []struct {
-		Ts     int64
-		Energy float64
-	}
-	if err := db.Instance.Raw(`
-		SELECT m.ts AS ts, SUM(m.energy) AS energy
-		FROM meters m
-		JOIN entities e ON e.id = m.meter
-		WHERE e."group" = ? AND m.ts >= ? AND m.ts < ?
-		GROUP BY m.ts`, Loadpoint, from.Unix(), to.Unix()).Scan(&lps).Error; err != nil {
+	loadpoints, err := loadpointEnergy(from, to)
+	if err != nil {
 		return err
-	}
-	loadpoints := make(map[int64]float64, len(lps))
-	for _, l := range lps {
-		loadpoints[l.Ts] = l.Energy
 	}
 
 	for i := range slots {
-		row, ok := byTs[slots[i].Ts]
-		if !ok || slots[i].Grid == nil || slots[i].BatIn <= 0 {
+		row := rows[slots[i].Ts]
+		slots[i].batEntity = row.BatteryPrice
+
+		if row.ImportPrice == nil || row.ImportCount == nil || *row.ImportCount <= 0 || slots[i].Grid == nil || slots[i].BatIn <= 0 {
 			continue
 		}
 

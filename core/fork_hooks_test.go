@@ -41,7 +41,7 @@ var forkHooks = []struct {
 	{"core/metrics/db_flow.go", "sinkSlotsUnsplit", []string{"eegStockPrice"}},
 	{"core/metrics/db_flow.go", "batStock.charge", []string{"eegCharge"}},
 	{"core/metrics/db_flow.go", "batStock.discharge", []string{"batEntity"}},
-	{"core/metrics/daily.go", "deleteDaily", []string{"deleteEegDaily"}},
+	{"core/metrics/db_flow.go", "flowAcc.merge", []string{"Eeg"}},
 	{"core/site_tariffs.go", "Site.solarDetails", []string{"snowSolarForecast"}},
 	{"core/site_optimizer_request.go", "Site.optimizerRequest", []string{"optimizerGridTariff", "applyLmOptimizerInputs", "eegFeedInRates"}},
 	{"core/site_optimizer.go", "Site.optimizerUpdate", []string{"lmOptimizerResult"}},
@@ -100,6 +100,7 @@ var forkUiHooks = []struct {
 	text []string
 }{
 	{"core/loadpoint.go", []string{"// custom: warned in Prepare"}},
+	{"core/metrics/daily.go", []string{"const flowVersion = 1 + 100*eegFlowVersion // custom"}},
 	{"core/site_optimizer.go", []string{"Trips     *tripsDetail", "// custom: absences and trips of the vehicle"}},
 	{"core/site/api.go", []string{"CustomAPI // custom"}},
 	{"templates/definition/charger/homeassistant-switch.yaml", []string{"# custom: power drawn when on", "name: ratedpower"}},

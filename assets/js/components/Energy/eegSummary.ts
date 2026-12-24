@@ -16,12 +16,7 @@ export interface EegSummary {
   importLoadpoint: number;
   importBattery: number;
   costDelta: number; // EEG import price instead of the feed-in price, money
-  deltaEnergy: number;
-  exportEeg: number; // kWh of the export that is EEG
-  exportEegPv: number; // ... of it from pv, as the summary's export part counts
-  exportStandard: number;
-  eegRevenue: number;
-  standardRevenue: number;
+  exportEegPv: number; // kWh of the EEG export from pv, as the summary's export part counts
 }
 
 export interface RingPart {
@@ -45,12 +40,7 @@ const zero: EegSummary = {
   importLoadpoint: 0,
   importBattery: 0,
   costDelta: 0,
-  deltaEnergy: 0,
-  exportEeg: 0,
   exportEegPv: 0,
-  exportStandard: 0,
-  eegRevenue: 0,
-  standardRevenue: 0,
 };
 
 /** The summary of the period, without a request while no pair is complete. */
@@ -81,10 +71,8 @@ export function eegSummaryOf(raw: EegSummary | null, eeg: EegState | undefined) 
   if (!imp && !exp) return null;
   return {
     ...raw,
-    ...(imp
-      ? {}
-      : { importHome: 0, importLoadpoint: 0, importBattery: 0, costDelta: 0, deltaEnergy: 0 }),
-    ...(exp ? {} : { exportEeg: 0, exportEegPv: 0, exportStandard: 0 }),
+    ...(imp ? {} : { importHome: 0, importLoadpoint: 0, importBattery: 0, costDelta: 0 }),
+    ...(exp ? {} : { exportEegPv: 0 }),
     hasImport: imp,
     hasExport: exp,
   };

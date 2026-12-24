@@ -93,14 +93,17 @@ func TestQueryEegSummaryExample(t *testing.T) {
 	require.InDelta(t, 60, res.ImportHome, 1e-9)
 	require.Zero(t, res.ImportLoadpoint)
 	require.Zero(t, res.ImportBattery)
-	require.InDelta(t, 60, res.DeltaEnergy, 1e-9)
 	require.InDelta(t, 1.8, res.CostDelta, 1e-9)
 
-	require.InDelta(t, 30, res.ExportEeg, 1e-9)
 	require.InDelta(t, 30, res.ExportEegPv, 1e-9)
-	require.InDelta(t, 20, res.ExportStandard, 1e-9)
-	require.InDelta(t, 2.4, res.EegRevenue, 1e-9)
-	require.InDelta(t, 2.2, res.StandardRevenue, 1e-9)
+
+	split, err := QueryFeedInSplit(eegSlotTime(0), eegSlotTime(1), "day")
+	require.NoError(t, err)
+	require.Len(t, split, 1)
+	require.InDelta(t, 30, split[0].Eeg, 1e-9)
+	require.InDelta(t, 20, split[0].Standard, 1e-9)
+	require.InDelta(t, 2.4, split[0].EegRevenue, 1e-9)
+	require.InDelta(t, 2.2, split[0].StandardRevenue, 1e-9)
 
 	// savings as the energy page counts them: average grid price times what was
 	// consumed minus what it cost, then corrected by the delta
@@ -143,7 +146,6 @@ func TestQueryEegSummaryCapAndOrder(t *testing.T) {
 	require.InDelta(t, 6, res.ImportLoadpoint, 1e-9)
 	require.InDelta(t, 1, res.ImportBattery, 1e-9)
 	require.InDelta(t, 9*0.10, res.CostDelta, 1e-9)
-	require.InDelta(t, 9, res.DeltaEnergy, 1e-9)
 }
 
 // A slot without EEG import price or grid price stays as evcc counts it: no
@@ -174,17 +176,13 @@ func TestQueryEegSummaryNoPrice(t *testing.T) {
 	require.NoError(t, err)
 	require.InDelta(t, 20, res.ImportHome, 1e-9)
 	require.InDelta(t, 5*0.2, res.CostDelta, 1e-9)
-	require.InDelta(t, 5, res.DeltaEnergy, 1e-9)
-	require.InDelta(t, 1, res.ExportEeg, 1e-9)
-	require.InDelta(t, 1, res.ExportStandard, 1e-9)
-	require.InDelta(t, 0.08, res.EegRevenue, 1e-9)
-	require.InDelta(t, 0.1, res.StandardRevenue, 1e-9)
+	require.InDelta(t, 1, res.ExportEegPv, 1e-9)
 
 	// period filter
 	res, err = QueryEegSummary(eegSlotTime(1), eegSlotTime(2))
 	require.NoError(t, err)
 	require.InDelta(t, 5, res.ImportHome, 1e-9)
-	require.InDelta(t, 1, res.ExportEeg, 1e-9)
+	require.InDelta(t, 1, res.ExportEegPv, 1e-9)
 }
 
 // TestFeedInSplitImportEeg: a bucket says how much of the EEG import was used directly
@@ -205,8 +203,7 @@ func TestFeedInSplitImportEeg(t *testing.T) {
 	require.InDelta(t, 1+3+1, split[0].ImportEegDirect, 1e-9)
 	require.InDelta(t, 2+0.5, split[0].ImportEegBattery, 1e-9)
 
-	sum, err := eegSummarySlots(from, to)
-	require.NoError(t, err)
+	sum := eegSummarySlots(t, from, to)
 	require.InDelta(t, sum.ImportHome+sum.ImportLoadpoint, split[0].ImportEegDirect, 1e-9)
 	require.InDelta(t, sum.ImportBattery, split[0].ImportEegBattery, 1e-9)
 

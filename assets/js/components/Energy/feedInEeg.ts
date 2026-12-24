@@ -29,7 +29,10 @@ export interface FeedInSplit {
   importEegBattery: number; // ... into the battery
 }
 
-export type FeedInSplitTotals = Omit<FeedInSplit, "start" | "end">;
+export type FeedInSplitTotals = Omit<
+  FeedInSplit,
+  "start" | "end" | "export" | "importEegDirect" | "importEegBattery"
+>;
 
 // titles of the EEG counters' own series, see metrics.FeedInEeg and metrics.ImportEeg
 const EEG_COUNTERS = ["feedin-eeg", "import-eeg"];
@@ -53,7 +56,6 @@ export async function fetchFeedInSplit(
 export function feedInSplitTotals(split: FeedInSplit[]): FeedInSplitTotals {
   const sum = (key: keyof FeedInSplitTotals) => split.reduce((acc, b) => acc + b[key], 0);
   return {
-    export: sum("export"),
     eeg: sum("eeg"),
     standard: sum("standard"),
     eegRevenue: sum("eegRevenue"),
@@ -61,8 +63,6 @@ export function feedInSplitTotals(split: FeedInSplit[]): FeedInSplitTotals {
     eegPriced: sum("eegPriced"),
     standardPriced: sum("standardPriced"),
     importEeg: sum("importEeg"),
-    importEegDirect: sum("importEegDirect"),
-    importEegBattery: sum("importEegBattery"),
   };
 }
 

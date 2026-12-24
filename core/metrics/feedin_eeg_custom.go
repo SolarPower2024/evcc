@@ -186,7 +186,7 @@ func QueryFeedInSplit(from, to time.Time, aggregate string) ([]FeedInSplit, erro
 
 // splitImportEeg adds to the buckets where the EEG import went. Only the slots tell: in
 // the sums of a day or month nothing says which part charged the battery. Days and longer
-// buckets take it from the summary, which keeps its completed days (eeg_daily_custom.go).
+// buckets take it from the summary, which reads completed days from evcc's rollup.
 func splitImportEeg(res []FeedInSplit, from, to time.Time, aggregate string) error {
 	if aggregate == "day" || aggregate == "month" {
 		for i := range res {
@@ -213,12 +213,12 @@ func splitImportEeg(res []FeedInSplit, from, to time.Time, aggregate string) err
 		buckets[res[i].Start.Unix()] = &res[i]
 	}
 
-	return eegSlots(from, to, func(s eegSlot) {
-		if s.ImportCount == nil || *s.ImportCount <= 0 {
+	return eegSlots(from, to, func(s flowSlot, row eegRow) {
+		if row.ImportCount == nil || *row.ImportCount <= 0 {
 			return
 		}
 		if b := buckets[aggregateStarts[aggregate](time.Unix(s.Ts, 0)).Unix()]; b != nil {
-			home, lp, bat := slotPv(s.flowSlot).eegImport(*s.ImportCount)
+			home, lp, bat := slotPv(s).eegImport(*row.ImportCount)
 			b.ImportEegDirect += home + lp
 			b.ImportEegBattery += bat
 		}

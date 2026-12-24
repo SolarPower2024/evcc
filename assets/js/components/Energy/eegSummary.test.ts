@@ -21,12 +21,7 @@ const raw: EegSummary = {
   importLoadpoint: 0,
   importBattery: 0,
   costDelta: 1.8,
-  deltaEnergy: 60,
-  exportEeg: 30,
   exportEegPv: 30,
-  exportStandard: 20,
-  eegRevenue: 2.4,
-  standardRevenue: 2.2,
 };
 
 const both = {
@@ -71,7 +66,7 @@ describe("eegSummaryOf", () => {
     const exportOnly = eegSummaryOf(raw, { ...both, importPrice: null });
     expect(exportOnly?.importHome).toBe(0);
     expect(exportOnly?.costDelta).toBe(0);
-    expect(exportOnly?.exportEeg).toBe(30);
+    expect(exportOnly?.exportEegPv).toBe(30);
     expect(exportOnly?.hasImport).toBe(false);
   });
 });

@@ -280,6 +280,7 @@ type flowAcc struct {
 	Co2       FlowCo2             `json:"co2"` // AvgCo2 holds the sum
 	Co2Slots  float64             `json:"co2Slots"`
 	Battery   batStock            `json:"battery"` // at the end of the period
+	Eeg       EegSummary          `json:"eeg"`     // custom: the energy community's part, see eeg_summary_custom.go
 }
 
 // merge adds the period o, which follows a
@@ -310,6 +311,8 @@ func (a *flowAcc) merge(o *flowAcc) {
 	a.Co2.ConsumptionEnergy += o.Co2.ConsumptionEnergy
 	a.Co2.AvgCo2 += o.Co2.AvgCo2
 	a.Co2Slots += o.Co2Slots
+
+	a.Eeg.merge(o.Eeg) // custom: see eeg_summary_custom.go
 }
 
 // slotEnergy is the energy of a consumer or loadpoint in one slot

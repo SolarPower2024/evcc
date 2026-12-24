@@ -1,16 +1,21 @@
 package metrics
 
 // Custom extension: the energy community (EEG) in the summary of the energy page,
-// see core/site_eeg.go. Reads the same slots as evcc's flow calculation
-// (db_flow.go), attributes with evcc's attribute and splits what the EEG counters
-// say off the pv share: the import (home first, then loadpoints, then the battery)
-// and the export. Why: wiki fork/eeg-feedin.md, „Energieseite“.
+// see core/site_eeg.go. Every slot is attributed with evcc's attribute and what the
+// EEG counters say is split off the pv share: the import (home first, then
+// loadpoints, then the battery) and the export. The sum is a part of evcc's flowAcc
+// (db_flow.go), filled by eegFlowPrice: evcc rolls it up with the day, drops it with
+// the day and reads it from there. Why: wiki fork/eeg-feedin.md, „Energieseite“.
 
 import (
 	"time"
 
 	"github.com/evcc-io/evcc/db"
 )
+
+// eegFlowVersion is the fork's part of evcc's flowVersion. Raise it with every change to
+// EegSummary, its add or the EEG prices in the flows, so evcc sums up its days again.
+const eegFlowVersion = 1
 
 // EegSummary is the part of the energy community in a period. Energy in kWh,
 // money in the currency of the prices.
@@ -19,21 +24,16 @@ type EegSummary struct {
 	ImportLoadpoint float64 `json:"importLoadpoint"` // ... to loadpoints
 	ImportBattery   float64 `json:"importBattery"`   // ... into the battery
 	CostDelta       float64 `json:"costDelta"`       // EEG import price instead of the feed-in price on home and loadpoints
-	DeltaEnergy     float64 `json:"deltaEnergy"`     // kWh of home and loadpoints the delta covers
-	ExportEeg       float64 `json:"exportEeg"`       // EEG export, of the grid meter's export
-	ExportEegPv     float64 `json:"exportEegPv"`     // ... of it from pv, as the summary's export ring counts
-	ExportStandard  float64 `json:"exportStandard"`  // regular export, in the slots with an EEG export price
-	EegRevenue      float64 `json:"eegRevenue"`
-	StandardRevenue float64 `json:"standardRevenue"`
+	ExportEegPv     float64 `json:"exportEegPv"`     // EEG export from pv, as the summary's export ring counts
 }
 
-// eegSlot is a slot with its EEG data
-type eegSlot struct {
-	flowSlot
-	ImportCount *float64 // EEG import counter, nil = no row
-	ExportCount *float64 // EEG export counter
-	ExportPrice *float64
-	ImportPrice *float64
+// merge adds the summary o
+func (r *EegSummary) merge(o EegSummary) {
+	r.ImportHome += o.ImportHome
+	r.ImportLoadpoint += o.ImportLoadpoint
+	r.ImportBattery += o.ImportBattery
+	r.CostDelta += o.CostDelta
+	r.ExportEegPv += o.ExportEegPv
 }
 
 // pvSinks is the pv energy of a slot that reached each sink
@@ -79,8 +79,8 @@ func (pv pvSinks) eegImport(count float64) (home, loadpoint, battery float64) {
 	return home, loadpoint, min(eeg-home-loadpoint, pv.battery)
 }
 
-// eegRow is the EEG data of a slot that has a row of prices: the counters of the
-// slot and the prices stored with it, nil = none
+// eegRow is the EEG data of a slot: its counters and the prices stored with it,
+// nil = none
 type eegRow struct {
 	Ts           int64
 	ImportCount  *float64
@@ -90,136 +90,117 @@ type eegRow struct {
 	BatteryPrice *float64
 }
 
-// queryEegRows returns the rows of the slots in [from,to) with a price row
-func queryEegRows(from, to time.Time) ([]eegRow, error) {
+// queryEegRows returns the EEG data of the slots in [from,to) by slot: those with a
+// row of prices and those of the import counter, which counts without a price as well
+func queryEegRows(from, to time.Time) (map[int64]eegRow, error) {
 	var rows []eegRow
-	err := db.Instance.Raw(`
-		SELECT p.ts AS ts, i.energy AS import_count, x.energy AS export_count, p.price AS export_price, p."import" AS import_price, p.battery AS battery_price
-		FROM tariffs_eeg p
-		LEFT JOIN entities ie ON ie."group" = ? AND ie.name = ?
-		LEFT JOIN meters i ON i.meter = ie.id AND i.ts = p.ts
-		LEFT JOIN entities xe ON xe."group" = ? AND xe.name = ?
-		LEFT JOIN meters x ON x.meter = xe.id AND x.ts = p.ts
-		WHERE p.ts >= ? AND p.ts < ?`,
-		Meter, ImportEeg, Meter, FeedInEeg, from.Unix(), to.Unix()).Scan(&rows).Error
-	return rows, err
+	if err := db.Instance.Raw(`
+		SELECT s.ts AS ts, i.energy AS import_count, x.energy AS export_count, p.price AS export_price, p."import" AS import_price, p.battery AS battery_price
+		FROM (
+			SELECT ts FROM tariffs_eeg WHERE ts >= @from AND ts < @to
+			UNION
+			SELECT m.ts FROM entities e JOIN meters m ON m.meter = e.id
+			WHERE e."group" = @group AND e.name = @import AND m.ts >= @from AND m.ts < @to
+		) s
+		LEFT JOIN tariffs_eeg p ON p.ts = s.ts
+		LEFT JOIN entities ie ON ie."group" = @group AND ie.name = @import
+		LEFT JOIN meters i ON i.meter = ie.id AND i.ts = s.ts
+		LEFT JOIN entities xe ON xe."group" = @group AND xe.name = @export
+		LEFT JOIN meters x ON x.meter = xe.id AND x.ts = s.ts`,
+		map[string]any{"group": Meter, "import": ImportEeg, "export": FeedInEeg, "from": from.Unix(), "to": to.Unix()},
+	).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	res := make(map[int64]eegRow, len(rows))
+	for _, r := range rows {
+		res[r.Ts] = r
+	}
+	return res, nil
 }
 
-// add adds one slot to the summary
-func (r *EegSummary) add(s eegSlot) {
-	// pv energy that reached home, battery and loadpoints, and what went into the export
-	pv := slotPv(s.flowSlot)
-	pvExport := pv.export
+// loadpointEnergy returns the energy of all loadpoints per slot of [from,to), which
+// evcc's sinkSlots leave out
+func loadpointEnergy(from, to time.Time) (map[int64]float64, error) {
+	var rows []struct {
+		Ts     int64
+		Energy float64
+	}
+	if err := db.Instance.Raw(`
+		SELECT m.ts AS ts, SUM(m.energy) AS energy
+		FROM meters m JOIN entities e ON e.id = m.meter
+		WHERE e."group" = ? AND m.ts >= ? AND m.ts < ? GROUP BY m.ts`,
+		Loadpoint, from.Unix(), to.Unix()).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
 
-	if s.ImportCount != nil && *s.ImportCount > 0 {
-		home, lp, bat := pv.eegImport(*s.ImportCount)
+	res := make(map[int64]float64, len(rows))
+	for _, r := range rows {
+		res[r.Ts] = r.Energy
+	}
+	return res, nil
+}
+
+// add adds one slot to the summary. s carries the slot's loadpoint energy.
+func (r *EegSummary) add(s flowSlot, row eegRow) {
+	// pv energy that reached home, battery and loadpoints, and what went into the export
+	pv := slotPv(s)
+
+	if row.ImportCount != nil && *row.ImportCount > 0 {
+		home, lp, bat := pv.eegImport(*row.ImportCount)
 
 		r.ImportHome += home
 		r.ImportLoadpoint += lp
 		r.ImportBattery += bat
 
 		// evcc prices pv at the feed-in price (0 without one), the EEG import has its own
-		if s.ImportPrice != nil && s.Grid != nil {
+		if row.ImportPrice != nil && s.Grid != nil {
 			var feedIn float64
 			if s.FeedIn != nil {
 				feedIn = *s.FeedIn
 			}
-			r.CostDelta += (home + lp) * (*s.ImportPrice - feedIn)
-			r.DeltaEnergy += home + lp
+			r.CostDelta += (home + lp) * (*row.ImportPrice - feedIn)
 		}
 	}
 
-	if s.ExportPrice != nil {
-		var counter float64
-		if s.ExportCount != nil {
-			counter = *s.ExportCount
-		}
-		eeg, standard := splitSlot(s.GridOut, &counter)
-
-		r.ExportEeg += eeg
-		r.ExportEegPv += min(eeg, pvExport)
-		r.ExportStandard += standard
-		r.EegRevenue += eeg * *s.ExportPrice
-		if s.FeedIn != nil {
-			r.StandardRevenue += standard * *s.FeedIn
-		}
+	if row.ExportPrice != nil {
+		eeg, _ := splitSlot(s.GridOut, row.ExportCount)
+		r.ExportEegPv += min(eeg, pv.export)
 	}
 }
 
-// eegSummarySlots returns the EEG part of [from,to) from the slots. A period
-// without any EEG price gives zeros.
-func eegSummarySlots(from, to time.Time) (EegSummary, error) {
-	var res EegSummary
-	err := eegSlots(from, to, res.add)
-	return res, err
+// QueryEegSummary returns the EEG part of [from,to), completed days from evcc's
+// rollup. Zero bounds are open ended. A period without any EEG data gives zeros.
+func QueryEegSummary(from, to time.Time) (EegSummary, error) {
+	acc, err := dailyFlow(from, to)
+	if err != nil {
+		return EegSummary{}, err
+	}
+	return acc.Eeg, nil
 }
 
 // eegSlots passes each slot of [from,to) that has EEG data to add
-func eegSlots(from, to time.Time, add func(eegSlot)) error {
+func eegSlots(from, to time.Time, add func(flowSlot, eegRow)) error {
 	slots, err := sinkSlots(from, to)
 	if err != nil {
 		return err
 	}
 
-	type tsSum struct {
-		Ts  int64
-		Sum float64
-	}
-	var lps []tsSum
-	if err := db.Instance.Raw(`
-		SELECT m.ts AS ts, SUM(m.energy) AS sum
-		FROM meters m JOIN entities e ON e.id = m.meter AND e."group" = ?
-		WHERE m.ts >= ? AND m.ts < ? GROUP BY m.ts`,
-		Loadpoint, from.Unix(), to.Unix()).Scan(&lps).Error; err != nil {
-		return err
-	}
-	loadpoints := make(map[int64]float64, len(lps))
-	for _, l := range lps {
-		loadpoints[l.Ts] = l.Sum
-	}
-
-	eegs, err := queryEegRows(from, to)
+	loadpoints, err := loadpointEnergy(from, to)
 	if err != nil {
 		return err
 	}
-	bySlot := make(map[int64]int, len(eegs))
-	for i, e := range eegs {
-		bySlot[e.Ts] = i
-	}
 
-	// the import counter also where no price row exists, see add
-	var imps []tsSum
-	if err := db.Instance.Raw(`
-		SELECT m.ts AS ts, m.energy AS sum
-		FROM meters m JOIN entities e ON e.id = m.meter AND e."group" = ? AND e.name = ?
-		WHERE m.ts >= ? AND m.ts < ?`,
-		Meter, ImportEeg, from.Unix(), to.Unix()).Scan(&imps).Error; err != nil {
+	rows, err := queryEegRows(from, to)
+	if err != nil {
 		return err
-	}
-	imports := make(map[int64]float64, len(imps))
-	for _, i := range imps {
-		imports[i.Ts] = i.Sum
 	}
 
 	for _, s := range slots {
-		var e eegRow
-		i, ok := bySlot[s.Ts]
-		if ok {
-			e = eegs[i]
+		if row, ok := rows[s.Ts]; ok {
+			s.Loadpoint = loadpoints[s.Ts]
+			add(s, row)
 		}
-		if count, found := imports[s.Ts]; found {
-			e.ImportCount = &count
-		} else if !ok {
-			continue
-		}
-		s.Loadpoint = loadpoints[s.Ts]
-		add(eegSlot{
-			flowSlot:    s,
-			ImportCount: e.ImportCount,
-			ExportCount: e.ExportCount,
-			ExportPrice: e.ExportPrice,
-			ImportPrice: e.ImportPrice,
-		})
 	}
 
 	return nil

@@ -117,8 +117,8 @@
       "name": "Energiegemeinschaft (EEG): Bezug und Einspeisung / Energieseite",
       "files": ["core/site_eeg.go", "core/site_feedin_eeg.go", "core/site_import_eeg.go", "core/site_battery_price.go", "core/site_ha_reader.go", "core/site_eeg_price.go", "core/site_optimizer_eeg.go", "core/metrics/feedin_eeg_custom.go", "core/metrics/eeg_summary_custom.go", "core/metrics/eeg_flow_custom.go"],
       "prs": [37188, 37237],
-      "keywords": ["feedInEeg", "energy community", "Energiegemeinschaft"],
-      "paths": ["core/metrics/db_flow.go", "core/site_tariffs.go", "core/site_optimizer_request.go", "assets/js/components/Energy/Summary.vue", "assets/js/views/Optimize.vue"]
+      "keywords": ["feedInEeg", "energy community", "Energiegemeinschaft", "flowVersion", "meters_flows_daily", "rollupChunk"],
+      "paths": ["core/metrics/db_flow.go", "core/metrics/daily.go", "core/site_tariffs.go", "core/site_optimizer_request.go", "assets/js/components/Energy/Summary.vue", "assets/js/views/Optimize.vue"]
     },
     {
       "name": "Monatsspitze aus dem Zähler des Hauptkreises (Hook in updateGridPeak)",
@@ -281,12 +281,6 @@
       "files": ["assets/js/components/Energy/flowLabels.ts"],
       "keywords": ["nodeLabel", "sankey label"],
       "paths": ["assets/js/components/Energy/FlowChart.vue"]
-    },
-    {
-      "name": "Energieseite: EEG-Zusammenfassung je Tag",
-      "files": ["core/metrics/eeg_daily_custom.go"],
-      "keywords": ["meters_flows_daily", "deleteDaily", "rollupChunk"],
-      "paths": ["core/metrics/daily.go"]
     }
   ]
 }
