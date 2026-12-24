@@ -941,28 +941,9 @@ func TestResumedEvent(t *testing.T) {
 	}
 }
 
-// TestReleaseGuardsStartsLoad: a load held off by the shed guard starts again in
-// the next cycle once the locks are lifted
-func TestReleaseGuardsStartsLoad(t *testing.T) {
-	lp, m, c := newSwitchLoadpoint(t, 3000, 0)
-	clk := lp.clock.(*clock.Mock)
-	guardFor(5*time.Minute, lp)
-
-	lp.enabled = true
-	require.True(t, switchCycle(t, lp, m, c, 5000))
-	require.False(t, switchCycle(t, lp, m, c, 12000), "shed")
-
-	clk.Add(10 * time.Second)
-	require.False(t, switchCycle(t, lp, m, c, 5000), "held off")
-	assert.Equal(t, 1, lp.lmm().GuardedCount(clk.Now()))
-
-	assert.Equal(t, 1, lp.lmm().ReleaseGuards(clk.Now()))
-	assert.True(t, switchCycle(t, lp, m, c, 5000), "runs in the next cycle")
-}
-
 // TestNoResumedAfterUnplugging: a shed load that does not want to run any more
 // (nothing requested, vehicle unplugged, mode off) reports nothing when it runs
-// again much later, and nothing is reported after the list was cleared
+// again much later
 func TestNoResumedAfterUnplugging(t *testing.T) {
 	resumed := func(lp *Loadpoint) (n int) {
 		for _, e := range lp.lmm().AllEvents(time.Time{}, nil) {
@@ -1012,11 +993,6 @@ func TestNoResumedAfterUnplugging(t *testing.T) {
 		assert.True(t, lp.lmIdle())
 		lp.mode, lp.status = api.ModeNow, api.StatusB
 		assert.False(t, lp.lmIdle())
-	})
-
-	t.Run("list cleared", func(t *testing.T) {
-		lp := shedAndLater(t, func(lp *Loadpoint) { lp.lmm().ClearEvents() })
-		assert.Zero(t, resumed(lp))
 	})
 }
 

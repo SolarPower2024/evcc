@@ -232,11 +232,6 @@ a heater does not flap around the limit. Only switching off a running load
 counts: a switch losing its budget or a wallbox pushed below its minimum. While
 held off it asks for nothing. Changes apply to a running guard right away. See
 `core/lm/guard.go`, `core/site_lm_guard.go`.
-*System → Debug → Abwurfsperren aufheben* lets the loads held off start again with the next
-cycle (`Manager.ReleaseGuards`, `GET /api/lmguardcount` for how many, `POST /api/lmguardrelease`;
-`TestReleaseGuards`, `TestReleaseGuardsStartsLoad`). *Ereignisliste leeren* (`DELETE /api/lmevents`)
-empties the event log of the dialog and what is stored (`Manager.ClearEvents`, `TestClearLmEvents`).
-The three routes need a login like the configuration routes.
 
 ## 6. Loads not following their limit
 
@@ -1476,10 +1471,6 @@ gap routes the admin password like evcc's own deletion routes (`api/db`).
   `DailyPeakEnergySince` in `core/metrics/peak_reset_custom.go`. The grid operator still
   bills the real peak. Tests `TestResetMonthPeak*`, `TestDailyPeakEnergySince`.
 - **Fill gaps** (`GET`/`POST /api/db/metrics/gapfill?from&to`): the gaps a restart left, spread from the catch-up slot, see [24](#24-statistics-gaps).
-- **Clear event list** (`DELETE /api/lmevents`): empties the event log of the peak shaving dialog
-  and what is stored (`TestClearLmEvents`).
-- **Lift shed locks** (`POST /api/lmguardrelease`, count: `GET /api/lmguardcount`, off without a
-  lock): see [5](#5-shed-guard).
 - **Snow on PV** (`DebugSnow.vue`, no confirmation, no password like the switch of the gap fill): shows the state (*Kein Schnee* / *Schnee liegt* automatically detected or by hand),
   the buttons *Schnee liegt* and *Kein Schnee* (act once, `POST /api/snowcover/{true|false}`, the detection goes on, snow already counted does not count again)
   and the switch *Automatische Erkennung* (default on, `POST /api/snowauto/{true|false}`), see [19](#19-snow-on-pv).

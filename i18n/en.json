@@ -760,11 +760,6 @@
       "confirm": "Really do this?",
       "description": "Corrections for faulty readings and tests.",
       "done": "Done.",
-      "events": {
-        "action": "Clear",
-        "description": "Deletes the entries in the peak shaving dialog.",
-        "title": "Clear event list"
-      },
       "gapFill": {
         "action": "Calculate",
         "auto": "Automatically after a restart",
@@ -784,11 +779,6 @@
         "none": "No gaps in this range.",
         "title": "Calculate gaps",
         "to": "To"
-      },
-      "guard": {
-        "action": "Lift",
-        "description": "{count} locked loads may start again right away.",
-        "title": "Lift shed locks"
       },
       "peakReset": {
         "action": "Reset",

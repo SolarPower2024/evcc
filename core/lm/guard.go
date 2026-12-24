@@ -94,37 +94,6 @@ func (m *Manager) Resumed(l Load, now time.Time) (time.Duration, bool) {
 	return now.Sub(at), true
 }
 
-// GuardedCount returns how many loads are held off at now
-func (m *Manager) GuardedCount(now time.Time) int {
-	m.guardMu.Lock()
-	shed := make(map[Load]time.Time, len(m.shedAt))
-	for l, at := range m.shedAt {
-		shed[l] = at
-	}
-	m.guardMu.Unlock()
-
-	var n int
-	for l, at := range shed {
-		if at.Add(m.guardDuration(l)).After(now) {
-			n++
-		}
-	}
-
-	return n
-}
-
-// ReleaseGuards lets every held-off load start again with the next cycle and
-// returns how many were held off. The shed record for the event stays.
-func (m *Manager) ReleaseGuards(now time.Time) int {
-	n := m.GuardedCount(now)
-
-	m.guardMu.Lock()
-	clear(m.shedAt)
-	m.guardMu.Unlock()
-
-	return n
-}
-
 // ForgetShed drops the mark of a shed of l without an event: the load does not
 // want to run any more, so what runs later is a new start.
 func (m *Manager) ForgetShed(l Load) {
@@ -132,12 +101,4 @@ func (m *Manager) ForgetShed(l Load) {
 	defer m.guardMu.Unlock()
 
 	delete(m.shedSince, l)
-}
-
-// forgetAllShed drops all marks, see ClearEvents
-func (m *Manager) forgetAllShed() {
-	m.guardMu.Lock()
-	defer m.guardMu.Unlock()
-
-	clear(m.shedSince)
 }

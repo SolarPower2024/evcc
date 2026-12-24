@@ -46,7 +46,7 @@ var customConfigRoutes = []string{
 	"peakshavingwindow", "peakshavingwindowswitch", "peakshavingwindowswitchdelete",
 	"peakshavingchargeentity", "peakshavingchargeentitydelete",
 	"batterygridchargemode",
-	"peakreset", "lmeventsclear", "lmguardcount", "lmguardrelease",
+	"peakreset",
 	"gapfillauto",
 }
 
@@ -209,10 +209,7 @@ func customSiteRoutes(site site.API) map[string]route {
 		"peakshavingevents": {"GET", "/peakshaving/events", peakEventsHandler(site)},
 
 		// debug, see core/site_peak_reset.go
-		"peakreset":      {"POST", "/peakreset", actionHandler(site.ResetMonthPeak)},
-		"lmeventsclear":  {"DELETE", "/lmevents", actionHandler(site.ClearLmEvents)},
-		"lmguardcount":   {"GET", "/lmguardcount", func(w http.ResponseWriter, r *http.Request) { jsonWrite(w, site.LmGuardedCount()) }},
-		"lmguardrelease": {"POST", "/lmguardrelease", func(w http.ResponseWriter, r *http.Request) { jsonWrite(w, site.ReleaseLmGuards()) }},
+		"peakreset": {"POST", "/peakreset", actionHandler(site.ResetMonthPeak)},
 
 		// log in daily files, see core/logfile
 		"logfile":         {"GET", "/logfile", func(w http.ResponseWriter, r *http.Request) { jsonWrite(w, logfile.Status()) }},

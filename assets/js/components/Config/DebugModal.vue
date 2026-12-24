@@ -182,7 +182,7 @@ import {
 } from "@/utils/debugGapFill";
 import { addDays, dayKey, fromKeys } from "@/utils/time";
 
-type Section = "peakReset" | "gapFill" | "events" | "guard";
+type Section = "peakReset" | "gapFill";
 
 // 200 and the errors answered here, so the global handler neither opens the login
 // nor raises a message for a wrong password
@@ -219,7 +219,6 @@ export default defineComponent({
 			iframeHint: false,
 			password: "",
 			gapPreview: null as Gap[] | null,
-			guardCount: 0,
 		};
 	},
 	computed: {
@@ -249,12 +248,6 @@ export default defineComponent({
 					enabled: true,
 				},
 				{ name: "gapFill", description: t("gapFill"), enabled: this.rangeValid },
-				{ name: "events", description: t("events"), enabled: true },
-				{
-					name: "guard",
-					description: t("guard", { count: this.guardCount }),
-					enabled: this.guardCount > 0,
-				},
 			];
 		},
 	},
@@ -287,7 +280,6 @@ export default defineComponent({
 			this.from = this.to = yesterday();
 			this.reset();
 			this.done = "";
-			this.loadGuardCount();
 		},
 		reset() {
 			this.confirming = "";
@@ -297,14 +289,6 @@ export default defineComponent({
 			this.iframeHint = false;
 			this.password = "";
 			this.gapPreview = null;
-		},
-		async loadGuardCount() {
-			try {
-				this.guardCount = (await api.get("lmguardcount")).data;
-			} catch (e) {
-				console.error(e);
-				this.guardCount = 0;
-			}
 		},
 		rangeChanged() {
 			// another range, another preview
@@ -329,7 +313,8 @@ export default defineComponent({
 				if (name === "gapFill") {
 					await this.fillGaps();
 				} else {
-					await this.run(name);
+					await api.post("peakreset");
+					this.finish(name);
 				}
 			} catch (e) {
 				const err = e as { response?: { data?: { error?: string } }; message?: string };
@@ -337,18 +322,6 @@ export default defineComponent({
 			}
 
 			this.busy = false;
-		},
-		async run(name: Exclude<Section, "gapFill">) {
-			if (name === "peakReset") {
-				await api.post("peakreset");
-			} else if (name === "events") {
-				await api.delete("lmevents");
-			} else {
-				await api.post("lmguardrelease");
-				await this.loadGuardCount();
-			}
-
-			this.finish(name);
 		},
 		// the preview first, the second submit fills the gaps
 		async fillGaps() {
