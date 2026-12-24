@@ -588,8 +588,7 @@ metered from their start count, kept for 24 months (`peakMonths`,
 `core/site_peak_stats.go`). "Without the battery" adds back only what the
 battery gave to the house, not what it fed into the grid (`TestMeterCompleted`;
 with a counter an approximation, as the import counter knows no export). Each month also keeps its baseline, the highest
-limit set by hand in it; months from before
-get the current one at the start. A month is looked up, never assumed to be the first entry; one entered late (a window of the month before) is put in its place with no baseline, and a list with a month twice is merged at start.
+limit set by hand in it. A month is looked up, never assumed to be the first entry; one entered late (a window of the month before) is put in its place with no baseline.
 
 **Capacity tariff** (no dialog at the moment, the entry comes back with evcc's own view; route `peaktariff` and the stored values stay): price per kW
 and year up to a threshold, a higher one above, at least a minimum and a share

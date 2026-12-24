@@ -202,7 +202,6 @@ func (site *Site) restorePeakSettings() {
 
 	site.restorePeakMonths()
 	site.updatePeakLimit()
-	site.fillPeakBaselines()
 	site.restorePeakTariff()
 	site.publishPeakSettings()
 

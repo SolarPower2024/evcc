@@ -5,7 +5,6 @@ package core
 // Shaving.
 
 import (
-	"cmp"
 	"slices"
 	"time"
 
@@ -36,56 +35,12 @@ func (site *Site) restorePeakMonths() {
 
 	var months []peakMonth
 	if restoreJson(site.log, keys.PeakMonths, &months) {
-		var changed bool
-		months, changed = mergePeakMonths(months)
-
 		s.mu.Lock()
 		s.months = months
-		s.monthsDirty = changed
 		s.mu.Unlock()
-
-		if changed {
-			site.log.WARN.Printf("peak statistics: merged duplicate months")
-			site.savePeakMonths()
-			return
-		}
 	}
 
 	site.publish(keys.PeakMonths, months)
-}
-
-// mergePeakMonths joins entries of the same month, newest first, and reports whether it
-// changed anything
-func mergePeakMonths(in []peakMonth) ([]peakMonth, bool) {
-	out := make([]peakMonth, 0, len(in))
-
-	for _, m := range in {
-		i := slices.IndexFunc(out, func(e peakMonth) bool { return e.Month == m.Month })
-		if i < 0 {
-			out = append(out, m)
-			continue
-		}
-
-		e := &out[i]
-		if m.Peak > e.Peak {
-			e.Peak, e.PeakAt = m.Peak, m.PeakAt
-		}
-		if m.MetricsPeak > e.MetricsPeak {
-			e.MetricsPeak, e.MetricsPeakAt = m.MetricsPeak, m.MetricsPeakAt
-		}
-		if m.Demand > e.Demand {
-			e.Demand, e.DemandAt = m.Demand, m.DemandAt
-		}
-		e.Interventions += m.Interventions
-		e.Baseline = max(e.Baseline, m.Baseline)
-	}
-
-	slices.SortStableFunc(out, func(a, b peakMonth) int { return cmp.Compare(b.Month, a.Month) })
-	if len(out) > peakMonthsKept {
-		out = out[:peakMonthsKept]
-	}
-
-	return out, !slices.Equal(in, out)
 }
 
 // peakMonthOf returns the entry of the month t lies in, adding it (newest first) if missing,
@@ -165,25 +120,6 @@ func (site *Site) raisePeakBaseline(limit float64) {
 	if limit > m.Baseline || added {
 		m.Baseline = max(m.Baseline, limit)
 		s.monthsDirty = true
-	}
-	s.mu.Unlock()
-
-	site.savePeakMonths()
-}
-
-// fillPeakBaselines gives the months without a baseline, those from before it
-// existed, the limit set by hand now. They stay fixed afterwards.
-func (site *Site) fillPeakBaselines() {
-	s := site.peak()
-
-	s.mu.Lock()
-	if limit := s.baseline; limit > 0 {
-		for i := range s.months {
-			if s.months[i].Baseline == 0 {
-				s.months[i].Baseline = limit
-				s.monthsDirty = true
-			}
-		}
 	}
 	s.mu.Unlock()
 
