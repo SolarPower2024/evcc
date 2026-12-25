@@ -761,7 +761,7 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 	// a charging battery takes the circuit's overload on itself, no loadpoint update this
 	// cycle; not twice in a row, else a battery switching on and off starves the loadpoints
 	s := site.peak()
-	givesWay := !s.lpSkipped && site.GetBatteryMode() == api.BatteryCharge && site.batteryCircuitOver()
+	givesWay := !s.lpSkipped && site.GetBatteryMode() == api.BatteryCharge && !site.batteryChargePending() && site.batteryCircuitOver()
 	defer func() { s.lpSkipped = skip }()
 
 	if gridCharge || site.optimizerCharges() || !site.peakShavingActive() || site.GetBatteryModeExternal() != api.BatteryUnknown || site.upstreamHoldsBattery(gridDischarge, rate) {
@@ -773,7 +773,8 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 		site.releaseGridCharge()
 	}
 
-	if site.GetBatteryMode() == api.BatteryNormal {
+	// a failed write is repeated, see applyBatteryMode
+	if site.GetBatteryMode() == api.BatteryNormal && !site.batteryModePending() {
 		site.clearExternalBatteryTimer()
 		return false
 	}
@@ -782,9 +783,9 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 
 	if err := site.applyBatteryMode(api.BatteryNormal); err != nil {
 		site.log.ERROR.Println("battery mode:", err)
-		return false
 	}
 
+	// stored even on error as evcc does, the failed battery stays pending
 	site.SetBatteryMode(api.BatteryNormal)
 	return givesWay
 }
@@ -806,7 +807,6 @@ func (site *Site) batteryModeOnStart() {
 
 	if err := site.applyBatteryMode(api.BatteryNormal); err != nil {
 		site.log.ERROR.Println("battery mode:", err)
-		return
 	}
 
 	site.SetBatteryMode(api.BatteryNormal)

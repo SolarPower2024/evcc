@@ -26,7 +26,8 @@
     {
       "name": "Batterie-Netzladen am Stromkreis (Eingaben für evccs Prüfung)",
       "files": ["core/site_lm.go"],
-      "keywords": ["batteryChargeExceedsCircuit", "batteryGridChargePower", "BatteryGridChargeLimiter", "batteryCircuitManaged"],
+      "prs": [37466, 37468],
+      "keywords": ["batteryChargeExceedsCircuit", "batteryChargeHeadroom", "batteryGridChargePower", "BatteryGridChargeLimiter", "batteryCircuitManaged"],
       "paths": ["core/circuit/", "core/site_battery.go"]
     },
     {
@@ -109,7 +110,7 @@
     {
       "name": "Batterie-Vermessung (Kapazität, Wirkungsgrad)",
       "files": ["core/site_battery_ident.go"],
-      "prs": [37348, 37349],
+      "prs": [37349],
       "keywords": ["roundtrip efficiency", "round trip efficiency", "round-trip efficiency", "RoundTripEfficiency", "roundTripEfficiency", "RoundtripEfficiency", "usable capacity", "UsableCapacity"],
       "paths": ["core/", "api/", "assets/js/components/Battery/"]
     },
@@ -140,7 +141,7 @@
         "core/site_optimizer_reserve_pass.go",
         "core/site_optimizer_soc_pass.go"
       ],
-      "prs": [34417],
+      "prs": [34417, 37076, 37447],
       "keywords": ["automatic", "ledger", "requiredBatteryMode", "batterySuggestionMode", "suggestionMaxAge"],
       "paths": ["core/site_optimizer.go", "core/site_optimizer_request.go", "core/site_optimizer_result.go", "core/site_optimizer_suggestions.go", "core/planner/"]
     },

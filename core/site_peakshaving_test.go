@@ -310,6 +310,28 @@ func TestPeakReserveKeepsExternalMode(t *testing.T) {
 	assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 }
 
+// TestPeakReserveRepeatsFailedWrite: normal mode below the reserve that did not reach the
+// battery is written again, as evcc repeats its own modes, and once it did not a third time
+func TestPeakReserveRepeatsFailedWrite(t *testing.T) {
+	sc := newScenario(t)
+	sc.site.lms().socChargeEnabled = false
+	bat := sc.site.batteryMeters[0].Instance().(*scenarioBattery)
+
+	sc.site.SetBatteryMode(api.BatteryHoldDischarge)
+	bat.err = errors.New("timeout")
+	sc.cycle(25, 3000, 0)
+	assert.Empty(t, bat.modes)
+	assert.True(t, sc.site.batteryModePending())
+
+	bat.err = nil
+	sc.cycle(25, 3000, 0)
+	assert.Equal(t, []api.BatteryMode{api.BatteryNormal}, bat.modes)
+	assert.False(t, sc.site.batteryModePending())
+
+	sc.cycle(25, 3000, 0)
+	assert.Len(t, bat.modes, 1)
+}
+
 // TestPeakReserveKeepsEvHold: below the reserve upstream's hold for a fast
 // charging vehicle stays (both controllers still cover peaks while held), ends
 // with the fast charging, and without discharge control normal stays

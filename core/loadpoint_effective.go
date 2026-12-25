@@ -186,18 +186,11 @@ func (lp *Loadpoint) effectiveMinCurrent() float64 {
 
 // effectiveMinCurrentFor returns the effective min current for the given phases
 func (lp *Loadpoint) effectiveMinCurrentFor(phases int) float64 {
-	lpMin := lp.getMinCurrentFor(phases)
-	var vehicleMin, chargerMin float64
-
-	if v := lp.GetVehicle(); v != nil {
-		if res, ok := v.OnIdentified().GetMinCurrent(); ok {
-			vehicleMin = res
-		}
-	}
+	minCurrent := lp.getMinCurrentFor(phases)
 
 	if c, ok := api.Cap[api.CurrentLimiter](lp.charger); ok {
-		if res, _, err := c.GetMinMaxCurrent(); err == nil {
-			chargerMin = res
+		if res, _, err := c.GetMinMaxCurrent(); err == nil && res > 0 {
+			minCurrent = res
 		}
 	}
 
@@ -205,23 +198,22 @@ func (lp *Loadpoint) effectiveMinCurrentFor(phases int) float64 {
 	// W; convert to per-phase current so the PV enable gate covers it
 	if c, ok := api.Cap[api.PowerLimiter](lp.charger); ok {
 		if res, _, err := c.GetMinMaxPower(); err == nil && res > 0 {
-			chargerMin = grid.PowerToCurrent(res, lp.minActivePhases())
-			// coarse chargers truncate to full amps in setLimit, so round the
-			// demand up to keep the enable gate reachable (#31549)
-			if lp.coarseCurrent() {
-				chargerMin = math.Ceil(chargerMin)
-			}
+			minCurrent = grid.PowerToCurrent(res, lp.minActivePhases())
 		}
 	}
 
-	switch {
-	case max(vehicleMin, chargerMin) == 0:
-		return lpMin
-	case chargerMin > 0:
-		return max(vehicleMin, chargerMin)
-	default:
-		return max(vehicleMin, lpMin)
+	if v := lp.GetVehicle(); v != nil {
+		if res, ok := v.OnIdentified().GetMinCurrent(); ok {
+			minCurrent = max(minCurrent, res)
+		}
 	}
+
+	// With whole-amp steps, setLimit would truncate a fractional offer below the minimum.
+	if lp.charger != nil && lp.coarseCurrent() {
+		return math.Ceil(minCurrent)
+	}
+
+	return minCurrent
 }
 
 // effectiveMaxCurrent returns the effective max current for the active phases

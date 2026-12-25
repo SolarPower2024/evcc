@@ -353,7 +353,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | File | Hook | Section |
 | --- | --- | --- |
 | `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `trackBatterySoc` in `updateBatteryMeters`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
-| `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryStartPower`, `lmBatteryPhases` and `batteryGiveWay` in `batteryChargeExceedsCircuit` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
+| `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryGiveWay` in `batteryChargeExceedsCircuit`, `batteryStartPower` and `lmBatteryPhases` in `batteryChargeHeadroom` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
 | `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak`, `peakResetInSlot` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
@@ -365,13 +365,12 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `core/loadpoint.go` | `loadpointCustom`, `lmCircuit`/`keepsMin`/`done` in `setLimit`, `lmm().Peek*`, `pvEnablePhases`/`enablePhaseCurrents`, `effectiveMin/MaxCurrentFor`, `min1pCurrentOr`, `minCurrentScaleUp`, `projectPhaseSwitch1p`, `holdStage`, `delayStage` in `setLimit` (`TestStagesDelayUp`), `stageTimer` in `fastCharging` (`TestStagesTimerEndsWithFastCharging`), `phaseScaleDelay(1p)`, `publishPhaseSwitch`/`publishStages`, `publishChargePower`, `meteredPower`, `warnPollMode` for the poll warning (text mark, `TestWarnPollMode*`), no mismatch warning in `syncCharger` for a heater in stages (`TestSyncChargerStagesNoMismatchWarning`) | [4](#4-heater-in-stages), [7](#7-circuit-limits), [9](#9-phase-switching-1p-currents-and-delays), [11](#11-peak-shaving) |
 | `core/loadpoint_effective.go` | `effectiveMin/MaxCurrent` per phase count, `tripPlans` in `vehiclePlans` (`TestTripPlan*`, `watch.json`) | [9](#9-phase-switching-1p-currents-and-delays), [25](#25-absences-and-trips) |
 | `core/loadpoint_optimizer.go` | `effectiveMinCurrentFor(3)` in `optimizerSetpoint` (`TestOptimizerSetpointScalesWith3pMin`) | [9](#9-phase-switching-1p-currents-and-delays) |
-| `core/loadpoint_plan.go` | `PlanPower` in `GetPlanRequiredDuration` (`TestGetPlanRequiredDurationPlanPower`) | [23](#23-charge-planner-power) |
+| `core/loadpoint_plan.go` | `PlanPower` in `GetPlanRequiredDuration` (`TestGetPlanRequiredDurationPlanPower`) and `plannerActive` (`TestPlanOverrunKeepsTheLimit`) | [23](#23-charge-planner-power) |
 | `server/http_loadpoint_handler.go` | `planPowerOf`, `planWithReason`/`planPreviewWithReason` in `planHandler`, `staticPlanPreviewHandler` (`TestPlanRoutes*`) | [23](#23-charge-planner-power) |
 | `core/loadpoint/config.go`, `server/http_config_loadpoint_handler.go` | `PhaseSwitchConfig` applied and read back | [9](#9-phase-switching-1p-currents-and-delays) |
 | `core/circuit/circuit.go` | `overPowerLog()` | [7](#7-circuit-limits) |
 | `charger/switchsocket.go` | `RatedPower` config field | [3](#3-switch-devices) |
 | `charger/staged-heater.go` | `startRelay` (`TestStagedHeaterUnreadableStart`), `addStageCurrents` (`TestStagedHeaterPhaseCurrents`) | [4](#4-heater-in-stages) |
-| `util/homeassistant/zeroconf.go` | `init` skips the discovery in test binaries | [Tests](#tests) |
 | `cmd/root.go` | `logfile.Flush()` in `runRoot`, `forkUpdateCheck()` | [18](#18-log-file) |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter | [3](#3-switch-devices) |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance` | [4](#4-heater-in-stages) |

@@ -185,7 +185,6 @@
 							meter-type="pv"
 							:has-error="hasDeviceError('meter', meter.name)"
 							:tags="deviceTags('meter', meter.name)"
-							:banner="curtailmentBanner('meter', meter.name)"
 							@edit="(type, id) => openModal('meter', { type, id })"
 							@enable="handleDisable('meter', meter.id, false)"
 						/>
@@ -470,6 +469,7 @@
 							:title="$t('config.ocpp.title')"
 							editable
 							:error="hasClassError('ocpp')"
+							:unavailable="serviceDisabled('ocpp')"
 							data-testid="ocpp"
 							@edit="openModal('ocpp')"
 						>
@@ -479,6 +479,7 @@
 							:title="$t('config.shm.cardTitle')"
 							editable
 							:error="hasClassError('shm')"
+							:unavailable="serviceDisabled('shm')"
 							data-testid="shm"
 							@edit="openModal('shm')"
 						>
@@ -488,6 +489,7 @@
 							:title="$t('config.eebus.title')"
 							editable
 							:error="hasClassError('eebus')"
+							:unavailable="serviceDisabled('eebus')"
 							data-testid="eebus"
 							@edit="openModal('eebus')"
 						>
@@ -571,6 +573,7 @@
 				<MeterModal
 					:is-sponsor="isSponsor"
 					:remote-enabled="remoteEnabled"
+					:disabled-services="disabledServices"
 					@changed="meterChanged"
 					@disable="({ id, disable }) => handleDisable('meter', id, disable)"
 				/>
@@ -583,6 +586,7 @@
 					:is-sponsor="isSponsor"
 					:remote-enabled="remoteEnabled"
 					:ocpp="ocpp"
+					:disabled-services="disabledServices"
 					:has-device-error="hasDeviceError"
 					@changed="chargerChanged"
 				/>
@@ -592,6 +596,7 @@
 					:is-sponsor="isSponsor"
 					:remote-enabled="remoteEnabled"
 					:ocpp="ocpp"
+					:disabled-services="disabledServices"
 					:has-device-error="hasDeviceError"
 					@changed="chargerChanged"
 				/>
@@ -603,6 +608,7 @@
 					:id="hemsDevices[0]?.id"
 					:yamlSource="hems?.yamlSource"
 					:has-circuit="circuits.length > 0"
+					:disabled-services="disabledServices"
 					@changed="hemsChanged"
 				/>
 				<ShmModal @changed="loadDirty" />
@@ -1044,15 +1050,16 @@ export default defineComponent({
 					error:
 						(!!this.gridMeter && this.hasDeviceError("meter", this.gridMeter.name)) ||
 						this.curtailerDevices.some((c) => this.hasDeviceError("curtailer", c.name)),
+					warning: this.curtailerDevices.some((c) =>
+						this.curtailmentBanner("curtailer", c.name)
+					),
 				},
 				{
 					slug: "pv-battery",
 					icon: "shopicon-regular-sun",
 					count: pvAndBattery.length,
 					error: meterError(pvAndBattery),
-					warning:
-						this.pvMeters.some((m) => this.curtailmentBanner("meter", m.name)) ||
-						meterDisabled(pvAndBattery),
+					warning: meterDisabled(pvAndBattery),
 				},
 				// custom: load management details
 				{ slug: "peakshaving", icon: "shopicon-regular-lightning" },
@@ -1478,6 +1485,9 @@ export default defineComponent({
 		authDisabled() {
 			return store.state?.authDisabled || false;
 		},
+		disabledServices(): string[] {
+			return store.state?.disabledServices ?? [];
+		},
 		backupRestoreProps() {
 			return {
 				authDisabled: this.authDisabled,
@@ -1563,6 +1573,9 @@ export default defineComponent({
 		}
 	},
 	methods: {
+		serviceDisabled(service: string): boolean {
+			return this.disabledServices.includes(service);
+		},
 		async circuitAssignmentChanged({ id, circuit }: { id: number; circuit: string | null }) {
 			const lp = this.assignmentLoadpoints.find((lp) => lp.id === id);
 			if (this.circuitAssignmentPending || !lp?.editable || lp.circuit === circuit) return;
