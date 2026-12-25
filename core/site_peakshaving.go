@@ -773,7 +773,8 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 		site.releaseGridCharge()
 	}
 
-	if site.GetBatteryMode() == api.BatteryNormal {
+	// a failed write is repeated, see applyBatteryMode
+	if site.GetBatteryMode() == api.BatteryNormal && !site.batteryModePending() {
 		site.clearExternalBatteryTimer()
 		return false
 	}
@@ -782,9 +783,9 @@ func (site *Site) updateBatteryModePeakAware(gridCharge, gridDischarge bool, rat
 
 	if err := site.applyBatteryMode(api.BatteryNormal); err != nil {
 		site.log.ERROR.Println("battery mode:", err)
-		return false
 	}
 
+	// stored even on error as evcc does, the failed battery stays pending
 	site.SetBatteryMode(api.BatteryNormal)
 	return givesWay
 }
@@ -806,7 +807,6 @@ func (site *Site) batteryModeOnStart() {
 
 	if err := site.applyBatteryMode(api.BatteryNormal); err != nil {
 		site.log.ERROR.Println("battery mode:", err)
-		return
 	}
 
 	site.SetBatteryMode(api.BatteryNormal)

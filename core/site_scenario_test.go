@@ -28,6 +28,7 @@ import (
 type scenarioBattery struct {
 	modes      []api.BatteryMode
 	gridCharge float64 // evcc's grid charge power in W, 0 = unknown
+	err        error   // returned by SetBatteryMode, the mode counts as not written
 }
 
 func (b *scenarioBattery) GetGridChargePower() (float64, error) { return b.gridCharge, nil }
@@ -49,6 +50,9 @@ func (b *scenarioBattery) BatteryModes() []api.BatteryMode {
 }
 
 func (b *scenarioBattery) SetBatteryMode(m api.BatteryMode) error {
+	if b.err != nil {
+		return b.err
+	}
 	b.modes = append(b.modes, m)
 	return nil
 }
