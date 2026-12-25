@@ -196,8 +196,9 @@ func (site *Site) applyLmBatteryInputs(bat *optimizer.BatteryConfig, req *optimi
 	}
 
 	// evcc plans grid charging at full power or not at all, as it has no setpoint. The charge
-	// power entity is one: charging is trimmed to the peak limit, see batteryChargeSetpoint.
-	if site.chargePowerControlled() {
+	// power entity is one, but only trims charging to a peak limit, see batteryChargeSetpoint;
+	// without one the battery charges at full power as evcc plans.
+	if site.chargePowerControlled() && (peakOn && limit > 0 || site.getGridPeakLimit() > 0 && site.batteryCircuitManaged()) {
 		bat.CImpFixed = false
 	}
 
