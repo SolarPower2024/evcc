@@ -331,7 +331,30 @@ func (site *Site) batteryChargeHeld() bool {
 		return true
 	}
 
-	return site.batteryChargeExceedsCircuit()
+	return site.batteryChargeExceedsCircuit() || site.batteryChargeWaits()
+}
+
+// batteryChargePending reports whether charge mode is requested but reached no battery yet:
+// the write failed or the battery waits for headroom, see applyBatteryMode
+func (site *Site) batteryChargePending() bool {
+	if site.GetBatteryMode() != api.BatteryCharge || !site.batteryModePending() {
+		return false
+	}
+
+	return !slices.ContainsFunc(site.batteryMeters, func(dev config.Device[api.Meter]) bool {
+		return site.batteryModeApplied[dev.Config().Name] == api.BatteryCharge
+	})
+}
+
+// batteryChargeWaits reports whether evcc holds the pending battery for want of circuit
+// headroom. With another one charging already the setpoint stays, it is shared.
+func (site *Site) batteryChargeWaits() bool {
+	if !site.batteryChargePending() || !site.batteryCircuitManaged() {
+		return false
+	}
+
+	power, err := site.batteryGridChargePower()
+	return err != nil || !site.batteryChargeHeadroom(power)
 }
 
 // batteryGiveWay takes what this cycle's setpoint lowers off the circuit's power and

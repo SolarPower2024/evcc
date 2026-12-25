@@ -6,6 +6,7 @@ package core
 // Home Assistant entities.
 
 import (
+	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -431,6 +432,36 @@ func TestScenarioDynamicCharge(t *testing.T) {
 		assert.True(t, sc.cycle(20, 5000, -4000))
 		assert.Equal(t, 0.0, sc.charge())
 		assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
+	})
+
+	// charge mode that never reached the battery: it waits like one not started, without a
+	// setpoint and without keeping the loadpoints from their update
+	t.Run("pending battery without room: setpoint 0", func(t *testing.T) {
+		sc := newScenario(t)
+		sc.withDynamicCharge()
+		wallbox := &scenarioLoad{title: "wallbox", power: 2000}
+		sc.withCircuit(9000, wallbox)
+		bat := sc.site.batteryMeters[0].Instance().(*scenarioBattery)
+
+		bat.err = errors.New("timeout")
+		sc.cycle(20, 1000, 0)
+		assert.True(t, sc.site.batteryModePending())
+		assert.Equal(t, api.BatteryCharge, sc.mode())
+
+		bat.err = nil
+		wallbox.power = 7000
+		sc.cycle(20, 1000, 0)
+		assert.Equal(t, 0.0, sc.charge())
+
+		wallbox.power = 9500
+		sc.site.SetBatteryMode(api.BatteryCharge)
+		sc.cycle(20, 1000, 0)
+		assert.False(t, sc.skip, "nothing to give way")
+
+		wallbox.power = 2000
+		sc.cycle(20, 1000, 0)
+		assert.Equal(t, 4000.0, sc.charge())
+		assert.Equal(t, api.BatteryCharge, bat.modes[len(bat.modes)-1])
 	})
 
 	// the peak limit is a limit of evcc's circuit check too: the battery is trimmed to it,
