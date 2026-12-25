@@ -222,6 +222,25 @@ func TestLmOptimizerInputsLoadpoint(t *testing.T) {
 	}
 }
 
+// TestLmChargeEntityNotFixed: evcc plans grid charging at full power or not at all, with a
+// charge power entity the fork trims it, so the plan may use less
+func TestLmChargeEntityNotFixed(t *testing.T) {
+	for _, entity := range []bool{false, true} {
+		sc := newScenario(t)
+		if entity {
+			sc.withDynamicCharge()
+		}
+
+		b := homeBattery()
+		b.cfg.CImpFixed = true
+		batteries := []optimizerBattery{b}
+		req := &optimizer.OptimizationInput{TimeSeries: optimizer.TimeSeries{Dt: quarterHours(8)}}
+		sc.site.applyLmOptimizerInputs(req, batteries)
+
+		assert.Equal(t, !entity, batteries[0].cfg.CImpFixed, "entity %v", entity)
+	}
+}
+
 func TestSlotAfter(t *testing.T) {
 	dt := []int{300, 900, 900, 3600}
 	assert.Equal(t, 0, slotAfter(dt, 5*time.Minute))

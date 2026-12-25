@@ -195,6 +195,12 @@ func (site *Site) applyLmBatteryInputs(bat *optimizer.BatteryConfig, req *optimi
 		bat.ChargeFromGrid = false
 	}
 
+	// evcc plans grid charging at full power or not at all, as it has no setpoint. The charge
+	// power entity is one: charging is trimmed to the peak limit, see batteryChargeSetpoint.
+	if site.chargePowerControlled() {
+		bat.CImpFixed = false
+	}
+
 	// the optimizer binds a goal from step 1 on and ignores one in step 0, so a
 	// goal the battery reaches within the current step is set for step 1
 	setGoal := func(i int, goal float32) {
