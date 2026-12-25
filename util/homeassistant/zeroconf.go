@@ -17,11 +17,10 @@ var (
 )
 
 func init() {
-	// custom: no discovery in test binaries, its goroutine reads time.Local while tests set it (race detector)
-	if testing.Testing() {
-		return
+	// tests replace time.Local, which the scan reads concurrently
+	if !testing.Testing() {
+		go scan()
 	}
-	go scan()
 }
 
 func instanceUriByName(name string) string {

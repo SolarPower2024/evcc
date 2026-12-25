@@ -32,9 +32,8 @@ var forkHooks = []struct {
 	{"core/site.go", "Site.updateLoadpoints", []string{"meteredPower"}},
 	{"core/site.go", "Site.updatePower", []string{"eegEffectivePrice"}},
 	{"core/site_battery.go", "Site.updateBatteryMode", []string{"lmGateBatteryMode"}},
-	{"core/site_battery.go", "Site.batteryChargeExceedsCircuit", []string{"batteryStartPower"}},
+	{"core/site_battery.go", "Site.batteryChargeHeadroom", []string{"batteryStartPower", "lmBatteryPhases"}},
 	{"core/site_battery.go", "Site.batteryChargeExceedsCircuit", []string{"batteryGiveWay"}},
-	{"core/site_battery.go", "Site.batteryChargeExceedsCircuit", []string{"lmBatteryPhases"}},
 	{"core/site_gridpeak.go", "Site.updateGridPeak", []string{"gridPeakCollector", "gridPeakEnergy", "fastLiftsPeak", "peakResetInSlot"}},
 	{"core/metrics/stats.go", "dailyPeakEnergy", []string{"since"}},
 	{"core/metrics/db_flow.go", "accumulateSlots", []string{"eegFlowPrice"}},
@@ -80,7 +79,6 @@ var forkHooks = []struct {
 	{"charger/switchsocket.go", "NewSwitchSocketFromConfig", []string{"RatedPower"}},
 	{"charger/staged-heater.go", "NewStagedHeaterFromConfig", []string{"startRelay"}},
 	{"charger/staged-heater.go", "NewStagedHeater", []string{"addStageCurrents"}},
-	{"util/homeassistant/zeroconf.go", "init", []string{"Testing", "scan"}},
 	{"cmd/root.go", "runRoot", []string{"Flush", "forkUpdateCheck"}},
 }
 
