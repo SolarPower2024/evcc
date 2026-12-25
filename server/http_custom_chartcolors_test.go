@@ -9,7 +9,6 @@ import (
 	"github.com/evcc-io/evcc/core"
 	"github.com/evcc-io/evcc/db"
 	"github.com/evcc-io/evcc/ui"
-	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -21,10 +20,7 @@ func TestChartColorRoute(t *testing.T) {
 	db.Instance = nil
 	t.Cleanup(func() { db.Instance = prev })
 
-	r := mux.NewRouter()
-	for _, rt := range customSiteRoutes(core.NewSite()) {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
+	r := customRouter(t, core.NewSite())
 	t.Cleanup(func() { _, _ = ui.SetChartColor("grid", "") })
 
 	do := func(body string) int {

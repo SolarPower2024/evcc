@@ -5,6 +5,7 @@ package server
 // merge without conflicts.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,37 +30,6 @@ import (
 // the colon of device names like db:3.
 const namePattern = "[a-zA-Z0-9_.:-]+"
 
-// customConfigRoutes are the routes that change power limits, entities,
-// tariffs, profiles, files or priorities, or read them back: they
-// need a login or the api key, like evcc's own configuration. Without
-// authentication (--disable-auth) they are open.
-var customConfigRoutes = []string{
-	"lmpriority", "lmshedguard", "lmshedprotect",
-	"batteryidentuse", "lmadvanced", "lmexportforecast", "lmexportforecastdelete",
-	"lmprofile", "lmprofiledelete",
-	"eeg", "chartcolors", "logfile", "logfileset", "logfiledownload",
-	"peakshavinglimit",
-	"peakshavingbatterytype",
-	"peakshavingprotswitch", "peakshavingprotswitchdelete",
-	"peakshavingprotlimit", "peakshavingprotlimitdelete",
-	"peakshavingprotsoc", "peakshavingprotsocdelete",
-	"peakshavingwindow", "peakshavingwindowswitch", "peakshavingwindowswitchdelete",
-	"peakshavingchargeentity", "peakshavingchargeentitydelete",
-	"batterygridchargemode",
-	"peakreset",
-	"gapfillauto",
-}
-
-// customOperateRoutes are switches, actions and soc thresholds of the main and
-// the battery page. They stay open, like evcc's battery settings.
-var customOperateRoutes = []string{
-	"batterysocgridcharge", "batterysocgridchargestart", "batterysocgridchargestop",
-	"batterygridchargeonce", "batterygridchargeonceuntil", "batterygridchargeoncecancel",
-	"lmprofileapply", "snowcover", "snowauto",
-	"peakshaving", "peakshavingreserve", "peakshavingevents", "feedinsplit", "eegsummary", "gridcharge",
-	"trips", "tripsset", "tripskip", "tripskipclear", "tripsource",
-}
-
 // customAuth is the authentication of the http server, set by
 // RegisterSystemHandler after the site routes are registered
 var customAuth atomic.Pointer[auth.Auth]
@@ -82,24 +52,25 @@ func customConfigAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// addCustomSiteRoutes adds the fork's site routes to upstream's route table. A
-// route upstream already has, by name or by method and path, stays upstream's:
-// after an evcc update that added the same route, ours must not replace it
-// unnoticed. The routes of customConfigRoutes require authentication.
+// addCustomSiteRoutes adds the fork's site routes to upstream's route table, the
+// routes of customConfigRoutes behind the authentication
 func addCustomSiteRoutes(routes map[string]route, site site.API) {
-	add := customSiteRoutes(site)
-	left := mergeRoutes(routes, add)
-
-	for _, name := range left {
-		util.NewLogger("httpd").ERROR.Printf("custom route %s collides with an evcc route, left out", name)
+	config := customConfigRoutes(site)
+	for name, r := range config {
+		r.HandlerFunc = customConfigAuth(r.HandlerFunc)
+		config[name] = r
 	}
 
-	for _, name := range customConfigRoutes {
-		if _, ok := add[name]; ok && !slices.Contains(left, name) {
-			r := routes[name]
-			r.HandlerFunc = customConfigAuth(r.HandlerFunc)
-			routes[name] = r
-		}
+	addCustomRoutes(routes, config)
+	addCustomRoutes(routes, customOperateRoutes(site))
+}
+
+// addCustomRoutes adds routes of the fork to upstream's route table. A route
+// upstream already has, by name or by method and path, stays upstream's: after
+// an evcc update that added the same route, ours must not replace it unnoticed.
+func addCustomRoutes(routes, add map[string]route) {
+	for _, name := range mergeRoutes(routes, add) {
+		util.NewLogger("httpd").ERROR.Printf("custom route %s collides with an evcc route, left out", name)
 	}
 }
 
@@ -154,79 +125,53 @@ func patternShape(pattern string) string {
 	return sb.String()
 }
 
-func customSiteRoutes(site site.API) map[string]route {
+// customConfigRoutes are the routes that change power limits, entities,
+// tariffs, profiles, files or priorities, or read them back: they
+// need a login or the api key, like evcc's own configuration. Without
+// authentication (--disable-auth) they are open. A new route belongs here if in doubt.
+func customConfigRoutes(site site.API) map[string]route {
 	return map[string]route{
-		// soc-based grid charging, see core/site_lm.go
-		"batterysocgridcharge":      {"POST", "/batterysocgridcharge/{value:[01truefalse]+}", boolHandler(site.SetBatterySocGridCharge, site.GetBatterySocGridCharge)},
-		"batterysocgridchargestart": {"POST", "/batterysocgridchargestart/{value:[0-9.]+}", floatHandler(site.SetBatterySocGridChargeStart, site.GetBatterySocGridChargeStart)},
-		"batterysocgridchargestop":  {"POST", "/batterysocgridchargestop/{value:[0-9.]+}", floatHandler(site.SetBatterySocGridChargeStop, site.GetBatterySocGridChargeStop)},
-
 		// what grid charging goes by, see core/site_lm_grid_mode.go
 		"batterygridchargemode": {"POST", "/batterygridchargemode/{value:both|soc|price}", stringHandler(site.SetBatteryGridChargeMode, site.GetBatteryGridChargeMode)},
 
-		// one-time grid charging, see core/site_lm_once.go
-		"batterygridchargeonce":       {"POST", "/batterygridchargeonce/{soc:[0-9]+}", gridChargeOnceHandler(site)},
-		"batterygridchargeonceuntil":  {"POST", "/batterygridchargeonce/{soc:[0-9]+}/{until:[0-9]{2}:[0-9]{2}}", gridChargeOnceHandler(site)},
-		"batterygridchargeoncecancel": {"DELETE", "/batterygridchargeonce", gridChargeOnceCancelHandler(site)},
-
 		// load management shed priorities, see core/site_lm.go
-		"lmpriority": {"POST", "/lmpriority/{name:" + namePattern + "}/{value:[0-9]+}", lmPriorityHandler(site)},
+		"lmpriority": {"POST", "/lmpriority/{name:" + namePattern + "}/{value:[0-9]+}", namedHandler(strconv.Atoi, site.SetLmPriority)},
 
 		// load management shed guard, see core/site_lm_guard.go
 		"lmshedguard":   {"POST", "/lmshedguard/{value:[0-9]+}", intHandler(site.SetLmShedGuard, site.GetLmShedGuard)},
-		"lmshedprotect": {"POST", "/lmshedprotect/{name:" + namePattern + "}/{value:[01truefalse]+}", lmShedProtectHandler(site)},
+		"lmshedprotect": {"POST", "/lmshedprotect/{name:" + namePattern + "}/{value:[01truefalse]+}", namedHandler(strconv.ParseBool, site.SetLmShedProtected)},
 
 		// battery identification, see core/site_battery_ident.go
 		"batteryidentuse": {"POST", "/batteryidentuse/{value:[01truefalse]+}", boolHandler(site.SetBatteryIdentUse, site.GetBatteryIdentUse)},
 
 		// advanced load management settings, see core/site_lm_advanced.go
-		"lmadvanced":             {"POST", "/lmadvanced/{name:[a-zA-Z]+}/{value:[0-9.]+}", lmAdvancedHandler(site)},
+		"lmadvanced":             {"POST", "/lmadvanced/{name:[a-zA-Z]+}/{value:[0-9.]+}", namedHandler(parseFloat, site.SetLmAdvanced)},
 		"lmexportforecast":       {"POST", "/lmexportforecast/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetLmExportForecast, site.GetLmExportForecast)},
 		"lmexportforecastdelete": {"DELETE", "/lmexportforecast", stringHandler(site.SetLmExportForecast, site.GetLmExportForecast)},
 
 		// battery profiles, see core/site_lm_profiles.go
 		"lmprofile":       {"POST", "/lmprofile", lmProfileSaveHandler(site)},
 		"lmprofiledelete": {"DELETE", "/lmprofile/{id:[a-z0-9]+}", lmProfileHandler(site.DeleteLmProfile)},
-		"lmprofileapply":  {"POST", "/lmprofile/{id:[a-z0-9]+}/apply", lmProfileHandler(site.ApplyLmProfile)},
 
 		// energy community (EEG): counters and prices, see core/site_eeg.go
-		"eeg":         {"POST", "/eeg", eegHandler(site)},
-		"feedinsplit": {"GET", "/feedinsplit", feedInSplitHandler},
-		"gridcharge":  {"GET", "/gridcharge", gridChargeHandler},
-		"eegsummary":  {"GET", "/eegsummary", eegSummaryHandler},
-
-		// absences and trips of a vehicle, like its plans open, see core/site_trips.go
-		"trips":         {"GET", "/vehicles/{name:" + namePattern + "}/trips", tripsHandler(site)},
-		"tripsset":      {"POST", "/vehicles/{name:" + namePattern + "}/trips", tripsSetHandler(site)},
-		"tripskip":      {"POST", "/vehicles/{name:" + namePattern + "}/trips/{id:[0-9]+}/skip", tripSkipHandler(site, true)},
-		"tripskipclear": {"DELETE", "/vehicles/{name:" + namePattern + "}/trips/{id:[0-9]+}/skip", tripSkipHandler(site, false)},
-		"tripsource":    {"POST", "/vehicles/{name:" + namePattern + "}/tripsource", tripSourceHandler(site)},
+		"eeg": {"POST", "/eeg", eegHandler(site)},
 
 		// colors of the fixed chart colors, see ui/colors_chart.go
 		"chartcolors": {"PUT", "/chartcolors", chartColorHandler(site)},
-
-		// the events of the peak status in the battery page, see core/site_lm_events.go
-		"peakshavingevents": {"GET", "/peakshaving/events", peakEventsHandler(site)},
 
 		// debug, see core/site_peak_reset.go
 		"peakreset": {"POST", "/peakreset", actionHandler(site.ResetMonthPeak)},
 
 		// log in daily files, see core/logfile
-		"logfile":         {"GET", "/logfile", func(w http.ResponseWriter, r *http.Request) { jsonWrite(w, logfile.Status()) }},
-		"logfileset":      {"POST", "/logfile", logFileSetHandler},
+		"logfile":         {"GET", "/logfile", getHandler(logfile.Status)},
+		"logfileset":      {"POST", "/logfile", bodyHandler(4<<10, setLogFile)},
 		"logfiledownload": {"GET", "/logfile/files/{name}", logFileDownloadHandler},
-
-		// snow on pv, see core/site_snow.go and core/site_snow_auto.go
-		"snowcover": {"POST", "/snowcover/{value:[01truefalse]+}", boolHandler(site.SetSnowCover, site.GetSnowCover)},
-		"snowauto":  {"POST", "/snowauto/{value:[01truefalse]+}", boolHandler(site.SetSnowAuto, site.GetSnowAuto)},
 
 		// statistics gap after a restart, see core/site_gapfill.go
 		"gapfillauto": {"POST", "/gapfillauto/{value:[01truefalse]+}", boolHandler(site.SetGapFillAuto, site.GetGapFillAuto)},
 
 		// peak shaving, see core/site_peakshaving.go
-		"peakshaving":                   {"POST", "/peakshaving/{value:[01truefalse]+}", boolHandler(site.SetPeakShaving, site.GetPeakShaving)},
 		"peakshavinglimit":              {"POST", "/peakshavinglimit/{value:[0-9.]+}", floatHandler(site.SetPeakShavingLimit, site.GetPeakShavingLimit)},
-		"peakshavingreserve":            {"POST", "/peakshavingreserve/{value:[0-9.]+}", floatHandler(site.SetPeakShavingReserve, site.GetPeakShavingReserve)},
 		"peakshavingbatterytype":        {"POST", "/peakshavingbatterytype/{value:byd|marstek}", stringHandler(site.SetPeakShavingBatteryType, site.GetPeakShavingBatteryType)},
 		"peakshavingprotswitch":         {"POST", "/peakshavingprotswitch/{value:[a-zA-Z0-9_.]+}", stringHandler(site.SetPeakShavingProtSwitch, site.GetPeakShavingProtSwitch)},
 		"peakshavingprotswitchdelete":   {"DELETE", "/peakshavingprotswitch", stringHandler(site.SetPeakShavingProtSwitch, site.GetPeakShavingProtSwitch)},
@@ -242,42 +187,104 @@ func customSiteRoutes(site site.API) map[string]route {
 	}
 }
 
+// customOperateRoutes are switches, actions and soc thresholds of the main and
+// the battery page. They stay open, like evcc's battery settings.
+func customOperateRoutes(site site.API) map[string]route {
+	return map[string]route{
+		// soc-based grid charging, see core/site_lm.go
+		"batterysocgridcharge":      {"POST", "/batterysocgridcharge/{value:[01truefalse]+}", boolHandler(site.SetBatterySocGridCharge, site.GetBatterySocGridCharge)},
+		"batterysocgridchargestart": {"POST", "/batterysocgridchargestart/{value:[0-9.]+}", floatHandler(site.SetBatterySocGridChargeStart, site.GetBatterySocGridChargeStart)},
+		"batterysocgridchargestop":  {"POST", "/batterysocgridchargestop/{value:[0-9.]+}", floatHandler(site.SetBatterySocGridChargeStop, site.GetBatterySocGridChargeStop)},
+
+		// one-time grid charging, see core/site_lm_once.go
+		"batterygridchargeonce":       {"POST", "/batterygridchargeonce/{soc:[0-9]+}", gridChargeOnceHandler(site)},
+		"batterygridchargeonceuntil":  {"POST", "/batterygridchargeonce/{soc:[0-9]+}/{until:[0-9]{2}:[0-9]{2}}", gridChargeOnceHandler(site)},
+		"batterygridchargeoncecancel": {"DELETE", "/batterygridchargeonce", actionHandler(site.CancelBatteryGridChargeOnce)},
+
+		// battery profiles, see core/site_lm_profiles.go
+		"lmprofileapply": {"POST", "/lmprofile/{id:[a-z0-9]+}/apply", lmProfileHandler(site.ApplyLmProfile)},
+
+		// energy community (EEG): counters and prices, see core/site_eeg.go
+		"feedinsplit": {"GET", "/feedinsplit", feedInSplitHandler},
+		"gridcharge":  {"GET", "/gridcharge", gridChargeHandler},
+		"eegsummary":  {"GET", "/eegsummary", eegSummaryHandler},
+
+		// absences and trips of a vehicle, like its plans open, see core/site_trips.go
+		"trips":         {"GET", "/vehicles/{name:" + namePattern + "}/trips", tripsHandler(site)},
+		"tripsset":      {"POST", "/vehicles/{name:" + namePattern + "}/trips", tripsSetHandler(site)},
+		"tripskip":      {"POST", "/vehicles/{name:" + namePattern + "}/trips/{id:[0-9]+}/skip", tripSkipHandler(site, true)},
+		"tripskipclear": {"DELETE", "/vehicles/{name:" + namePattern + "}/trips/{id:[0-9]+}/skip", tripSkipHandler(site, false)},
+		"tripsource":    {"POST", "/vehicles/{name:" + namePattern + "}/tripsource", tripSourceHandler(site)},
+
+		// the events of the peak status in the battery page, see core/site_lm_events.go
+		"peakshavingevents": {"GET", "/peakshaving/events", getHandler(site.PeakEvents)},
+
+		// snow on pv, see core/site_snow.go and core/site_snow_auto.go
+		"snowcover": {"POST", "/snowcover/{value:[01truefalse]+}", boolHandler(site.SetSnowCover, site.GetSnowCover)},
+		"snowauto":  {"POST", "/snowauto/{value:[01truefalse]+}", boolHandler(site.SetSnowAuto, site.GetSnowAuto)},
+
+		// peak shaving, see core/site_peakshaving.go
+		"peakshaving":        {"POST", "/peakshaving/{value:[01truefalse]+}", boolHandler(site.SetPeakShaving, site.GetPeakShaving)},
+		"peakshavingreserve": {"POST", "/peakshavingreserve/{value:[0-9.]+}", floatHandler(site.SetPeakShavingReserve, site.GetPeakShavingReserve)},
+	}
+}
+
+// answer writes the result of a request, an error is always a 400, never the 409 of
+// evcc's handlers
+func answer(w http.ResponseWriter, res any, err error) {
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	jsonWrite(w, res)
+}
+
+// namedHandler sets the value of the {name} in the path and answers the value
+func namedHandler[T any](conv func(string) (T, error), set func(string, T) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		vars := mux.Vars(r)
+
+		val, err := conv(vars["value"])
+		if err == nil {
+			err = set(vars["name"], val)
+		}
+
+		answer(w, val, err)
+	}
+}
+
+// bodyHandler reads a json body of at most limit bytes and answers the result of set
+func bodyHandler[T any](limit int64, set func(*http.Request, T) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var val T
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(&val); err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		res, err := set(r, val)
+		answer(w, res, err)
+	}
+}
+
 // tripsHandler returns the absences and trips of a vehicle
 func tripsHandler(site site.API) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, err := site.GetTrips(mux.Vars(r)["name"])
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, res)
+		answer(w, res, err)
 	}
 }
 
 // tripsSetHandler replaces the entries of a vehicle sent as json
-func tripsSetHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var trips []lm.Trip
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&trips); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		res, err := site.SetTrips(mux.Vars(r)["name"], trips)
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		site.Optimize()
-
-		jsonWrite(w, res)
-	}
+func tripsSetHandler(s site.API) http.HandlerFunc {
+	return bodyHandler(256<<10, func(r *http.Request, trips []lm.Trip) (any, error) {
+		return tripsChanged(s)(s.SetTrips(mux.Vars(r)["name"], trips))
+	})
 }
 
 // tripSkipHandler skips the next departure of an entry or takes the skip back
-func tripSkipHandler(site site.API, skip bool) http.HandlerFunc {
+func tripSkipHandler(s site.API, skip bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 
@@ -287,150 +294,49 @@ func tripSkipHandler(site site.API, skip bool) http.HandlerFunc {
 			return
 		}
 
-		res, err := site.SkipTrip(vars["name"], id, skip)
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		site.Optimize()
-
-		jsonWrite(w, res)
+		res, err := tripsChanged(s)(s.SkipTrip(vars["name"], id, skip))
+		answer(w, res, err)
 	}
 }
 
 // tripSourceHandler sets where km become percent for a vehicle, sent as json
-func tripSourceHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Source      string  `json:"source"`
-			Consumption float64 `json:"consumption"`
-		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
+func tripSourceHandler(s site.API) http.HandlerFunc {
+	return bodyHandler(4<<10, func(r *http.Request, body struct {
+		Source      string  `json:"source"`
+		Consumption float64 `json:"consumption"`
+	}) (any, error) {
+		return tripsChanged(s)(s.SetTripSource(mux.Vars(r)["name"], body.Source, body.Consumption))
+	})
+}
 
-		res, err := site.SetTripSource(mux.Vars(r)["name"], body.Source, body.Consumption)
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
+// tripsChanged runs the optimizer after a successful change of the trips
+func tripsChanged(s site.API) func(site.Trips, error) (any, error) {
+	return func(res site.Trips, err error) (any, error) {
+		if err == nil {
+			s.Optimize()
 		}
-
-		site.Optimize()
-
-		jsonWrite(w, res)
+		return res, err
 	}
 }
 
-// logFileSetHandler saves the log file setting sent as json and answers with the new state
-func logFileSetHandler(w http.ResponseWriter, r *http.Request) {
-	var cfg logfile.Config
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&cfg)
-	if err == nil {
-		err = logfile.Set(cfg)
-	}
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, err)
-		return
-	}
-
-	jsonWrite(w, logfile.Status())
+// setLogFile saves the log file setting and answers with the new state
+func setLogFile(_ *http.Request, cfg logfile.Config) (any, error) {
+	err := logfile.Set(cfg)
+	return logfile.Status(), err
 }
 
 // lmProfileSaveHandler creates or updates a battery profile sent as json
 func lmProfileSaveHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var p profile.Profile
-		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&p)
-		if err == nil {
-			p, err = site.SaveLmProfile(p)
-		}
-
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, p)
-	}
+	return bodyHandler(64<<10, func(_ *http.Request, p profile.Profile) (any, error) {
+		return site.SaveLmProfile(p)
+	})
 }
 
 // lmProfileHandler runs an action on a battery profile
 func lmProfileHandler(action func(string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := mux.Vars(r)["id"]
-
-		if err := action(id); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, id)
-	}
-}
-
-// lmAdvancedHandler sets one of the advanced load management settings
-func lmAdvancedHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		vars := mux.Vars(r)
-
-		value, err := strconv.ParseFloat(vars["value"], 64)
-		if err == nil {
-			err = site.SetLmAdvanced(vars["name"], value)
-		}
-
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, value)
-	}
-}
-
-// peakEventsHandler answers the events of the peak status, newest first
-func peakEventsHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		jsonWrite(w, site.PeakEvents())
-	}
-}
-
-// lmShedProtectHandler adds a loadpoint to the shed guard or removes it
-func lmShedProtectHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		vars := mux.Vars(r)
-
-		protected, err := strconv.ParseBool(vars["value"])
-		if err == nil {
-			err = site.SetLmShedProtected(vars["name"], protected)
-		}
-
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, protected)
-	}
-}
-
-// lmPriorityHandler sets a load's shed priority
-func lmPriorityHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		vars := mux.Vars(r)
-
-		prio, err := strconv.Atoi(vars["value"])
-		if err == nil {
-			err = site.SetLmPriority(vars["name"], prio)
-		}
-
-		if err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, prio)
+		answer(w, id, action(id))
 	}
 }
 
@@ -460,61 +366,37 @@ func gridChargeOnceHandler(site site.API) http.HandlerFunc {
 			}
 		}
 
-		if err := site.SetBatteryGridChargeOnce(soc, until); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, soc)
+		answer(w, soc, site.SetBatteryGridChargeOnce(soc, until))
 	}
 }
 
-// gridChargeOnceCancelHandler stops one-time grid charging
-func gridChargeOnceCancelHandler(site site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if err := site.CancelBatteryGridChargeOnce(); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-		jsonWrite(w, true)
+// bucketRange returns the period and the buckets of a request like evcc's energy
+// history, without an end up to tomorrow and in 15m buckets by default
+func bucketRange(w http.ResponseWriter, r *http.Request) (from, to time.Time, aggregate string, ok bool) {
+	from, to, ok = historyRange(w, r)
+	if to.IsZero() {
+		to = time.Now().AddDate(0, 0, 1)
 	}
+
+	return from, to, cmp.Or(r.URL.Query().Get("aggregate"), "15m"), ok
 }
 
 // feedInSplitHandler returns the export split by feed-in tariff in the
 // buckets of the energy history
 func feedInSplitHandler(w http.ResponseWriter, r *http.Request) {
-	from, to, ok := historyRange(w, r)
+	from, to, aggregate, ok := bucketRange(w, r)
 	if !ok {
 		return
 	}
 
-	if to.IsZero() {
-		to = time.Now().AddDate(0, 0, 1)
-	}
-
-	aggregate := r.URL.Query().Get("aggregate")
-	if aggregate == "" {
-		aggregate = "15m"
-	}
-
 	res, err := metrics.QueryFeedInSplit(from, to, aggregate)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, err)
-		return
-	}
-
-	jsonWrite(w, res)
+	answer(w, res, err)
 }
 
 // actionHandler runs an action without a value and answers true
 func actionHandler(action func() error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := action(); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, true)
+		answer(w, true, action())
 	}
 }
 
@@ -553,20 +435,10 @@ func noCompressLogFiles(next http.Handler) http.Handler {
 // eegHandler sets the counters and prices of the energy community, both pairs in
 // one body. A pair needs counter and price or none of them (400).
 func eegHandler(s site.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var cfg site.Eeg
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&cfg); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		if err := s.SetEeg(cfg); err != nil {
-			jsonError(w, http.StatusBadRequest, err)
-			return
-		}
-
-		jsonWrite(w, s.GetEeg())
-	}
+	return bodyHandler(4<<10, func(_ *http.Request, cfg site.Eeg) (any, error) {
+		err := s.SetEeg(cfg)
+		return s.GetEeg(), err
+	})
 }
 
 // eegSummaryHandler returns the part of the energy community in a period, for the
@@ -590,18 +462,9 @@ func eegSummaryHandler(w http.ResponseWriter, r *http.Request) {
 // gridChargeHandler returns the grid energy that charged the home battery in the
 // buckets of the energy history
 func gridChargeHandler(w http.ResponseWriter, r *http.Request) {
-	from, to, ok := historyRange(w, r)
+	from, to, aggregate, ok := bucketRange(w, r)
 	if !ok {
 		return
-	}
-
-	if to.IsZero() {
-		to = time.Now().AddDate(0, 0, 1)
-	}
-
-	aggregate := r.URL.Query().Get("aggregate")
-	if aggregate == "" {
-		aggregate = "15m"
 	}
 
 	res, err := metrics.QueryGridCharge(from, to, aggregate)

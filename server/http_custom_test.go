@@ -3,6 +3,7 @@ package server
 import (
 	"compress/gzip"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/evcc-io/evcc/core"
 	"github.com/evcc-io/evcc/core/keys"
+	"github.com/evcc-io/evcc/core/lm"
 	"github.com/evcc-io/evcc/core/lm/profile"
 	"github.com/evcc-io/evcc/core/logfile"
 	"github.com/evcc-io/evcc/core/site"
@@ -103,8 +105,37 @@ func TestLmProfileBodyLimit(t *testing.T) {
 	assert.Equal(t, 1, s.saved)
 }
 
-// customRouteSamples is a request for every custom route. A route added to
-// customSiteRoutes needs a sample here, TestCustomRoutesMatch checks that.
+// openCustomRoutes are the site routes that need no login. The list is apart from the
+// tables on purpose: a route that gets into customOperateRoutes, new or moved there,
+// fails TestCustomRoutesAuth until it is listed here too.
+var openCustomRoutes = []string{
+	"batterysocgridcharge", "batterysocgridchargestart", "batterysocgridchargestop",
+	"batterygridchargeonce", "batterygridchargeonceuntil", "batterygridchargeoncecancel",
+	"lmprofileapply", "snowcover", "snowauto",
+	"peakshaving", "peakshavingreserve", "peakshavingevents", "feedinsplit", "eegsummary", "gridcharge",
+	"trips", "tripsset", "tripskip", "tripskipclear", "tripsource",
+}
+
+// customSiteRoutes are the site routes of both tables, a name must not be in both
+func customSiteRoutes(t *testing.T, site site.API) map[string]route {
+	t.Helper()
+	routes := customConfigRoutes(site)
+	assert.Empty(t, mergeRoutes(routes, customOperateRoutes(site)), "route in both tables")
+	return routes
+}
+
+// customRouter serves the site routes without authentication
+func customRouter(t *testing.T, site site.API) *mux.Router {
+	t.Helper()
+	r := mux.NewRouter()
+	for _, rt := range customSiteRoutes(t, site) {
+		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
+	}
+	return r
+}
+
+// customRouteSamples is a request for every custom route, and for no other: a route
+// that is added or goes needs a change here, TestCustomRoutesMatch checks that.
 var customRouteSamples = map[string]string{
 	"batterysocgridcharge":          "/batterysocgridcharge/true",
 	"batterysocgridchargestart":     "/batterysocgridchargestart/25",
@@ -163,11 +194,11 @@ var customRouteSamples = map[string]string{
 // without devices are fine here; the values that need none are checked as set.
 func TestCustomRoutesMatch(t *testing.T) {
 	site := core.NewSite()
-	routes := customSiteRoutes(site)
+	routes := customSiteRoutes(t, site)
+	r := customRouter(t, site)
 
-	r := mux.NewRouter()
-	for _, rt := range routes {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
+	for name := range customRouteSamples {
+		assert.Contains(t, routes, name, "sample without a route")
 	}
 
 	for name, rt := range routes {
@@ -217,11 +248,7 @@ func TestCustomRoutesMatch(t *testing.T) {
 // of a wrong domain are a 400 and the type stays
 func TestPeakMarstekRoutes(t *testing.T) {
 	site := core.NewSite()
-
-	r := mux.NewRouter()
-	for _, rt := range customSiteRoutes(site) {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
+	r := customRouter(t, site)
 
 	do := func(method, path string) int {
 		w := httptest.NewRecorder()
@@ -264,61 +291,67 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-// TestCustomRoutesAuth: the configuration routes need authentication, the
-// operating routes do not, and without authentication set nothing of the first
-// passes
+// TestCustomRoutesAuth sends every route of the fork through evcc's real router: the
+// routes below api/db need the admin password, those of openCustomRoutes nothing, all
+// others a login or the api key. Without authentication set, only the open ones pass.
 func TestCustomRoutesAuth(t *testing.T) {
-	const key = "evcc_token"
-	site := core.NewSite()
+	// a name left in the list would let a later route of that name pass unnoticed
+	assert.ElementsMatch(t, openCustomRoutes, slices.Collect(maps.Keys(customOperateRoutes(core.NewSite()))))
 
-	// every route is in exactly one list
-	for name := range customSiteRoutes(site) {
-		inConfig, inOperate := slices.Contains(customConfigRoutes, name), slices.Contains(customOperateRoutes, name)
-		assert.True(t, inConfig != inOperate, "route %s must be in exactly one of customConfigRoutes and customOperateRoutes", name)
-	}
-	for _, name := range append(slices.Clone(customConfigRoutes), customOperateRoutes...) {
-		assert.Contains(t, customSiteRoutes(site), name, "listed route does not exist")
-	}
+	// what evcc's table gets is what is checked here, no third source
+	added := make(map[string]route)
+	addCustomSiteRoutes(added, core.NewSite())
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(customSiteRoutes(t, core.NewSite()))), slices.Collect(maps.Keys(added)))
 
-	code := func(a auth.Auth, name, bearer string) int {
-		if a == nil {
-			customAuth.Store(nil)
-		} else {
-			setCustomAuth(a)
-		}
+	const pw, key = "secret", "evcc_token"
+	enabled := fakeAuth{mode: auth.Enabled, password: pw, apiKey: key}
+	session := authCookieName + "=jwt"
 
-		routes := make(map[string]route)
-		addCustomSiteRoutes(routes, site)
-
-		rt := routes[name]
-		r := mux.NewRouter()
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-
-		req := httptest.NewRequest(rt.Method, customRouteSamples[name], nil)
-		if bearer != "" {
-			req.Header.Set("Authorization", "Bearer "+bearer)
-		}
-
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		return w.Code
-	}
 	t.Cleanup(func() { customAuth.Store(nil) })
 
-	enabled := fakeAuth{mode: auth.Enabled, apiKey: key}
+	for _, tc := range []struct {
+		name             string
+		auth             auth.Auth
+		header           http.Header
+		config, database bool // passes
+	}{
+		{"without login", enabled, nil, false, false},
+		{"wrong key", enabled, http.Header{"Authorization": {"Bearer wrong"}}, false, false},
+		{"session", enabled, http.Header{"Cookie": {session}}, true, false},
+		{"session and password", enabled, http.Header{"Cookie": {session}, "X-Admin-Password": {pw}}, true, true},
+		{"api key", enabled, http.Header{"Authorization": {"Bearer " + key}}, true, true},
+		{"authentication disabled", fakeAuth{mode: auth.Disabled}, nil, true, true},
+		{"locked", fakeAuth{mode: auth.Locked, apiKey: key}, http.Header{"Authorization": {"Bearer " + key}}, false, false},
+		{"no authentication set", nil, http.Header{"Authorization": {"Bearer " + key}}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			site := core.NewSite()
+			httpd := NewHTTPd("127.0.0.1:0", nil, Customization{})
+			httpd.RegisterSiteHandlers(site)
+			customAuth.Store(nil)
+			if tc.auth != nil {
+				httpd.RegisterSystemHandler(site, func(string, any) {}, util.NewParamCache(), tc.auth, func() {}, "", nil)
+			}
 
-	for _, name := range customConfigRoutes {
-		assert.Equal(t, http.StatusUnauthorized, code(enabled, name, ""), "%s without login", name)
-		assert.Equal(t, http.StatusUnauthorized, code(enabled, name, "wrong"), "%s with wrong key", name)
-		assert.NotEqual(t, http.StatusUnauthorized, code(enabled, name, key), "%s with api key", name)
-		assert.NotEqual(t, http.StatusUnauthorized, code(fakeAuth{mode: auth.Disabled}, name, ""), "%s with authentication disabled", name)
-		assert.Equal(t, http.StatusUnauthorized, code(fakeAuth{mode: auth.Locked}, name, key), "%s locked", name)
-		assert.Equal(t, http.StatusUnauthorized, code(nil, name, key), "%s without authentication set", name)
-	}
+			passes := func(method, path string) bool {
+				req := httptest.NewRequest(method, "/api"+path, nil)
+				maps.Copy(req.Header, tc.header)
+				w := httptest.NewRecorder()
+				httpd.Server.Handler.ServeHTTP(w, req)
+				return w.Code != http.StatusUnauthorized
+			}
 
-	for _, name := range customOperateRoutes {
-		assert.NotEqual(t, http.StatusUnauthorized, code(enabled, name, ""), "%s without login", name)
-		assert.NotEqual(t, http.StatusUnauthorized, code(nil, name, ""), "%s without authentication set", name)
+			for name, rt := range customSiteRoutes(t, site) {
+				open := slices.Contains(openCustomRoutes, name)
+				assert.Equal(t, open || tc.config, passes(rt.Method, customRouteSamples[name]), name)
+			}
+
+			if tc.auth != nil {
+				for name, rt := range customDbRoutes() {
+					assert.Equal(t, tc.database, passes(rt.Method, "/db"+rt.Pattern), name)
+				}
+			}
+		})
 	}
 }
 
@@ -334,7 +367,7 @@ func TestCustomRoutesAgainstEvccRouter(t *testing.T) {
 
 	router := httpd.Server.Handler.(*mux.Router)
 
-	for name, rt := range customSiteRoutes(site) {
+	for name, rt := range customSiteRoutes(t, site) {
 		sample, ok := customRouteSamples[name]
 		if !assert.True(t, ok, "no sample for route %s", name) {
 			continue
@@ -371,33 +404,14 @@ func TestPatternShape(t *testing.T) {
 func TestPeakEventsRoute(t *testing.T) {
 	site := core.NewSite()
 
-	rt := customSiteRoutes(site)["peakshavingevents"]
-	r := mux.NewRouter()
-	r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/peakshaving/events", nil))
+	customRouter(t, site).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/peakshaving/events", nil))
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, "[]", w.Body.String())
 
 	// the switch of peak shaving keeps its own route
-	assert.NotContains(t, rt.Pattern, "{value")
-}
-
-// TestLmEnabledRouteGone: the switch "load management on/off" is gone
-func TestLmEnabledRouteGone(t *testing.T) {
-	site := core.NewSite()
-
-	r := mux.NewRouter()
-	for _, rt := range customSiteRoutes(site) {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
-
-	req := httptest.NewRequest("POST", "/lmenabled/false", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.NotContains(t, customOperateRoutes(site)["peakshavingevents"].Pattern, "{value")
 }
 
 // TestLogFileRoutes runs in evcc's real route table: setting, state and download, new lines arrive by
@@ -484,11 +498,7 @@ func TestLogFileRoutes(t *testing.T) {
 // them alone is a 400 and changes nothing; both empty turns it off
 func TestEegRoute(t *testing.T) {
 	s := core.NewSite()
-
-	r := mux.NewRouter()
-	for _, rt := range customSiteRoutes(s) {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
+	r := customRouter(t, s)
 
 	post := func(body string) int {
 		w := httptest.NewRecorder()
@@ -504,4 +514,72 @@ func TestEegRoute(t *testing.T) {
 	assert.Equal(t, site.Eeg{}, s.GetEeg())
 
 	assert.Equal(t, http.StatusOK, post(`{"importEntity":"","importPrice":null,"exportEntity":"","exportPrice":null}`))
+}
+
+// tripSite counts the runs of the optimizer, its setters answer err
+type tripSite struct {
+	site.API
+	err  error
+	runs int
+}
+
+func (s *tripSite) Optimize()                                      { s.runs++ }
+func (s *tripSite) SetTrips(string, []lm.Trip) (site.Trips, error) { return site.Trips{}, s.err }
+func (s *tripSite) SkipTrip(string, int, bool) (site.Trips, error) { return site.Trips{}, s.err }
+func (s *tripSite) SetTripSource(string, string, float64) (site.Trips, error) {
+	return site.Trips{}, s.err
+}
+func (s *tripSite) SetLmPriority(string, int) error                          { return s.err }
+func (s *tripSite) CancelBatteryGridChargeOnce() error                       { return s.err }
+func (s *tripSite) SaveLmProfile(p profile.Profile) (profile.Profile, error) { return p, s.err }
+
+// TestCustomHandlerAnswers: a refused request is a 400, also where evcc's handlers answer
+// 409, and only a change of the trips that was taken runs the optimizer. A body at the
+// limit of its route is read, one byte more is refused.
+func TestCustomHandlerAnswers(t *testing.T) {
+	s := new(tripSite)
+	r := customRouter(t, s)
+
+	do := func(method, path, body string) (int, string) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
+	}
+
+	for _, tc := range []struct {
+		method, path, body string
+		limit, runs        int
+		want               string
+	}{
+		{"POST", "/vehicles/db:3/trips", "[]", 256 << 10, 1, ""},
+		{"POST", "/vehicles/db:3/tripsource", "{}", 4 << 10, 1, ""},
+		{"POST", "/vehicles/db:3/trips/1/skip", "", 0, 1, ""},
+		{"DELETE", "/vehicles/db:3/trips/1/skip", "", 0, 1, ""},
+		{"POST", "/lmprofile", "{}", 64 << 10, 0, ""},
+		{"POST", "/lmpriority/db:3/7", "", 0, 0, "7\n"},
+		{"DELETE", "/batterygridchargeonce", "", 0, 0, "true\n"},
+	} {
+		s.err, s.runs = nil, 0
+		code, res := do(tc.method, tc.path, tc.body)
+		assert.Equal(t, http.StatusOK, code, tc.path)
+		assert.Equal(t, tc.runs, s.runs, tc.path)
+		if tc.want != "" {
+			assert.Equal(t, tc.want, res, tc.path)
+		}
+
+		if tc.limit > 0 {
+			body := strings.Repeat(" ", tc.limit-len(tc.body)) + tc.body
+			code, _ = do(tc.method, tc.path, body)
+			assert.Equal(t, http.StatusOK, code, tc.path)
+			code, res = do(tc.method, tc.path, " "+body)
+			assert.Equal(t, http.StatusBadRequest, code, tc.path)
+			assert.Contains(t, res, "request body too large", tc.path)
+		}
+
+		s.err, s.runs = core.ErrOptimizerAutomatic, 0
+		code, res = do(tc.method, tc.path, tc.body)
+		assert.Equal(t, http.StatusBadRequest, code, tc.path)
+		assert.Contains(t, res, s.err.Error(), tc.path)
+		assert.Zero(t, s.runs, tc.path)
+	}
 }

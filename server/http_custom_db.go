@@ -6,6 +6,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db"
@@ -16,25 +17,39 @@ import (
 // listed and filled (Debug)
 func customDbRoutes() map[string]route {
 	return map[string]route{
-		"gapfillsummary": {"GET", "/metrics/gapfill", gapFillSummaryHandler},
-		"gapfill":        {"POST", "/metrics/gapfill", gapFillHandler},
+		"gapfillsummary": {"GET", "/metrics/gapfill", gapFillHandler(gapFillSummary)},
+		"gapfill":        {"POST", "/metrics/gapfill", gapFillHandler(gapFill)},
 	}
 }
 
-// addCustomDbRoutes adds the fork's db routes to upstream's route table, a
-// colliding route stays upstream's (see addCustomSiteRoutes)
+// addCustomDbRoutes adds the fork's db routes to upstream's route table
 func addCustomDbRoutes(routes map[string]route) {
-	for _, name := range mergeRoutes(routes, customDbRoutes()) {
-		util.NewLogger("httpd").ERROR.Printf("custom route %s collides with an evcc route, left out", name)
-	}
+	addCustomRoutes(routes, customDbRoutes())
 }
 
-// gapFillStatus is 400 for a range that cannot be taken, 500 for a failing database
-func gapFillStatus(err error) int {
-	if errors.Is(err, metrics.ErrGapRange) {
-		return http.StatusBadRequest
+// gapFillHandler answers the result of run for from/to: 400 for a range that
+// cannot be taken, 500 for a failing database
+func gapFillHandler(run func(from, to time.Time) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if db.Instance == nil {
+			jsonError(w, http.StatusBadRequest, errors.New("database offline"))
+			return
+		}
+
+		from, to, err := timeRange(r)
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err)
+			return
+		}
+
+		res, err := run(from, to)
+		if err != nil && !errors.Is(err, metrics.ErrGapRange) {
+			jsonError(w, http.StatusInternalServerError, err)
+			return
+		}
+
+		answer(w, res, err)
 	}
-	return http.StatusInternalServerError
 }
 
 // gapFillSummaryResult is what filling the gaps of from/to would write
@@ -42,27 +57,11 @@ type gapFillSummaryResult struct {
 	Gaps []metrics.Gap `json:"gaps"`
 }
 
-// gapFillSummaryHandler answers the gaps of from/to with the energy spread over
-// each without changing anything: the preview of gapFillHandler
-func gapFillSummaryHandler(w http.ResponseWriter, r *http.Request) {
-	if db.Instance == nil {
-		jsonError(w, http.StatusBadRequest, errors.New("database offline"))
-		return
-	}
-
-	from, to, err := timeRange(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, err)
-		return
-	}
-
+// gapFillSummary returns the gaps of from/to with the energy spread over each
+// without changing anything: the preview of gapFill
+func gapFillSummary(from, to time.Time) (any, error) {
 	gaps, err := metrics.GapFillSummary(from, to)
-	if err != nil {
-		jsonError(w, gapFillStatus(err), err)
-		return
-	}
-
-	jsonWrite(w, gapFillSummaryResult{gaps})
+	return gapFillSummaryResult{gaps}, err
 }
 
 // gapFillResult is the number of written slots
@@ -70,27 +69,13 @@ type gapFillResult struct {
 	Written int64 `json:"written"`
 }
 
-// gapFillHandler fills the gaps of from/to
-func gapFillHandler(w http.ResponseWriter, r *http.Request) {
-	if db.Instance == nil {
-		jsonError(w, http.StatusBadRequest, errors.New("database offline"))
-		return
-	}
-
-	from, to, err := timeRange(r)
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, err)
-		return
-	}
-
+// gapFill fills the gaps of from/to
+func gapFill(from, to time.Time) (any, error) {
 	rows, err := metrics.FillGaps(from, to)
-	if err != nil {
-		jsonError(w, gapFillStatus(err), err)
-		return
+	if err == nil {
+		// invalidate cached values derived from the history, as evcc's own deletion does
+		util.ResetCached()
 	}
 
-	// invalidate cached values derived from the history, as evcc's own deletion does
-	util.ResetCached()
-
-	jsonWrite(w, gapFillResult{rows})
+	return gapFillResult{rows}, err
 }

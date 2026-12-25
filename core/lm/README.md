@@ -1737,8 +1737,9 @@ Every fork feature follows these, so taking in a new evcc version stays cheap:
 
 ### Authentication of the api routes
 
-The fork's site routes (`server/http_custom.go`) are split in two lists, and a
-route in neither fails `TestCustomRoutesAuth`. The routes of `customConfigRoutes`
+The fork's site routes (`server/http_custom.go`) are in two tables. A route that
+gets into the open one without being in the list `openCustomRoutes` of the tests
+fails `TestCustomRoutesAuth`. The routes of `customConfigRoutes`
 need a login or the api key of evcc, like evcc's own configuration; with
 `--disable-auth` they are open, and without authentication set (cannot happen
 in a running evcc) they answer 401. The ui opens the login on a 401 by itself.
