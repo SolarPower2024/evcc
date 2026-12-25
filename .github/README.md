@@ -37,4 +37,4 @@ Install as Home Assistant add-on: [SolarPower2024/evcc-addon](https://github.com
 
 ## Details
 
-Descriptions and settings of all features: [core/lm/README.md](../core/lm/README.md)
+Short descriptions of all features: [core/lm/README.md](../core/lm/README.md)

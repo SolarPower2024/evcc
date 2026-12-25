@@ -3,7 +3,7 @@ package core
 // Custom extension: the import from an energy community (EEG) in the grid chart.
 // A Home Assistant energy counter meters it, recorded per 15 minute slot by a
 // collector of group "meter" (title "import-eeg", in no balance), shown as a
-// green bar in the grid chart (route feedinsplit). It also gives the power
+// bar of its own in the grid chart (route feedinsplit). It also gives the power
 // drawn from the community (importEegPower) for the session prices and the EEG
 // import of the energy page. Without a counter nothing here runs.
 // Reading and recording the counter is shared with the export counter, see
