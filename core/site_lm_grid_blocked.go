@@ -31,7 +31,7 @@ type gridChargeBlocked struct {
 // that passed the gate is still held by evcc's circuit check.
 func (site *Site) publishGridChargeBlocked(soc, once, passed bool) {
 	var res gridChargeBlocked
-	if (soc || once) && (!passed || site.batteryChargeExceedsCircuit()) {
+	if (soc || once) && (!passed || site.batteryChargeExceedsCircuit() || site.batteryChargeWaits()) {
 		res = site.gridChargeBlockedBy()
 		res.Soc = soc
 	}

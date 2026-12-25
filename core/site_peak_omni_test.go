@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -629,6 +630,20 @@ func TestBatteryModeOnStart(t *testing.T) {
 
 		sc.cycle(50, 1000, 0)
 		assert.Len(t, sc.applied(), 1, "once")
+	})
+
+	t.Run("write fails", func(t *testing.T) {
+		sc, _ := newOmni(t)
+		sc.site.batteryMode = api.BatteryUnknown
+		bat := sc.site.batteryMeters[0].Instance().(*scenarioBattery)
+
+		bat.err = errors.New("timeout")
+		sc.cycle(50, 1000, 0)
+		assert.Empty(t, sc.applied())
+
+		bat.err = nil
+		sc.cycle(50, 1000, 0)
+		assert.Equal(t, []api.BatteryMode{api.BatteryNormal}, sc.applied(), "written again")
 	})
 
 	t.Run("no controller", func(t *testing.T) {

@@ -131,18 +131,21 @@ func (site *Site) lmBatteryStatus(now time.Time, gridCharge bool) lmLoadStatus {
 	// the fork's own flag is off while the optimizer asks
 	requested := gridCharge || site.optimizerCharges()
 
+	// in charge mode, but evcc holds the battery until the circuit has room
+	waits := site.batteryChargeWaits()
+
 	p := site.peak()
 	p.mu.Lock()
 	pause, setpoint := p.chargePause, p.chargeSetpoint
 	p.mu.Unlock()
 
 	switch {
-	case requested && site.GetBatteryMode() == api.BatteryCharge:
+	case requested && site.GetBatteryMode() == api.BatteryCharge && !waits:
 		// the setpoint of dynamic charging, 0 when switched on or off
 		st.State, st.Power, st.Allowed = lmStateRunning, max(0, -site.state().battery.Power), setpoint
 	case now.Before(pause):
 		st.State, st.Until = lmStatePaused, &pause
-	case requested && site.batteryChargeExceedsCircuit():
+	case requested && (waits || site.batteryChargeExceedsCircuit()):
 		st.State = lmStateWaiting
 	}
 

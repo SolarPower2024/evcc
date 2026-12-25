@@ -103,6 +103,7 @@ type peakStatusMemo struct {
 	epMax    float64
 
 	bydStatus     string    // the status of the integration, read in this cycle, empty = unknown
+	chargeWaits   bool      // in charge mode, but held until the circuit has room, see batteryChargeWaits
 	mismatchSince time.Time // its status differs from the battery mode since
 
 	last      peakStatus // the last published
@@ -338,11 +339,13 @@ func (site *Site) peakStatusWith(mode api.BatteryMode) peakStatus {
 // cycle, after the outputs were written.
 func (site *Site) publishPeakStatus() {
 	by := site.readBydStatus()
+	waits := site.batteryChargeWaits() // here only: the api path must not read the modes of the cycle
 
 	s := site.peak()
 
 	s.mu.Lock()
 	s.status.bydStatus = by
+	s.status.chargeWaits = waits
 	s.mu.Unlock()
 
 	site.publishPeakStatusCached()
@@ -361,6 +364,9 @@ func (site *Site) publishPeakStatusCached() {
 	mode := site.GetBatteryMode()
 
 	s.mu.Lock()
+	if mode == api.BatteryCharge && s.status.chargeWaits {
+		mode = api.BatteryHoldDischarge // what evcc set at the battery
+	}
 	site.trackModeMismatch(s.status.bydStatus, mode)
 	s.mu.Unlock()
 

@@ -324,6 +324,27 @@ func TestLmOptimizerScenarios(t *testing.T) {
 		}
 	})
 
+	// evcc's grid charging without an entity: at full power or not at all
+	t.Run("grid charging at fixed power", func(t *testing.T) {
+		day := winter
+		day.extra = func(b *[]optimizerBattery) { (*b)[0].cfg.CImpFixed = true }
+		set := installation
+		set.running, set.window = true, 6
+		r := run(t, day, 20, set, opts{})
+		assert.True(t, r.req.Batteries[0].CImpFixed)
+		ts := r.req.TimeSeries
+		var slots int
+		for i, charge := range r.res.Batteries[0].ChargingPower {
+			if charge <= max(0, ts.Ft[i]-ts.Gt[i])+1 {
+				continue // from pv
+			}
+			slots++
+			assert.InDelta(t, scenarioPower/4, charge, 1, "full power at step %d", i)
+			assert.LessOrEqual(t, r.soc(0)[i], float32(scenarioCapacity*0.4+scenarioPower/4+1), "at most a slot past the stop soc")
+		}
+		assert.Positive(t, slots)
+	})
+
 	// not yet running: the battery falls to the start soc and is charged to the
 	// stop soc again, the forecast shows it (the plan must not stay at the start soc)
 	t.Run("grid charging planned ahead", func(t *testing.T) {

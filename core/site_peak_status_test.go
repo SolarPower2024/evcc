@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -325,6 +326,60 @@ func TestPeakStatusBydSensor(t *testing.T) {
 		sc.site.publishPeakStatus()
 		assert.Empty(t, sc.site.peakStatusNow().StorageHint)
 	})
+}
+
+// A battery in charge mode that evcc holds for want of room on the circuit is held in all
+// displays, not charging, and the integration that holds it follows the mode
+func TestStatusBatteryWaitsForCircuit(t *testing.T) {
+	sc, ha := newBydStatus(t)
+	clk := mockClock(sc)
+	sc.site.lms().socChargeEnabled = true
+	sc.withDynamicCharge()
+	wallbox := &scenarioLoad{title: "wallbox", power: 2000}
+	sc.withCircuit(9000, wallbox)
+	bat := sc.site.batteryMeters[0].Instance().(*scenarioBattery)
+
+	last := func() peakStatus {
+		s := sc.site.peak()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.status.last
+	}
+	state := func() string {
+		return sc.site.lmBatteryStatus(sc.site.peak().clock.Now(), true).State
+	}
+
+	// the write fails, then the wallbox takes the room
+	bat.err = errors.New("timeout")
+	sc.cycle(20, 1000, 0)
+	bat.err = nil
+	wallbox.power = 7000
+	ha.set(haBydStatus, bydStatusHold)
+
+	for range 3 {
+		sc.cycle(20, 1000, 0)
+		clk.Add(time.Minute)
+	}
+
+	require.Equal(t, api.BatteryCharge, sc.mode())
+	assert.Equal(t, lmStateWaiting, state())
+	assert.Equal(t, peakStateHold, last().State)
+	assert.Empty(t, last().StorageHint)
+	_, b := sc.blocked()
+	assert.Equal(t, gridBlockedCircuit, b.Reason)
+
+	// from the api path as well
+	sc.site.publishPeakStatusCached()
+	assert.Equal(t, peakStateHold, last().State)
+
+	// room again: it charges
+	wallbox.power = 2000
+	ha.set(haBydStatus, bydStatusGridCharge)
+	sc.cycle(20, 1000, 0)
+	assert.Equal(t, lmStateRunning, state())
+	assert.Equal(t, peakStateGridCharge, last().State)
+	_, b = sc.blocked()
+	assert.Empty(t, b.Reason)
 }
 
 // eventTypes counts the logged events by type
