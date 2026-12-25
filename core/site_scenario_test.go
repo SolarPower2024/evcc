@@ -249,46 +249,6 @@ func TestScenarioDischargeSetpoint(t *testing.T) {
 	}
 }
 
-func TestScenarioReserveHysteresis(t *testing.T) {
-	sc := newScenario(t)
-	sc.site.lms().socChargeEnabled = false
-
-	steps := []struct {
-		soc      float64
-		shaving  bool
-		wantPeak float64
-	}{
-		{31, false, 10000}, // starts above the reserve: free
-		{30, true, 3000},   // drops to the reserve: shaving
-		{31, true, 3000},   // inside the 2 % band: still shaving
-		{31.9, true, 3000}, // still inside
-		{32, false, 10000}, // band left: free again
-		{31, false, 10000}, // back inside the band from above: stays free
-	}
-
-	for _, st := range steps {
-		sc.cycle(st.soc, 8000, 0)
-		assert.Equal(t, st.shaving, sc.site.peakShavingActive(), "soc %.1f", st.soc)
-		assert.Equal(t, st.wantPeak, val(sc.peak), "soc %.1f", st.soc)
-	}
-}
-
-func TestScenarioPeakShavingOff(t *testing.T) {
-	sc := newScenario(t)
-	sc.site.lms().socChargeEnabled = false
-
-	// shaving with a setpoint ...
-	sc.cycle(25, 8000, 0)
-	assert.Equal(t, 3000.0, val(sc.peak))
-	assert.Equal(t, "on", sc.ha.get(haProtSwitch))
-
-	// ... switched off: control is handed back and the battery left alone
-	sc.site.peak().enabled = false
-	sc.cycle(25, 8000, 0)
-	assert.Equal(t, "off", sc.ha.get(haProtSwitch))
-	assert.False(t, sc.site.peakShavingActive())
-}
-
 func TestScenarioSocGridChargeOnOff(t *testing.T) {
 	sc := newScenario(t)
 

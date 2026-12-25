@@ -1,15 +1,9 @@
 package core
 
 import (
-	"net/http"
 	"testing"
-	"time"
 
 	"github.com/evcc-io/evcc/api"
-	"github.com/evcc-io/evcc/core/keys"
-	"github.com/evcc-io/evcc/core/peak"
-	"github.com/evcc-io/evcc/db"
-	"github.com/evcc-io/evcc/db/settings"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,65 +30,6 @@ func newByd(t *testing.T) (*scenario, *fakeHA) {
 	s.batteryType = batteryTypeBYD
 
 	return sc, ha
-}
-
-// bydOn are the calls of the first cycle of peak shaving
-func bydOn(soc, limit string) []string {
-	return protOn(soc, limit)
-}
-
-// bydCharging runs the first cycle of grid charging: charge power, then the
-// peak shaving; the request is the scripts' of the battery mode
-func bydCharging(t *testing.T) (*scenario, *fakeHA) {
-	t.Helper()
-
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = true
-
-	require.True(t, sc.cycle(20, 1000, 0))
-	require.Equal(t, append([]string{"set_value " + haChargeNum + " 4000"}, bydOn("30", "5000")...), ha.take())
-	require.True(t, sc.site.peak().protOwned)
-
-	return sc, ha
-}
-
-// TestBydProtection verifies that the battery type BYD hands peak shaving to the
-// integration like a Marstek does: the reserve as threshold, the allowed power of
-// the window as limit, the switch on, and the discharge never written
-func TestBydProtection(t *testing.T) {
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = false
-
-	sc.cycle(25, 8000, 0)
-	assert.Equal(t, bydOn("30", "5000"), ha.take())
-	assert.Equal(t, "on", ha.get(haProtSwitch))
-	assert.True(t, sc.site.peak().protOwned)
-	assert.Equal(t, 3000.0, val(sc.peak), "the setpoint is shown, not written")
-
-	owned, err := settings.Bool(keys.PeakShavingProtOwned)
-	require.NoError(t, err)
-	assert.True(t, owned)
-
-	// written once while the entities show the values
-	for range 3 {
-		sc.cycle(25, 8000, 0)
-	}
-	sc.cycle(50, 8000, 0)
-	assert.Empty(t, ha.take())
-
-	assert.Equal(t, "0", ha.get(haDischargeNum), "the discharge entity is never written")
-}
-
-// TestBydThresholdHasNoMinimum verifies that the reserve is the threshold as it is
-// (the 20 % floor is Omnibattery's)
-func TestBydThresholdHasNoMinimum(t *testing.T) {
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = false
-	require.NoError(t, sc.site.SetPeakShavingReserve(10))
-	assert.Equal(t, 10.0, sc.site.GetPeakShavingReserve())
-
-	sc.cycle(8, 3000, 0)
-	assert.Equal(t, bydOn("10", "5000"), ha.take())
 }
 
 // TestBydLimitSignOfLife verifies the limit as sign of life of evcc: never below
@@ -128,39 +63,6 @@ func TestBydLimitSignOfLife(t *testing.T) {
 	assert.Empty(t, ha.take())
 }
 
-// TestBydLimitEveryQuarter verifies that evcc writes the limit once per quarter
-// hour also while the entity shows it: the integration takes the time of the last
-// write as sign of life, not a change of the value
-func TestBydLimitEveryQuarter(t *testing.T) {
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = false
-	clk := mockClock(sc)
-
-	sc.cycle(25, 8000, 0)
-	ha.take()
-
-	// within the quarter hour: written once
-	clk.Add(14 * time.Minute)
-	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
-	assert.Empty(t, ha.take())
-
-	// the next quarter hour: the same limit again, once
-	clk.Add(time.Minute)
-	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
-	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
-	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
-	assert.Empty(t, ha.take())
-
-	// without peak shaving as well
-	require.NoError(t, sc.site.SetPeakShaving(false))
-	ha.take()
-	clk.Add(peak.Window)
-	sc.site.applyOmni()
-	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
-	sc.site.applyOmni()
-	assert.Empty(t, ha.take())
-}
-
 // TestBydLimitEntityChange: a new limit entity gets the sign of life at once, not only
 // with the next quarter hour, also when it shows a limit that would not be written
 func TestBydLimitEntityChange(t *testing.T) {
@@ -177,11 +79,8 @@ func TestBydLimitEntityChange(t *testing.T) {
 	assert.Equal(t, []string{"set_value number.other_limit 5000"}, ha.take())
 }
 
-// TestBydLimitWithoutPeakShaving verifies that evcc goes on writing the limit
-// without peak shaving, whatever the battery mode: the integration takes evcc as
-// gone otherwise. Rules as before: at least 100 W, again at 0, no small rise.
-// Without a limit the integration keeps getting evcc's sign of life: holding and grid
-// charging do not depend on the limit
+// TestBydLimitWithoutLimit: without a limit the integration keeps getting evcc's sign of
+// life: holding and grid charging do not depend on the limit
 func TestBydLimitWithoutLimit(t *testing.T) {
 	sc, ha := newByd(t)
 	sc.site.lms().socChargeEnabled = false
@@ -195,6 +94,9 @@ func TestBydLimitWithoutLimit(t *testing.T) {
 	assert.Equal(t, []string{"set_value " + haProtLimit + " 100"}, ha.take())
 }
 
+// TestBydLimitWithoutPeakShaving verifies that evcc goes on writing the limit
+// without peak shaving, whatever the battery mode: the integration takes evcc as
+// gone otherwise. Rules as before: at least 100 W, again at 0, no small rise.
 func TestBydLimitWithoutPeakShaving(t *testing.T) {
 	sc, ha := newByd(t)
 	sc.site.lms().socChargeEnabled = false
@@ -231,167 +133,4 @@ func TestBydLimitWithoutPeakShaving(t *testing.T) {
 	sc.site.batteryMeters = nil
 	sc.site.applyOmni()
 	assert.Empty(t, ha.take())
-}
-
-// TestBydPeakShavingOffReleasesSwitch verifies that switching peak shaving off
-// turns the integration's switch off, limit and threshold stay
-func TestBydPeakShavingOffReleasesSwitch(t *testing.T) {
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = false
-
-	sc.cycle(25, 8000, 0)
-	ha.take()
-
-	require.NoError(t, sc.site.SetPeakShaving(false))
-	assert.Equal(t, []string{"turn_off " + haProtSwitch}, ha.take())
-	assert.False(t, sc.site.peak().protOwned)
-	assert.Equal(t, "30", ha.get(haProtSoc))
-	assert.Equal(t, "5000", ha.get(haProtLimit))
-}
-
-// TestBydRelease verifies that the three parts are released when they are not
-// needed any more
-func TestBydRelease(t *testing.T) {
-	t.Run("peak shaving removed", func(t *testing.T) {
-		sc, ha := bydCharging(t)
-		require.NoError(t, sc.site.SetPeakShavingProtLimit(""))
-		assert.Equal(t, []string{"turn_off " + haProtSwitch}, ha.take())
-		assert.False(t, sc.site.GetPeakShaving(), "it cannot run without")
-	})
-
-	t.Run("battery type changed", func(t *testing.T) {
-		sc, ha := bydCharging(t)
-		require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeMarstek))
-		assert.Equal(t, []string{"turn_off " + haProtSwitch}, ha.take())
-		assert.False(t, sc.site.peak().protOwned)
-	})
-
-	t.Run("battery type change refused", func(t *testing.T) {
-		sc, ha := bydCharging(t)
-		ha.fail["switch/turn_off"] = http.StatusInternalServerError
-
-		require.ErrorIs(t, sc.site.SetPeakShavingBatteryType(batteryTypeMarstek), errHandBack)
-		assert.Equal(t, batteryTypeBYD, sc.site.GetPeakShavingBatteryType())
-	})
-
-	t.Run("after a restart", func(t *testing.T) {
-		// the restart reads every stored key: none another test left behind
-		freshSettings(t)
-		sc, ha := bydCharging(t)
-		sc.site.lms().socChargeEnabled = false
-
-		// what a new site reads back: the marks are stored
-		again := newScenario(t)
-		again.site.custom.peak.conn = sc.site.peak().conn
-		again.site.restorePeakSettings()
-		s := again.site.peak()
-		s.batteryType = batteryTypeBYD
-		s.enabled = false
-
-		assert.True(t, s.protOwned)
-		for range 3 {
-			again.cycle(50, 1000, 0)
-		}
-		// the limit once, the new start has not written it in this quarter hour
-		assert.Equal(t, []string{"turn_off " + haProtSwitch, "set_value " + haProtLimit + " 5000"}, ha.take())
-		assert.False(t, s.protOwned)
-	})
-}
-
-// TestBydNeedsEntities verifies that peak shaving cannot be turned on without the
-// three entities
-func TestBydNeedsEntities(t *testing.T) {
-	sc, _ := newByd(t)
-	s := sc.site.peak()
-	require.NoError(t, sc.site.SetPeakShaving(false))
-
-	for _, missing := range []func(){
-		func() { s.protSwitch = "" },
-		func() { s.protLimit = "" },
-		func() { s.protSoc = "" },
-	} {
-		missing()
-		require.ErrorIs(t, sc.site.SetPeakShaving(true), errProtMissing)
-		s.protSwitch, s.protLimit, s.protSoc = haProtSwitch, haProtLimit, haProtSoc
-	}
-
-	require.NoError(t, sc.site.SetPeakShaving(true))
-}
-
-// TestBydOptimizerHold verifies that the optimizer's hold raises the threshold for
-// the battery type BYD as well, and gives it back
-func TestBydOptimizerHold(t *testing.T) {
-	sc, ha := newByd(t)
-	keepSettings(t)
-	holdOptimizer(t, sc.site)
-	enableAutomatic(t)
-	sc.suggest(api.BatteryHoldDischarge.String())
-	ha.set(haProtSoc, "30")
-
-	sc.cycle(50, 3000, 0)
-	assert.Equal(t, "100", ha.get(haProtSoc))
-	assert.Equal(t, 30.0, sc.site.peak().holdSoc)
-
-	sc.suggest(api.BatteryNormal.String())
-	sc.cycle(50, 3000, 0)
-	assert.Equal(t, "30", ha.get(haProtSoc))
-	assert.Zero(t, sc.site.peak().holdSoc)
-}
-
-// TestBydHeldMarkStored verifies that the mark of the switch is in the database right
-// away: a crash within the minute would lose it
-func TestBydHeldMarkStored(t *testing.T) {
-	sc, _ := newByd(t)
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	t.Cleanup(func() { db.Instance = nil })
-
-	sc.site.lms().socChargeEnabled = true
-
-	require.True(t, sc.cycle(20, 1000, 0))
-	assert.Equal(t, "true", stored(t, keys.PeakShavingProtOwned), "peak shaving")
-
-	require.NoError(t, sc.site.SetPeakShaving(false))
-	assert.Equal(t, "false", stored(t, keys.PeakShavingProtOwned))
-}
-
-// TestBydHysteresisFixed verifies the reserve band of the battery type BYD: 2 %
-// as in the integration
-func TestBydHysteresisFixed(t *testing.T) {
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = false
-
-	for _, c := range []struct {
-		soc    float64
-		active bool
-	}{
-		{29, true},   // below the reserve of 30 %
-		{31, true},   // within the band
-		{32, false},  // 2 % above: free
-		{31, false},  // stays free above the reserve
-		{29.9, true}, // below again
-	} {
-		sc.cycle(c.soc, 1000, 0)
-		assert.Equal(t, c.active, sc.site.peakShavingActive(), "soc %.1f", c.soc)
-	}
-	ha.take()
-}
-
-// TestBydLimitWithoutMeters verifies the limit while the meters are lost: the peak
-// limit instead of the allowed power of the window, and still the sign of life
-func TestBydLimitWithoutMeters(t *testing.T) {
-	sc, ha := newByd(t)
-	sc.site.lms().socChargeEnabled = false
-
-	sc.cycle(25, 8000, 0)
-	ha.take()
-
-	s := sc.site.peak()
-	s.mu.Lock()
-	s.metersLost = true
-	s.window.Allowed = 7000
-	s.mu.Unlock()
-
-	ha.set(haProtLimit, "0")
-	sc.site.applyOmni()
-	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 }

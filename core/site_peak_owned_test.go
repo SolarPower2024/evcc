@@ -27,16 +27,18 @@ func stored(t *testing.T, key string) string {
 // the database right away, not with the next flush of the settings: a crash
 // within the minute would lose them, and a start would not hand the battery back.
 func TestPeakHeldMarksStoredAtOnce(t *testing.T) {
-	sc, _ := newOmni(t) // keeps the settings in memory, the database follows
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	t.Cleanup(func() { db.Instance = nil })
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, _ := newBattery(t, typ) // keeps the settings in memory, the database follows
+		require.NoError(t, db.NewInstance("sqlite", ":memory:"))
+		t.Cleanup(func() { db.Instance = nil })
 
-	sc.site.lms().socChargeEnabled = true
+		sc.site.lms().socChargeEnabled = true
 
-	require.True(t, sc.cycle(20, 1000, 0))
-	assert.Equal(t, "true", stored(t, keys.PeakShavingProtOwned), "peak shaving of Omnibattery")
+		require.True(t, sc.cycle(20, 1000, 0))
+		assert.Equal(t, "true", stored(t, keys.PeakShavingProtOwned))
 
-	// and the release
-	require.NoError(t, sc.site.SetPeakShaving(false))
-	assert.Equal(t, "false", stored(t, keys.PeakShavingProtOwned))
+		// and the release
+		require.NoError(t, sc.site.SetPeakShaving(false))
+		assert.Equal(t, "false", stored(t, keys.PeakShavingProtOwned))
+	})
 }

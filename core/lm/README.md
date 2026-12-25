@@ -427,7 +427,7 @@ is fitted to the entity's `min`, `max` and `step` on every write and rounded
 down, so it stays within the limits (`TestRangeFit`). A value the entity already
 holds is not written again, as a device may store each write (`TestNumberWrite`). A
 charge power entity removed or replaced gets 0 W
-(`TestPeakEntityRemovedHandsBack`). A fixed 2 % hysteresis keeps evcc's state of the
+(`TestOmniRelease`). A fixed 2 % hysteresis keeps evcc's state of the
 reserve from flapping across it (BYD only, the band of the integration; the
 battery type Marstek uses none, see below).
 
@@ -435,7 +435,7 @@ evcc only hands back what it held. It remembers what it turned on:
 `peakShavingProtOwned`, the switch of the peak shaving, stored at
 once on every change, not with the minute flush of the settings, so a restart or
 a crash in the middle of a control still hands back
-(`TestPeakHeldMarksStoredAtOnce`, `TestBydHeldMarkStored`; a power cut of the
+(`TestPeakHeldMarksStoredAtOnce`; a power cut of the
 host within seconds after the change is not covered). A start with nothing held
 writes nothing. A write that fails is logged as an error once; the same error then
 only at debug level until a write lands again (once at info), with the first 200
@@ -466,7 +466,7 @@ The calls to Home Assistant run inside the cycle, each limited by the client
 timeout (10 s). One that does not answer would cost a timeout per call and
 stretch the cycle by 40 s and more, so after the first timeout the other calls
 of the cycle are refused and the next cycle asks again: a cycle costs one
-timeout (`TestHAGuardOneTimeoutPerCycle`, `TestHAGuardOneTimeoutPerCycleBYD`).
+timeout (`TestHAGuardOneTimeoutPerCycle`).
 The EEG counter is not read for a minute after a timeout of its own
 (`TestHAGuardEegCounter`). An entity that cannot be read (timeout, 404, 5xx) or
 is `unavailable` or `unknown` is not written to: Home Assistant answers a call
@@ -474,7 +474,7 @@ to such an entity with success and does nothing (`TestNumberSetterReadFailure`,
 `TestOmniNotAvailableKeepsHold`). A release that meets one keeps what evcc holds
 (`peakShavingProtOwned`) and tries again in the next cycle,
 also while Home Assistant starts and does not know the entities yet
-(`TestOmniReleaseHangs`, `TestOmniEntityNotLoaded`). Only an entity that Home
+(`TestOmniReleaseHangs`, `TestOmniNotAvailableKeepsHold`). Only an entity that Home
 Assistant does not know at all (deleted, renamed; 404 when reading it) counts as
 handed back in a release, with a warning in the log: a switch as off, the charge
 power as written. The release would otherwise never land and
@@ -554,7 +554,7 @@ sensor without a log line; `setPeakMeterRead` in `collectMeters` takes the
 result of each read): the setpoint adds the battery power back, so it would
 jump between the value with and without it every cycle (3000, 0, 3107, 0 W) and
 write to Home Assistant each time (`TestPeakBatteryUnreadIsAnOutage`,
-`TestPeakMeterHookReportsRead`). Logged once per cause as a warning. Template sensors for the grid power and the energy counter have to
+`TestPeakMeterHookRecordsBatteryReads`). Logged once per cause as a warning. Template sensors for the grid power and the energy counter have to
 report `unavailable` or `unknown` when their source fails (`has_value()`), not
 0: a 0 is a reading, evcc cannot tell it from a real one.
 
@@ -638,7 +638,7 @@ At the end of each cycle (after the battery mode, `updateBatteryModePeakAware`)
 - **Below the reserve the battery mode stays normal** and no charge or discharge power is
   written, whatever the soc and the grid power are; a held battery would stand still and
   not even charge from the pv surplus (`TestOmniBelowReserveStaysAutomatic`, the failure
-  of 10 October). No discharge power is ever written (`TestOmniNeverTouchesDischarge`).
+  of 10 October). No discharge power is ever written (`TestOmniProtectionOn`, `TestOmniRelease`).
 - **Owned:** evcc switches the peak shaving off only if it turned it on
   (`peakShavingProtOwned`, stored, so it survives a restart,
   `TestOmniReleaseAfterRestart`); one turned on by hand stays while evcc's peak
@@ -676,11 +676,11 @@ discharge limit so only what exceeds the limit is covered. evcc is the input, as
 - the *switch*, the *limit* and the *soc threshold* of the integration
   (`switch.evcc_peak_fronius_peak_shaving`, `number.evcc_peak_fronius_limit`,
   `number.evcc_peak_fronius_soc_threshold`); peak shaving cannot be turned on
-  without them (`TestBydNeedsEntities`).
+  without them (`TestOmniPeakShavingNeedsEntities`).
   The charge power entity of *Batterie → Netzladen* is
   `number.evcc_peak_fronius_grid_charge_power`.
 
-`applyOmni` writes at the end of each cycle, in this order (`TestBydProtection`):
+`applyOmni` writes at the end of each cycle, in this order (`TestOmniProtectionOn`):
 
 | Situation | Soc threshold | Limit | Switch |
 | --- | --- | --- | --- |
@@ -693,14 +693,14 @@ discharge limit so only what exceeds the limit is covered. evcc is the input, as
   the fork does not write it. Example: the script of the mode hold sets
   `select.evcc_peak_fronius_request` to `hold`. The scripts must not touch the
   Fronius storage mode, the integration does. A `hold` with the peak switch on
-  covers peaks only (the integration decides, `TestBydOptimizerHold` for the
+  covers peaks only (the integration decides, `TestBydHoldRaisesThreshold` for the
   threshold of 100 % while the optimizer holds). The charge power is written as
   before.
 - **Limit as sign of life:** the integration gives the battery free (storage
   mode `Auto`) if evcc has not written the limit in the running quarter hour
   (2 minutes of grace), also when the value stays the same. So evcc writes it at
   least once per quarter hour, in the first cycle of each
-  (`TestBydLimitEveryQuarter`), never less than 100 W, and again when the entity
+  (`TestOmniLimitSignOfLife`), never less than 100 W, and again when the entity
   shows 0 (an older integration set it to 0 at the start of every quarter hour),
   which a rise of less than 500 W would not otherwise
   (`TestBydLimitSignOfLife`), a Marstek alike. evcc writes it in every cycle as long as the limit entity is set and a
@@ -708,7 +708,7 @@ discharge limit so only what exceeds the limit is covered. evcc is the input, as
   as the integration would take evcc as gone otherwise
   (`TestBydLimitWithoutPeakShaving`).
 - **Release:** switching peak shaving off, a changed type or entity turn the
-  switch off (`TestBydRelease`); stopping evcc also sets the charge power to 0
+  switch off (`TestOmniRelease`); stopping evcc also sets the charge power to 0
   while charging and then writes the limit 0, which the integration takes as
   "evcc is gone" and lets the battery go at once (`TestPeakReleasedOnShutdown`,
   `TestPeakShutdownDoesNotBlock`). A change that cannot release is refused with
@@ -1131,7 +1131,7 @@ the request `grid_charge`. These types are
 not written a discharge power (the controller regulates itself, see 11). A Marstek
 holds with the request `hold` of that script alone. For a BYD with
 peak shaving on, a hold raises the soc threshold of the peak shaving to 100 %
-(`core/site_peak_omni_hold.go`, `TestBydOptimizerHold`): the controller then only discharges for
+(`core/site_peak_omni_hold.go`, `TestBydHoldRaisesThreshold`): the controller then only discharges for
 a peak above the limit. The value before is
 kept (`peakShavingHoldSoc`, persisted) and written back when peak shaving is
 released (switched off, type or entity changed, shutdown, or the next start

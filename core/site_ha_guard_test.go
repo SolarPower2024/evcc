@@ -49,48 +49,31 @@ func hangHA(sc *scenario) *hangingHA {
 
 // TestHAGuardOneTimeoutPerCycle verifies that a Home Assistant that does not
 // answer costs one timeout per cycle: the first call times out, the rest of the
-// cycle is not called (grid charging and Omnibattery's peak shaving, each of them
-// would run into a timeout of its own), and the next cycle asks again.
+// cycle is not called (the charge power in the middle of the cycle and the peak
+// shaving, each of them would run into a timeout of its own), and the next cycle
+// asks again.
 func TestHAGuardOneTimeoutPerCycle(t *testing.T) {
-	sc, ha := newOmni(t)
-	sc.site.lms().socChargeEnabled = true
-	h := hangHA(sc)
-	h.hang.Store(true)
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := newBattery(t, typ)
+		sc.site.lms().socChargeEnabled = true
+		h := hangHA(sc)
+		h.hang.Store(true)
 
-	require.True(t, sc.cycle(20, 1000, 0))
-	assert.Equal(t, int32(1), h.requests.Load(), "one request in the cycle")
-	assert.Empty(t, ha.take())
+		require.True(t, sc.cycle(20, 1000, 0))
+		assert.Equal(t, int32(1), h.requests.Load(), "one request in the cycle")
+		assert.Empty(t, ha.take())
 
-	sc.cycle(20, 1000, 0)
-	assert.Equal(t, int32(2), h.requests.Load(), "the next cycle asks again")
+		sc.cycle(20, 1000, 0)
+		assert.Equal(t, int32(2), h.requests.Load(), "the next cycle asks again")
 
-	// back: everything is done in the cycle
-	h.hang.Store(false)
-	sc.cycle(20, 1000, 0)
-	assert.Equal(t, append([]string{
-		"set_value " + haChargeNum + " 4000",
-	}, protOn("30", "5000")...), ha.take())
-	assert.True(t, sc.site.peak().protOwned)
-}
-
-// TestHAGuardOneTimeoutPerCycleBYD is the same for the battery type BYD, which
-// writes the charge power in the middle of the cycle.
-func TestHAGuardOneTimeoutPerCycleBYD(t *testing.T) {
-	sc, ha := newOmni(t)
-	sc.site.lms().socChargeEnabled = true
-
-	s := sc.site.peak()
-	s.batteryType = batteryTypeBYD
-
-	h := hangHA(sc)
-	h.hang.Store(true)
-
-	require.True(t, sc.cycle(20, 1000, 0))
-	assert.Equal(t, int32(1), h.requests.Load(), "the charge power and the peak shaving: one request")
-
-	h.hang.Store(false)
-	sc.cycle(20, 1000, 0)
-	assert.Contains(t, ha.take(), "set_value "+haChargeNum+" 4000")
+		// back: everything is done in the cycle
+		h.hang.Store(false)
+		sc.cycle(20, 1000, 0)
+		assert.Equal(t, append([]string{
+			"set_value " + haChargeNum + " 4000",
+		}, protOn("30", "5000")...), ha.take())
+		assert.True(t, sc.site.peak().protOwned)
+	})
 }
 
 // TestHAGuardEegCounter verifies the EEG counter, read in the middle of the cycle:
@@ -168,10 +151,10 @@ func TestNumberSetterReadFailure(t *testing.T) {
 	sc, ha := newOmni(t)
 
 	ha.mu.Lock()
-	delete(ha.states, haDischargeNum)
+	delete(ha.states, haChargeNum)
 	ha.mu.Unlock()
 
-	set, err := sc.site.numberSetter(haDischargeNum, true)
+	set, err := sc.site.numberSetter(haChargeNum, true)
 	require.NoError(t, err)
 
 	assert.Error(t, set(1000))
@@ -188,7 +171,7 @@ func TestNumberSetterReadFailure(t *testing.T) {
 // TestOmniReleaseHangs verifies that a release that cannot be read keeps what
 // evcc holds: the next cycle tries again.
 func TestOmniReleaseHangs(t *testing.T) {
-	sc, ha := charging(t)
+	sc, ha := charging(t, batteryTypeMarstek)
 
 	h := hangHA(sc)
 	h.hang.Store(true)

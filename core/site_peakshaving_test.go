@@ -152,25 +152,6 @@ func TestPeakWriteErrorBody(t *testing.T) {
 	assert.Equal(t, "boom", writeErrorText(errors.New("boom")))
 }
 
-// TestPeakEntityRemovedHandsBack verifies that removing the charge power entity
-// while grid charging runs does not leave it on its last setpoint
-func TestPeakEntityRemovedHandsBack(t *testing.T) {
-	sc := newScenario(t)
-	sc.withDynamicCharge()
-
-	s := sc.site.peak()
-
-	// below the reserve and grid charging
-	assert.True(t, sc.cycle(20, 1000, 0))
-	assert.Equal(t, 0.0, val(sc.peak))
-	assert.Equal(t, 4000.0, sc.charge())
-
-	require.NoError(t, sc.site.SetPeakShavingChargeEntity(""))
-	assert.Equal(t, 0.0, sc.charge())
-	assert.False(t, sc.site.chargePowerControlled())
-	assert.Equal(t, 0.0, s.chargeSetpoint, "overview setpoint")
-}
-
 // TestBatteryChargeSetpoint verifies the controlled grid charge power: trimmed
 // to the room below the peak limit, zero below the minimum, and the full
 // expected power while peak shaving is off
@@ -260,69 +241,6 @@ func TestPeakWithoutConnection(t *testing.T) {
 	assert.False(t, site.chargePowerControlled())
 	assert.Error(t, site.SetPeakShavingProtLimit("number.other"), "no number without a connection")
 	assert.Equal(t, haProtLimit, site.GetPeakShavingProtLimit())
-}
-
-// TestPeakValueWrittenEveryCycle replays the log of a peak shaving run with
-// constant values: 8160W grid, 6250W battery, soc below the reserve. The
-// setpoint is computed in every cycle (shown, not written), the unchanged charge
-// power has to be written in every cycle, so a value changed in Home Assistant
-// does not stick.
-func TestPeakValueWrittenEveryCycle(t *testing.T) {
-	sc := newScenario(t)
-	sc.withDynamicCharge()
-	setPeakLimit(sc.site, 10000)
-
-	for range 3 {
-		sc.ha.set(haChargeNum, "100")
-		sc.ha.take()
-		sc.cycle(20, 8160, 6250)
-		assert.Equal(t, []string{"set_value " + haChargeNum + " 0"}, withoutProt(sc.ha.take()), "the peak pauses grid charging")
-	}
-
-	assert.Equal(t, []float64{4410, 4410, 4410}, sc.peaks)
-}
-
-// TestPeakMetersLost verifies that the meters failing end the reserve after
-// peak.MaxGap and pause grid charging, until the meters are back
-func TestPeakMetersLost(t *testing.T) {
-	sc := newScenario(t)
-	clk := clock.NewMock()
-
-	s := sc.site.peak()
-	s.clock = clk
-
-	// below the reserve, no peak: no discharge, soc-based grid charging runs
-	assert.True(t, sc.cycle(20, 3000, 0))
-	assert.Equal(t, []float64{0}, sc.peaks)
-
-	// the meters fail: updatePeakShaving no longer runs, the rest of the cycle does
-	failed := func() bool {
-		clk.Add(30 * time.Second)
-		charge := sc.site.batteryGridChargeRequested(sc.rate)
-		sc.site.updateBatteryModePeakAware(charge, false, sc.rate)
-		return charge
-	}
-
-	// up to peak.MaxGap nothing changes
-	for range 4 {
-		assert.True(t, failed())
-	}
-	assert.True(t, sc.site.peakShavingActive())
-	assert.False(t, s.metersLost)
-
-	// beyond it: no reserve, no grid charging
-	assert.False(t, failed())
-	assert.False(t, failed())
-	assert.False(t, sc.site.peakShavingActive())
-	assert.True(t, s.metersLost)
-	assert.Equal(t, []float64{0}, sc.peaks, "no setpoint without meters")
-
-	// meters back: the setpoint again
-	clk.Add(30 * time.Second)
-	sc.cycle(20, 3000, 0)
-	assert.Equal(t, []float64{0, 0}, sc.peaks)
-	assert.False(t, s.metersLost)
-	assert.True(t, sc.site.peakShavingActive())
 }
 
 // peakWindowSite returns a site with a mock clock at the given minute of a window

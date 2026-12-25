@@ -227,7 +227,7 @@ func TestPeakStatusStorage(t *testing.T) {
 	}
 
 	t.Run("grid charge power", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		require.True(t, sc.site.peakStatusNow().StorageOk)
 
 		ha.fail["number/set_value"] = http.StatusInternalServerError

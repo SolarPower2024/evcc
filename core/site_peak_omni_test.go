@@ -24,11 +24,10 @@ import (
 )
 
 const (
-	haDischargeNum = "number.discharge"
-	haChargeNum    = "number.charge"
-	haProtSwitch   = "switch.prot"
-	haProtLimit    = "number.prot_limit"
-	haProtSoc      = "number.prot_soc"
+	haChargeNum  = "number.charge"
+	haProtSwitch = "switch.prot"
+	haProtLimit  = "number.prot_limit"
+	haProtSoc    = "number.prot_soc"
 )
 
 // fakeHA is a Home Assistant answering state reads and service calls, and
@@ -58,8 +57,7 @@ func newFakeHA() *fakeHA {
 	return &fakeHA{
 		fail: make(map[string]int),
 		states: map[string]*haEntity{
-			haDischargeNum: number("0", 0, 10000, 10),
-			haChargeNum:    number("0", 0, 6250, 10),
+			haChargeNum: number("0", 0, 6250, 10),
 			// as on the live system
 			haProtSwitch: {"off", map[string]any{}},
 			haProtLimit:  number("20000", 500, 20000, 100),
@@ -174,30 +172,47 @@ func (f *fakeHA) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // newOmni returns a scenario with the battery type Marstek set up against a fake
 // Home Assistant: the grid charge power a number, the peak shaving of Omnibattery a
-// switch and two numbers. The discharge power must stay untouched. The clock stands still at the start of a window, so the
+// switch and two numbers. The clock stands still at the start of a window, so the
 // allowed power is the limit until a test moves it.
 func newOmni(t *testing.T) (*scenario, *fakeHA) {
 	t.Helper()
 
-	// the settings stay in memory, a database left open by another test would make
-	// the cleanup of keepSettings fail, depending on the test order
-	noSettingsDB(t)
-
 	sc := newScenario(t)
 	sc.site.lms().socChargeEnabled = false // discharge only, tests of charging turn it on
 
-	ha := newFakeHA()
-
 	s := sc.site.peak()
-	s.clock = clock.NewMock()
-	s.conn = fakeConnection(ha)
 	s.batteryType = batteryTypeMarstek
 	s.chargeEntity = haChargeNum
-	s.protSwitch = haProtSwitch
-	s.protLimit = haProtLimit
-	s.protSoc = haProtSoc
 
-	return sc, ha
+	return sc, sc.ha
+}
+
+// newBattery is newOmni or newByd
+func newBattery(t *testing.T, typ string) (*scenario, *fakeHA) {
+	t.Helper()
+
+	if typ == batteryTypeBYD {
+		return newByd(t)
+	}
+
+	return newOmni(t)
+}
+
+// forBatteryTypes runs the test for both battery types
+func forBatteryTypes(t *testing.T, test func(t *testing.T, typ string)) {
+	t.Helper()
+
+	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
+		t.Run(typ, func(t *testing.T) { test(t, typ) })
+	}
+}
+
+func otherType(typ string) string {
+	if typ == batteryTypeBYD {
+		return batteryTypeMarstek
+	}
+
+	return batteryTypeBYD
 }
 
 // mockClock returns the clock of the scenario
@@ -228,10 +243,10 @@ func withoutProt(calls []string) []string {
 
 // charging runs the first cycle of grid charging: the power, evcc's battery mode, then
 // the peak shaving
-func charging(t *testing.T) (*scenario, *fakeHA) {
+func charging(t *testing.T, typ string) (*scenario, *fakeHA) {
 	t.Helper()
 
-	sc, ha := newOmni(t)
+	sc, ha := newBattery(t, typ)
 	sc.site.lms().socChargeEnabled = true
 
 	require.True(t, sc.cycle(20, 1000, 0))
@@ -244,12 +259,12 @@ func charging(t *testing.T) (*scenario, *fakeHA) {
 	return sc, ha
 }
 
-// protecting runs the first cycle of a peak below the reserve, only Omnibattery's
-// peak shaving is on afterwards
-func protecting(t *testing.T) (*scenario, *fakeHA) {
+// protecting runs the first cycle of a peak below the reserve, only the
+// controller's peak shaving is on afterwards
+func protecting(t *testing.T, typ string) (*scenario, *fakeHA) {
 	t.Helper()
 
-	sc, ha := newOmni(t)
+	sc, ha := newBattery(t, typ)
 
 	sc.cycle(25, 8000, 0)
 	require.Equal(t, protOn("30", "5000"), ha.take())
@@ -258,39 +273,39 @@ func protecting(t *testing.T) (*scenario, *fakeHA) {
 	return sc, ha
 }
 
-// TestOmniProtectionOn verifies the table row "normal": peak shaving on turns
-// Omnibattery's peak shaving on with the reserve as threshold and the allowed
+// TestOmniProtectionOn verifies the table row "normal": peak shaving on turns the
+// peak shaving of the controller on with the reserve as threshold and the allowed
 // power of the window as limit, and nothing else
 func TestOmniProtectionOn(t *testing.T) {
-	sc, ha := protecting(t)
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := protecting(t, typ)
 
-	assert.Equal(t, "on", ha.get(haProtSwitch))
-	assert.Equal(t, "30", ha.get(haProtSoc))
-	assert.Equal(t, "5000", ha.get(haProtLimit))
-	assert.Equal(t, api.BatteryNormal, sc.mode())
+		assert.Equal(t, "on", ha.get(haProtSwitch))
+		assert.Equal(t, "30", ha.get(haProtSoc))
+		assert.Equal(t, "5000", ha.get(haProtLimit))
+		assert.Equal(t, api.BatteryNormal, sc.mode())
+		assert.Equal(t, 3000.0, val(sc.peak), "the setpoint is shown, not written")
 
-	// stored, so a restart still knows evcc turned it on
-	owned, err := settings.Bool(keys.PeakShavingProtOwned)
-	require.NoError(t, err)
-	assert.True(t, owned)
+		// stored, so a restart still knows evcc turned it on
+		owned, err := settings.Bool(keys.PeakShavingProtOwned)
+		require.NoError(t, err)
+		assert.True(t, owned)
 
-	// the next cycles write nothing while Home Assistant shows the values
-	for range 3 {
-		sc.cycle(25, 8000, 0)
-	}
-	assert.Empty(t, ha.take())
-
-	// also above the reserve
-	sc.cycle(50, 8000, 0)
-	assert.Empty(t, ha.take())
-	assert.Equal(t, "on", ha.get(haProtSwitch))
+		// the next cycles write nothing while Home Assistant shows the values,
+		// also above the reserve
+		for _, soc := range []float64{25, 25, 25, 50} {
+			sc.cycle(soc, 8000, 0)
+			assert.Empty(t, ha.take(), "soc %.0f", soc)
+		}
+		assert.Equal(t, "on", ha.get(haProtSwitch))
+	})
 }
 
 // TestOmniProtectionLimitFollowsWindow verifies that the limit is the allowed
 // power of the window, rounded down to the step of the entity, written right away
 // when it falls and only from minOmniLimitRise when it rises
 func TestOmniProtectionLimitFollowsWindow(t *testing.T) {
-	sc, ha := protecting(t)
+	sc, ha := protecting(t, batteryTypeMarstek)
 	clk := mockClock(sc)
 
 	// a draw above the limit lowers the allowed power
@@ -363,51 +378,46 @@ func TestOmniProtectionLimitRounding(t *testing.T) {
 // the demand comes within omniRiseMargin of the limit in the entity, a falling
 // one right away, for both battery types
 func TestOmniLimitRiseNeedsDemand(t *testing.T) {
-	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
-		t.Run(typ, func(t *testing.T) {
-			sc, ha := newOmni(t)
-			if typ == batteryTypeBYD {
-				sc, ha = newByd(t)
-			}
-			s := sc.site.peak()
-			conn := s.conn
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := newBattery(t, typ)
+		s := sc.site.peak()
+		conn := s.conn
 
-			// the sign of life of the quarter hour is written (BYD), not part of this
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 3000, "", true, false))
-			ha.take()
+		// the sign of life of the quarter hour is written (BYD), not part of this
+		require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 3000, "", true, false))
+		ha.take()
 
-			demand := func(w float64, lost bool) {
-				s.mu.Lock()
-				s.demand, s.metersLost = w, lost
-				s.mu.Unlock()
-			}
+		demand := func(w float64, lost bool) {
+			s.mu.Lock()
+			s.demand, s.metersLost = w, lost
+			s.mu.Unlock()
+		}
 
-			// far below the limit in the entity: the rise changes nothing, not written
-			demand(500, false)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
-			assert.Empty(t, ha.take())
-			assert.Equal(t, "3000", ha.get(haProtLimit))
+		// far below the limit in the entity: the rise changes nothing, not written
+		demand(500, false)
+		require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
+		assert.Empty(t, ha.take())
+		assert.Equal(t, "3000", ha.get(haProtLimit))
 
-			// written without the gate (shutdown) and without meter values
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", false, false))
-			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
-			ha.set(haProtLimit, "3000")
-			demand(500, true)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
-			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+		// written without the gate (shutdown) and without meter values
+		require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", false, false))
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+		ha.set(haProtLimit, "3000")
+		demand(500, true)
+		require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 
-			// near the limit in the entity: written
-			ha.set(haProtLimit, "3000")
-			demand(1000, false)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
-			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+		// near the limit in the entity: written
+		ha.set(haProtLimit, "3000")
+		demand(1000, false)
+		require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 5000, "", true, false))
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 
-			// a falling limit right away, whatever the demand
-			demand(0, false)
-			require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 4000, "", true, false))
-			assert.Equal(t, []string{"set_value " + haProtLimit + " 4000"}, ha.take())
-		})
-	}
+		// a falling limit right away, whatever the demand
+		demand(0, false)
+		require.True(t, sc.site.omniWriteLimit(conn, haProtLimit, 4000, "", true, false))
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 4000"}, ha.take())
+	})
 }
 
 // TestOmniLimitBasis verifies the log explains a limit that differs from the
@@ -513,21 +523,24 @@ func TestOmniEffectiveReserve(t *testing.T) {
 	assert.Equal(t, 12.0, sc.site.GetPeakShavingReserve())
 }
 
-// TestOmniProtectionThreshold verifies the soc threshold: the reserve, at least
-// 20 %, rounded up to the step of the entity
+// TestOmniProtectionThreshold verifies the soc threshold: the reserve, rounded up to
+// the step of the entity, for Marstek at least 20 %
 func TestOmniProtectionThreshold(t *testing.T) {
 	for _, tc := range []struct {
+		typ     string
 		reserve float64
 		want    string
 	}{
-		{15, "20"},
-		{11, "20"},
-		{20, "20"},
-		{45, "45"},
-		{32.5, "33"},
+		{batteryTypeMarstek, 15, "20"},
+		{batteryTypeMarstek, 11, "20"},
+		{batteryTypeMarstek, 20, "20"},
+		{batteryTypeMarstek, 45, "45"},
+		{batteryTypeMarstek, 32.5, "33"},
+		{batteryTypeBYD, 10, "10"},
+		{batteryTypeBYD, 32.5, "33"},
 	} {
-		t.Run(fmt.Sprint(tc.reserve), func(t *testing.T) {
-			sc, ha := newOmni(t)
+		t.Run(fmt.Sprint(tc.typ, " ", tc.reserve), func(t *testing.T) {
+			sc, ha := newBattery(t, tc.typ)
 			sc.site.peak().reserve = tc.reserve
 
 			sc.cycle(50, 3000, 0)
@@ -586,7 +599,7 @@ func TestOmniBelowReserveStaysAutomatic(t *testing.T) {
 // with BYD: the mode reaches the battery (there its scripts set the request of the
 // controller), the fork writes the charge power only, before the mode
 func TestOmniBatteryModes(t *testing.T) {
-	sc, ha := charging(t)
+	sc, ha := charging(t, batteryTypeMarstek)
 	assert.Equal(t, []api.BatteryMode{api.BatteryCharge}, sc.applied())
 
 	for range 3 {
@@ -606,20 +619,17 @@ func TestOmniBatteryModes(t *testing.T) {
 // TestBatteryModeOnStart verifies that the first cycle after a start requests normal, for both
 // types: a request left by a crash would otherwise stay until evcc's next change of the mode
 func TestBatteryModeOnStart(t *testing.T) {
-	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
-		t.Run(typ, func(t *testing.T) {
-			sc, _ := newOmni(t)
-			sc.site.peak().batteryType = typ
-			sc.site.batteryMode = api.BatteryUnknown
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, _ := newBattery(t, typ)
+		sc.site.batteryMode = api.BatteryUnknown
 
-			sc.cycle(50, 1000, 0) // above the reserve, nothing to charge
-			assert.Equal(t, []api.BatteryMode{api.BatteryNormal}, sc.applied())
-			assert.Equal(t, api.BatteryNormal, sc.mode())
+		sc.cycle(50, 1000, 0) // above the reserve, nothing to charge
+		assert.Equal(t, []api.BatteryMode{api.BatteryNormal}, sc.applied())
+		assert.Equal(t, api.BatteryNormal, sc.mode())
 
-			sc.cycle(50, 1000, 0)
-			assert.Len(t, sc.applied(), 1, "once")
-		})
-	}
+		sc.cycle(50, 1000, 0)
+		assert.Len(t, sc.applied(), 1, "once")
+	})
 
 	t.Run("no controller", func(t *testing.T) {
 		sc, _ := newOmni(t)
@@ -654,34 +664,39 @@ func TestOmniOptimizerHoldKeepsThreshold(t *testing.T) {
 	assert.Equal(t, "30", ha.get(haProtSoc))
 }
 
-// TestOmniLimitSignOfLife verifies the limit as sign of life of evcc, as for BYD: once
-// per quarter hour, also with the same value and without peak shaving.
+// TestOmniLimitSignOfLife verifies the limit as sign of life of evcc: once per quarter
+// hour, also with the same value and without peak shaving. The controller takes the
+// time of the last write, not a change of the value.
 func TestOmniLimitSignOfLife(t *testing.T) {
-	sc, ha := protecting(t)
-	clk := mockClock(sc)
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := protecting(t, typ)
+		clk := mockClock(sc)
 
-	clk.Add(14 * time.Minute)
-	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
-	assert.Empty(t, ha.take())
+		clk.Add(14 * time.Minute)
+		sc.site.updateBatteryModePeakAware(false, false, sc.rate)
+		assert.Empty(t, ha.take())
 
-	clk.Add(time.Minute)
-	sc.site.updateBatteryModePeakAware(false, false, sc.rate)
-	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+		clk.Add(time.Minute)
+		sc.site.updateBatteryModePeakAware(false, false, sc.rate)
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+		sc.site.updateBatteryModePeakAware(false, false, sc.rate)
+		assert.Empty(t, ha.take(), "once")
 
-	// without peak shaving as well, the switch goes off
-	require.NoError(t, sc.site.SetPeakShaving(false))
-	assert.Equal(t, []string{"turn_off " + haProtSwitch}, ha.take())
-	clk.Add(peak.Window)
-	sc.site.applyOmni()
-	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
-	sc.site.applyOmni()
-	assert.Empty(t, ha.take())
+		// without peak shaving as well, the switch goes off
+		require.NoError(t, sc.site.SetPeakShaving(false))
+		assert.Equal(t, []string{"turn_off " + haProtSwitch}, ha.take())
+		clk.Add(peak.Window)
+		sc.site.applyOmni()
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+		sc.site.applyOmni()
+		assert.Empty(t, ha.take())
+	})
 }
 
 // TestOmniGridChargeEndZeroFails verifies that a charge power that cannot be set to
 // zero is tried again in the next cycle; the battery mode is normal already
 func TestOmniGridChargeEndZeroFails(t *testing.T) {
-	sc, ha := charging(t)
+	sc, ha := charging(t, batteryTypeMarstek)
 
 	ha.fail["number/set_value"] = http.StatusInternalServerError
 	assert.False(t, sc.cycle(90, 1000, 0))
@@ -711,7 +726,7 @@ func TestOmniGridChargeWithoutChargeEntity(t *testing.T) {
 // TestOmniCorrectsHandChange verifies that a value changed by hand
 // while evcc controls is corrected in the next cycle
 func TestOmniCorrectsHandChange(t *testing.T) {
-	sc, ha := charging(t)
+	sc, ha := charging(t, batteryTypeMarstek)
 
 	ha.set(haChargeNum, "100")
 	sc.cycle(20, 1000, 0)
@@ -763,54 +778,54 @@ func TestOmniProtectionLeavesSwitchWhenNotOwned(t *testing.T) {
 // cannot be released: the battery would otherwise stay held with nothing left to
 // release it
 func TestOmniChangeRefusedWhenNotReleased(t *testing.T) {
-	changes := []struct {
-		name   string
-		setup  func(t *testing.T) (*scenario, *fakeHA)
-		fail   string // the service that fails
-		change func(site *Site) error
-		kept   func(site *Site) bool
-		owned  func(site *Site) bool // what is still held
-	}{
-		{"peak shaving switch replaced", protecting, "switch/turn_off",
-			func(site *Site) error { return site.SetPeakShavingProtSwitch("switch.other") },
-			func(site *Site) bool { return site.GetPeakShavingProtSwitch() == haProtSwitch }, protOwned},
-		{"peak shaving switch removed", protecting, "switch/turn_off",
-			func(site *Site) error { return site.SetPeakShavingProtSwitch("") },
-			func(site *Site) bool { return site.GetPeakShavingProtSwitch() == haProtSwitch }, protOwned},
-		{"peak shaving limit removed", protecting, "switch/turn_off",
-			func(site *Site) error { return site.SetPeakShavingProtLimit("") },
-			func(site *Site) bool { return site.GetPeakShavingProtLimit() == haProtLimit }, protOwned},
-		{"peak shaving soc removed", protecting, "switch/turn_off",
-			func(site *Site) error { return site.SetPeakShavingProtSoc("") },
-			func(site *Site) bool { return site.GetPeakShavingProtSoc() == haProtSoc }, protOwned},
-		{"battery type changed", protecting, "switch/turn_off",
-			func(site *Site) error { return site.SetPeakShavingBatteryType(batteryTypeBYD) },
-			func(site *Site) bool { return site.GetPeakShavingBatteryType() == batteryTypeMarstek }, protOwned},
-		{"charge power replaced", charging, "number/set_value",
-			func(site *Site) error { return site.SetPeakShavingChargeEntity("number.charge_other") },
-			func(site *Site) bool { return site.GetPeakShavingChargeEntity() == haChargeNum }, chargeHeld},
-		{"charge power removed", charging, "number/set_value",
-			func(site *Site) error { return site.SetPeakShavingChargeEntity("") },
-			func(site *Site) bool { return site.GetPeakShavingChargeEntity() == haChargeNum }, chargeHeld},
-	}
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		for _, tc := range []struct {
+			name   string
+			setup  func(t *testing.T, typ string) (*scenario, *fakeHA)
+			fail   string // the service that fails
+			change func(site *Site) error
+			kept   func(site *Site) bool
+			owned  func(site *Site) bool // what is still held
+		}{
+			{"peak shaving switch replaced", protecting, "switch/turn_off",
+				func(site *Site) error { return site.SetPeakShavingProtSwitch("switch.other") },
+				func(site *Site) bool { return site.GetPeakShavingProtSwitch() == haProtSwitch }, protOwned},
+			{"peak shaving switch removed", protecting, "switch/turn_off",
+				func(site *Site) error { return site.SetPeakShavingProtSwitch("") },
+				func(site *Site) bool { return site.GetPeakShavingProtSwitch() == haProtSwitch }, protOwned},
+			{"peak shaving limit removed", protecting, "switch/turn_off",
+				func(site *Site) error { return site.SetPeakShavingProtLimit("") },
+				func(site *Site) bool { return site.GetPeakShavingProtLimit() == haProtLimit }, protOwned},
+			{"peak shaving soc removed", protecting, "switch/turn_off",
+				func(site *Site) error { return site.SetPeakShavingProtSoc("") },
+				func(site *Site) bool { return site.GetPeakShavingProtSoc() == haProtSoc }, protOwned},
+			{"battery type changed", protecting, "switch/turn_off",
+				func(site *Site) error { return site.SetPeakShavingBatteryType(otherType(typ)) },
+				func(site *Site) bool { return site.GetPeakShavingBatteryType() == typ }, protOwned},
+			{"charge power replaced", charging, "number/set_value",
+				func(site *Site) error { return site.SetPeakShavingChargeEntity("number.charge_other") },
+				func(site *Site) bool { return site.GetPeakShavingChargeEntity() == haChargeNum }, chargeHeld},
+			{"charge power removed", charging, "number/set_value",
+				func(site *Site) error { return site.SetPeakShavingChargeEntity("") },
+				func(site *Site) bool { return site.GetPeakShavingChargeEntity() == haChargeNum }, chargeHeld},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				sc, ha := tc.setup(t, typ)
 
-	for _, tc := range changes {
-		t.Run(tc.name, func(t *testing.T) {
-			sc, ha := tc.setup(t)
+				ha.fail[tc.fail] = http.StatusInternalServerError
+				require.ErrorIs(t, tc.change(sc.site), errHandBack)
+				assert.True(t, tc.kept(sc.site))
+				assert.True(t, tc.owned(sc.site))
+				assert.True(t, sc.site.GetPeakShaving())
 
-			ha.fail[tc.fail] = http.StatusInternalServerError
-			require.ErrorIs(t, tc.change(sc.site), errHandBack)
-			assert.True(t, tc.kept(sc.site))
-			assert.True(t, tc.owned(sc.site))
-			assert.True(t, sc.site.GetPeakShaving())
-
-			// once Home Assistant takes it, the change goes through and releases
-			delete(ha.fail, tc.fail)
-			ha.take()
-			require.NoError(t, tc.change(sc.site))
-			assert.False(t, tc.owned(sc.site))
-		})
-	}
+				// once Home Assistant takes it, the change goes through and releases
+				delete(ha.fail, tc.fail)
+				ha.take()
+				require.NoError(t, tc.change(sc.site))
+				assert.False(t, tc.owned(sc.site))
+			})
+		}
+	})
 }
 
 // chargeHeld: the charge power still goes to the entity evcc charges with
@@ -864,212 +879,212 @@ func assertProtReleased(t *testing.T, sc *scenario, ha *fakeHA) {
 	assert.Equal(t, "5000", ha.get(haProtLimit))
 }
 
-// TestOmniRelease verifies the release of Omnibattery's peak shaving when peak
+// TestOmniRelease verifies the release of the controller's peak shaving when peak
 // shaving is switched off, the battery type is changed or one of its entities
 // goes, and that of the charge power when its entity goes
 func TestOmniRelease(t *testing.T) {
-	t.Run("peak shaving off", func(t *testing.T) {
-		sc, ha := protecting(t)
-		require.NoError(t, sc.site.SetPeakShaving(false))
-		assertProtReleased(t, sc, ha)
-
-		// released once
-		sc.cycle(25, 8000, 0)
-		assert.Empty(t, ha.take())
-
-		// and on again with it
-		require.NoError(t, sc.site.SetPeakShaving(true))
-		sc.cycle(25, 8000, 0)
-		assert.Equal(t, []string{"turn_on " + haProtSwitch}, ha.take())
-	})
-
-	t.Run("peak shaving not configured any more", func(t *testing.T) {
-		sc, ha := protecting(t)
-		sc.site.batteryMeters = nil
-		sc.cycle(25, 8000, 0)
-		assertProtReleased(t, sc, ha)
-	})
-
-	t.Run("battery type changed", func(t *testing.T) {
-		sc, ha := protecting(t)
-		require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeBYD))
-		assertProtReleased(t, sc, ha)
-
-		// BYD drives the same peak shaving, through its own integration; the
-		// threshold and the limit are still there
-		sc.cycle(25, 9000, 0)
-		assert.Equal(t, []string{"turn_on " + haProtSwitch}, ha.take())
-
-		// and back
-		require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeMarstek))
-		assertProtReleased(t, sc, ha)
-
-		sc.cycle(25, 9000, 0)
-		assert.Equal(t, []string{"turn_on " + haProtSwitch}, ha.take())
-	})
-
-	for _, tc := range []struct {
-		name   string
-		remove func(site *Site) error
-	}{
-		{"switch removed", func(site *Site) error { return site.SetPeakShavingProtSwitch("") }},
-		{"limit removed", func(site *Site) error { return site.SetPeakShavingProtLimit("") }},
-		{"soc removed", func(site *Site) error { return site.SetPeakShavingProtSoc("") }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sc, ha := protecting(t)
-			require.NoError(t, tc.remove(sc.site))
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		t.Run("peak shaving off", func(t *testing.T) {
+			sc, ha := protecting(t, typ)
+			require.NoError(t, sc.site.SetPeakShaving(false))
 			assertProtReleased(t, sc, ha)
-			assert.False(t, sc.site.GetPeakShaving(), "cannot run without it")
+
+			// released once
+			sc.cycle(25, 8000, 0)
+			assert.Empty(t, ha.take())
+
+			// and on again with it
+			require.NoError(t, sc.site.SetPeakShaving(true))
+			sc.cycle(25, 8000, 0)
+			assert.Equal(t, []string{"turn_on " + haProtSwitch}, ha.take())
 		})
-	}
 
-	t.Run("peak shaving entity swapped", func(t *testing.T) {
-		sc, ha := protecting(t)
-		require.NoError(t, sc.site.SetPeakShavingProtLimit("number.other_limit"))
-		assert.Empty(t, ha.take(), "limit and threshold stay, the switch is not touched")
-		assert.True(t, sc.site.GetPeakShaving())
-	})
+		for name, end := range map[string]func(site *Site){
+			"off in the cycle":                     func(site *Site) { site.peak().enabled = false },
+			"peak shaving not configured any more": func(site *Site) { site.batteryMeters = nil },
+		} {
+			t.Run(name, func(t *testing.T) {
+				sc, ha := protecting(t, typ)
+				end(sc.site)
+				sc.cycle(25, 8000, 0)
+				assertProtReleased(t, sc, ha)
+				assert.False(t, sc.site.peakShavingActive())
+			})
+		}
 
-	t.Run("charge power removed", func(t *testing.T) {
-		sc, ha := charging(t)
-		require.NoError(t, sc.site.SetPeakShavingChargeEntity(""))
-		assert.Equal(t, []string{"set_value " + haChargeNum + " 0"}, ha.take())
-		assert.True(t, sc.site.GetPeakShaving(), "peak shaving does not need it")
-		assert.True(t, sc.site.peak().protOwned)
+		t.Run("battery type changed", func(t *testing.T) {
+			sc, ha := charging(t, typ)
+
+			// the other type drives the same peak shaving through its own integration, and back
+			for _, to := range []string{otherType(typ), typ} {
+				require.NoError(t, sc.site.SetPeakShavingBatteryType(to))
+				assertProtReleased(t, sc, ha)
+
+				// the threshold, the limit and the charge power are still there
+				sc.cycle(20, 1000, 0)
+				assert.Equal(t, []string{"turn_on " + haProtSwitch}, ha.take(), to)
+			}
+		})
+
+		for _, tc := range []struct {
+			name   string
+			remove func(site *Site) error
+		}{
+			{"switch removed", func(site *Site) error { return site.SetPeakShavingProtSwitch("") }},
+			{"limit removed", func(site *Site) error { return site.SetPeakShavingProtLimit("") }},
+			{"soc removed", func(site *Site) error { return site.SetPeakShavingProtSoc("") }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				sc, ha := charging(t, typ)
+				require.NoError(t, tc.remove(sc.site))
+				assertProtReleased(t, sc, ha)
+				assert.False(t, sc.site.GetPeakShaving(), "cannot run without it")
+			})
+		}
+
+		t.Run("peak shaving entity swapped", func(t *testing.T) {
+			sc, ha := protecting(t, typ)
+			require.NoError(t, sc.site.SetPeakShavingProtLimit("number.other_limit"))
+			assert.Empty(t, ha.take(), "limit and threshold stay, the switch is not touched")
+			assert.True(t, sc.site.GetPeakShaving())
+		})
+
+		t.Run("charge power removed", func(t *testing.T) {
+			sc, ha := charging(t, typ)
+			require.NoError(t, sc.site.SetPeakShavingChargeEntity(""))
+			assert.Equal(t, []string{"set_value " + haChargeNum + " 0"}, ha.take())
+			assert.False(t, sc.site.chargePowerControlled())
+			assert.Zero(t, sc.site.peak().chargeSetpoint, "overview setpoint")
+			assert.True(t, sc.site.GetPeakShaving(), "peak shaving does not need it")
+			assert.True(t, sc.site.peak().protOwned)
+		})
 	})
 }
 
-// TestOmniMetersLost verifies that without meter values Omnibattery goes on with
-// the peak limit (the one following the peak included) instead of the allowed
-// power of the window, and that grid charging gives way as before
-func TestOmniMetersLost(t *testing.T) {
-	sc, ha := newOmni(t)
-	sc.site.lms().socChargeEnabled = true
-	clk := mockClock(sc)
+// TestPeakMetersLost verifies that the meters failing end the reserve after
+// peak.MaxGap and pause grid charging, until the meters are back. The controller goes
+// on with the peak limit (the one following the peak included) instead of the allowed
+// power of the window, the limit stays the sign of life.
+func TestPeakMetersLost(t *testing.T) {
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := newBattery(t, typ)
+		sc.site.lms().socChargeEnabled = true
+		clk := mockClock(sc)
+		s := sc.site.peak()
 
-	// charging, and a window that allows less than the limit
-	sc.cycle(20, 1000, 0)
-	for range 3 {
+		// charging, and a window that allows less than the limit
+		sc.cycle(20, 1000, 0)
+		for range 3 {
+			clk.Add(30 * time.Second)
+			sc.cycle(20, 1000, 0)
+		}
+
+		// a limit far below the allowed power is raised to it, the demand near it
+		ha.set(haProtLimit, "4000")
+		clk.Add(30 * time.Second)
+		sc.cycle(20, 2500, 0)
+		require.Greater(t, s.window.Allowed, 5100.0)
+		require.Equal(t, api.BatteryCharge, sc.mode())
+		require.NotEqual(t, "5000", ha.get(haProtLimit))
+		require.NotEqual(t, "4000", ha.get(haProtLimit))
+		ha.take()
+		setpoints := len(sc.peaks)
+
+		// the meters fail: updatePeakShaving no longer runs, the rest of the cycle does
+		failed := func() bool {
+			clk.Add(30 * time.Second)
+			charge := sc.site.batteryGridChargeRequested(sc.rate)
+			sc.site.updateBatteryModePeakAware(charge, false, sc.rate)
+			return charge
+		}
+
+		// up to peak.MaxGap nothing changes
+		for range 4 {
+			assert.True(t, failed())
+		}
+		assert.Empty(t, ha.take())
+		assert.True(t, sc.site.peakShavingActive())
+		assert.False(t, s.metersLost)
+
+		// beyond it: no reserve, no grid charging
+		assert.False(t, failed())
+		assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "set_value " + haProtLimit + " 5000"}, ha.take())
+		assert.Equal(t, "on", ha.get(haProtSwitch), "the controller goes on")
+		assert.Equal(t, api.BatteryNormal, sc.mode())
+		assert.False(t, sc.site.peakShavingActive())
+		assert.True(t, s.metersLost)
+
+		assert.False(t, failed())
+		assert.Empty(t, ha.take())
+
+		// still the sign of life, not with the allowed power of the window
+		ha.set(haProtLimit, "0")
+		assert.False(t, failed())
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+
+		// the meters are back
 		clk.Add(30 * time.Second)
 		sc.cycle(20, 1000, 0)
-	}
+		assert.Contains(t, ha.take(), "set_value "+haChargeNum+" 4000")
+		assert.Equal(t, api.BatteryCharge, sc.mode())
+		assert.Len(t, sc.peaks, setpoints+1, "no setpoint without meters")
+		assert.False(t, s.metersLost)
+		assert.True(t, sc.site.peakShavingActive())
 
-	// a limit far below the allowed power is raised to it, the demand near it
-	ha.set(haProtLimit, "4000")
-	clk.Add(30 * time.Second)
-	sc.cycle(20, 2500, 0)
-	require.Greater(t, sc.site.peak().window.Allowed, 5100.0)
-	require.Equal(t, api.BatteryCharge, sc.mode())
-	require.NotEqual(t, "5000", ha.get(haProtLimit))
-	require.NotEqual(t, "4000", ha.get(haProtLimit))
-	ha.take()
-
-	failed := func() {
+		// the window's limit again; a rise is written once it is minOmniLimitRise above
+		// and the demand near the limit in the entity, see TestOmniLimitRiseNeedsDemand
+		assert.Equal(t, "5000", ha.get(haProtLimit), "1000 W demand, far below")
 		clk.Add(30 * time.Second)
-		charge := sc.site.batteryGridChargeRequested(sc.rate)
-		sc.site.updateBatteryModePeakAware(charge, false, sc.rate)
-	}
-
-	for range 4 {
-		failed()
-	}
-	assert.Empty(t, ha.take())
-
-	failed()
-	assert.Equal(t, []string{"set_value " + haChargeNum + " 0", "set_value " + haProtLimit + " 5000"}, ha.take())
-	assert.Equal(t, "on", ha.get(haProtSwitch), "Omnibattery goes on")
-	assert.Equal(t, api.BatteryNormal, sc.mode())
-
-	failed()
-	assert.Empty(t, ha.take())
-
-	// the meters are back
-	clk.Add(30 * time.Second)
-	sc.cycle(20, 1000, 0)
-	calls := ha.take()
-	require.NotEmpty(t, calls)
-	assert.Contains(t, calls, "set_value "+haChargeNum+" 4000")
-	assert.Equal(t, api.BatteryCharge, sc.mode())
-
-	// the window's limit again; a rise is written once it is minOmniLimitRise above
-	// and the demand near the limit in the entity, see TestOmniLimitRiseNeedsDemand
-	assert.Equal(t, "5000", ha.get(haProtLimit), "1000 W demand, far below")
-	clk.Add(30 * time.Second)
-	sc.cycle(20, 3500, 0)
-	ha.take()
-	want := math.Floor(sc.site.peak().window.Allowed/100) * 100
-	if want < 5000+minOmniLimitRise {
-		want = 5000
-	}
-	assert.Equal(t, strconv.FormatFloat(want, 'f', -1, 64), ha.get(haProtLimit))
+		sc.cycle(20, 3500, 0)
+		step := ha.states[haProtLimit].attrs["step"].(float64)
+		want := math.Floor(s.window.Allowed/step) * step
+		if want < 5000+minOmniLimitRise {
+			want = 5000
+		}
+		assert.Equal(t, strconv.FormatFloat(want, 'f', -1, 64), ha.get(haProtLimit))
+	})
 }
 
 // TestOmniReleaseAfterRestart verifies that a restart in the middle of a control
 // still releases: the type, the entities and what evcc turned on are stored
 func TestOmniReleaseAfterRestart(t *testing.T) {
-	sc, ha := newOmni(t)
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		// the restart reads every stored key: none another test left behind
+		freshSettings(t)
+		sc, ha := protecting(t, typ) // stores the mark of the switch
+		ha.set(haChargeNum, "3000")
 
-	sc.cycle(25, 8000, 0)
-	ha.take()
-	ha.set(haChargeNum, "3000")
+		// what the api stored; a new site reads it back
+		settings.SetString(keys.PeakShavingBatteryType, typ)
+		settings.SetString(keys.PeakShavingChargeEntity, haChargeNum)
+		settings.SetString(keys.PeakShavingProtSwitch, haProtSwitch)
+		settings.SetString(keys.PeakShavingProtLimit, haProtLimit)
+		settings.SetString(keys.PeakShavingProtSoc, haProtSoc)
+		settings.SetBool(keys.PeakShaving, false)
 
-	// what the api stored; a new site reads it back
-	settings.SetString(keys.PeakShavingBatteryType, batteryTypeMarstek)
-	settings.SetString(keys.PeakShavingChargeEntity, haChargeNum)
-	settings.SetString(keys.PeakShavingProtSwitch, haProtSwitch)
-	settings.SetString(keys.PeakShavingProtLimit, haProtLimit)
-	settings.SetString(keys.PeakShavingProtSoc, haProtSoc)
-	settings.SetBool(keys.PeakShaving, false)
-	settings.SetBool(keys.PeakShavingProtOwned, true)
+		again := newScenario(t)
+		again.site.lms().socChargeEnabled = false
+		again.site.custom.peak.conn = sc.site.peak().conn
+		again.site.restorePeakSettings()
 
-	again := newScenario(t)
-	again.site.lms().socChargeEnabled = false
-	again.site.custom.peak.conn = sc.site.peak().conn
-	again.site.custom.peak.clock = clock.NewMock()
-	again.site.restorePeakSettings()
+		assert.Equal(t, typ, again.site.GetPeakShavingBatteryType())
+		assert.Equal(t, haChargeNum, again.site.GetPeakShavingChargeEntity())
+		assert.True(t, again.site.peakConfigured())
+		assert.True(t, again.site.peak().protOwned)
+		assert.Equal(t, haProtSwitch, again.site.GetPeakShavingProtSwitch())
+		assert.Equal(t, haProtLimit, again.site.GetPeakShavingProtLimit())
+		assert.Equal(t, haProtSoc, again.site.GetPeakShavingProtSoc())
 
-	assert.Equal(t, haChargeNum, again.site.GetPeakShavingChargeEntity())
-	assert.True(t, again.site.peakConfigured())
-	assert.True(t, again.site.peak().protOwned)
-	assert.Equal(t, haProtSwitch, again.site.GetPeakShavingProtSwitch())
-	assert.Equal(t, haProtLimit, again.site.GetPeakShavingProtLimit())
-	assert.Equal(t, haProtSoc, again.site.GetPeakShavingProtSoc())
-
-	for range 3 {
-		again.cycle(25, 8000, 0)
-	}
-	assert.Equal(t, []string{
-		"set_value " + haChargeNum + " 0",
-		"turn_off " + haProtSwitch,
-		"set_value " + haProtLimit + " 5000", // the sign of life
-	}, ha.take())
-	assert.False(t, again.site.peak().protOwned)
-}
-
-// TestOmniNeverTouchesDischarge verifies that neither the discharge power nor the
-// free value ever reaches a Marstek
-func TestOmniNeverTouchesDischarge(t *testing.T) {
-	sc, ha := newOmni(t)
-
-	var all []string
-	run := func(f func()) {
-		f()
-		all = append(all, ha.take()...)
-	}
-
-	run(func() { sc.cycle(50, 8000, 0) }) // above the reserve
-	run(func() { sc.cycle(25, 8000, 0) })
-	run(func() { sc.cycle(50, 8000, 0) })
-	run(func() { sc.cycle(25, 8000, 0) })
-	run(func() { require.NoError(t, sc.site.SetPeakShaving(false)) })
-	run(func() { sc.cycle(25, 8000, 0) })
-
-	assert.NotEmpty(t, all)
-	for _, call := range all {
-		assert.NotContains(t, call, haDischargeNum, call)
-	}
-	assert.Equal(t, "0", ha.get(haDischargeNum))
+		for range 3 {
+			again.cycle(25, 8000, 0)
+		}
+		assert.Equal(t, []string{
+			"set_value " + haChargeNum + " 0",
+			"turn_off " + haProtSwitch,
+			"set_value " + haProtLimit + " 5000", // the sign of life
+		}, ha.take())
+		assert.False(t, again.site.peak().protOwned)
+	})
 }
 
 // TestOmniEntityChecks verifies that the domain of the entities is checked when set
@@ -1100,31 +1115,24 @@ func TestOmniEntityChecks(t *testing.T) {
 }
 
 // TestOmniPeakShavingNeedsEntities verifies that peak shaving cannot be turned on
-// for the battery type Marstek without the three entities of Omnibattery's peak
-// shaving, and that the charge power is not needed
+// without the three entities of the controller's peak shaving, and that the charge
+// power is not needed
 func TestOmniPeakShavingNeedsEntities(t *testing.T) {
-	sc, _ := newOmni(t)
-	s := sc.site.peak()
-	s.enabled = false
-	s.chargeEntity = ""
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, _ := newBattery(t, typ)
+		s := sc.site.peak()
+		s.enabled = false
+		s.chargeEntity = ""
 
-	for _, missing := range []func(){
-		func() { s.protSwitch = "" },
-		func() { s.protLimit = "" },
-		func() { s.protSoc = "" },
-	} {
-		missing()
-		require.ErrorIs(t, sc.site.SetPeakShaving(true), errProtMissing)
-		s.protSwitch, s.protLimit, s.protSoc = haProtSwitch, haProtLimit, haProtSoc
-	}
+		for name, entity := range map[string]*string{"switch": &s.protSwitch, "limit": &s.protLimit, "soc": &s.protSoc} {
+			before := *entity
+			*entity = ""
+			require.ErrorIs(t, sc.site.SetPeakShaving(true), errProtMissing, name)
+			*entity = before
+		}
 
-	require.NoError(t, sc.site.SetPeakShaving(true), "without the charge power")
-
-	// BYD needs the same three entities
-	require.NoError(t, sc.site.SetPeakShaving(false))
-	s.batteryType = batteryTypeBYD
-	s.protSwitch = ""
-	require.ErrorIs(t, sc.site.SetPeakShaving(true), errProtMissing)
+		require.NoError(t, sc.site.SetPeakShaving(true), "without the charge power")
+	})
 }
 
 // TestOmniErrorLogged verifies that a rejected write is logged once with the
@@ -1147,44 +1155,40 @@ func TestOmniErrorLogged(t *testing.T) {
 
 // TestOmniNoHysteresis verifies that the reserve has no soc band for the battery
 // type Marstek: evcc's state of the reserve changes exactly at the reserve, as
-// Omnibattery's threshold does. BYD keeps the 2 %.
+// Omnibattery's threshold does. BYD keeps the 2 % of the integration.
 func TestOmniNoHysteresis(t *testing.T) {
-	t.Run("marstek", func(t *testing.T) {
-		sc, _ := newOmni(t)
-		sc.site.peak().reserve = 20
+	type step struct {
+		soc    float64
+		active bool
+	}
 
-		sc.cycle(21, 3000, 0)
-		assert.False(t, sc.site.peakShavingActive())
+	for typ, steps := range map[string][]step{
+		batteryTypeMarstek: {{31, false}, {30, true}, {30.1, false}, {29, true}, {31, false}},
+		batteryTypeBYD: {
+			{31, false},  // in the band from above: free
+			{30, true},   // drops to the reserve
+			{31, true},   // within the band
+			{31.9, true}, // still inside
+			{32, false},  // band left: free again
+			{31, false},  // stays free above the reserve
+			{29.9, true}, // below again
+		},
+	} {
+		t.Run(typ, func(t *testing.T) {
+			sc, _ := newBattery(t, typ)
 
-		sc.cycle(19, 3000, 0)
-		assert.True(t, sc.site.peakShavingActive())
+			for _, st := range steps {
+				want := peak.DefaultFreeValue
+				if st.active {
+					want = 3000
+				}
 
-		sc.cycle(20.5, 3000, 0)
-		assert.False(t, sc.site.peakShavingActive(), "no band above the reserve")
-
-		// the threshold is the reserve without a margin
-		assert.Equal(t, 0.0, sc.site.peakHysteresis())
-	})
-
-	t.Run("byd", func(t *testing.T) {
-		sc, _ := newOmni(t)
-		s := sc.site.peak()
-		s.batteryType = batteryTypeBYD
-		s.reserve = 20
-
-		sc.cycle(21, 3000, 0)
-		assert.False(t, sc.site.peakShavingActive())
-
-		sc.cycle(19, 3000, 0)
-		assert.True(t, sc.site.peakShavingActive())
-
-		sc.cycle(21, 3000, 0)
-		assert.True(t, sc.site.peakShavingActive(), "in the band")
-
-		sc.cycle(22, 3000, 0)
-		assert.False(t, sc.site.peakShavingActive())
-		assert.Equal(t, peak.DefaultHysteresis, sc.site.peakHysteresis())
-	})
+				sc.cycle(st.soc, 8000, 0)
+				assert.Equal(t, st.active, sc.site.peakShavingActive(), "soc %.1f", st.soc)
+				assert.Equal(t, want, val(sc.peak), "setpoint, soc %.1f", st.soc)
+			}
+		})
+	}
 }
 
 // TestOmniNotAvailableKeepsHold verifies that nothing is written to an entity that
@@ -1194,13 +1198,14 @@ func TestOmniNoHysteresis(t *testing.T) {
 func TestOmniNotAvailableKeepsHold(t *testing.T) {
 	for _, state := range []string{"unavailable", "unknown"} {
 		t.Run("charge power "+state, func(t *testing.T) {
-			sc, ha := charging(t)
+			sc, ha := charging(t, batteryTypeMarstek)
 			ha.set(haChargeNum, state)
 
 			// the charge ends: the power cannot be read
 			for range 2 {
 				assert.False(t, sc.cycle(90, 1000, 0))
 				assert.Empty(t, ha.take(), "no call")
+				assert.Equal(t, api.BatteryNormal, sc.mode())
 			}
 
 			// back: released
@@ -1210,7 +1215,7 @@ func TestOmniNotAvailableKeepsHold(t *testing.T) {
 		})
 
 		t.Run("peak shaving switch "+state, func(t *testing.T) {
-			sc, ha := protecting(t)
+			sc, ha := protecting(t, batteryTypeMarstek)
 			ha.set(haProtSwitch, state)
 
 			require.NoError(t, sc.site.SetPeakShaving(false))
@@ -1224,33 +1229,15 @@ func TestOmniNotAvailableKeepsHold(t *testing.T) {
 
 		t.Run("number "+state, func(t *testing.T) {
 			sc, ha := newOmni(t)
-			ha.set(haDischargeNum, state)
+			ha.set(haChargeNum, state)
 
-			set, err := sc.site.numberSetter(haDischargeNum, true)
+			set, err := sc.site.numberSetter(haChargeNum, true)
 			require.NoError(t, err)
 
 			assert.ErrorIs(t, set(1000), api.ErrNotAvailable)
 			assert.Empty(t, ha.take(), "nothing written")
 		})
 	}
-}
-
-// TestOmniEntityNotLoaded verifies the start of Home Assistant, whose entities
-// are not available yet: the zero is not written to the charge power until it is back.
-func TestOmniEntityNotLoaded(t *testing.T) {
-	sc, ha := charging(t)
-	ha.set(haChargeNum, "unavailable")
-
-	assert.False(t, sc.cycle(90, 1000, 0))
-	assert.Empty(t, ha.take())
-	assert.Equal(t, api.BatteryNormal, sc.mode())
-	assert.False(t, sc.cycle(90, 1000, 0))
-	assert.Empty(t, ha.take())
-
-	ha.set(haChargeNum, "4000")
-
-	assert.False(t, sc.cycle(90, 1000, 0))
-	assert.Equal(t, []string{"set_value " + haChargeNum + " 0"}, ha.take())
 }
 
 // forget drops the entities from Home Assistant: it answers a read with 404
@@ -1268,7 +1255,7 @@ func (f *fakeHA) forget(entities ...string) {
 // nothing is left to write. It would otherwise block the hand back on stopping.
 func TestOmniReleaseEntityGone(t *testing.T) {
 	t.Run("stopping", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		ha.set(haProtLimit, "6700")
 		ha.forget(haChargeNum)
 
@@ -1277,7 +1264,7 @@ func TestOmniReleaseEntityGone(t *testing.T) {
 	})
 
 	t.Run("battery type changed", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		ha.forget(haChargeNum)
 
 		require.NoError(t, sc.site.SetPeakShavingBatteryType(batteryTypeBYD))

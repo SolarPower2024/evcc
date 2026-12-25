@@ -27,7 +27,7 @@ func shutdownBudget(t *testing.T, d time.Duration) {
 // cycle writes nothing any more afterwards.
 func TestPeakReleasedOnShutdown(t *testing.T) {
 	t.Run("marstek", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		ha.set(haProtLimit, "6700") // the window raised it, the peak limit is 5000
 
 		sc.site.releasePeakOnShutdown()
@@ -41,7 +41,7 @@ func TestPeakReleasedOnShutdown(t *testing.T) {
 	})
 
 	t.Run("byd", func(t *testing.T) {
-		sc, ha := bydCharging(t)
+		sc, ha := charging(t, batteryTypeBYD)
 
 		sc.site.releasePeakOnShutdown()
 		assert.Equal(t, []string{
@@ -83,7 +83,7 @@ func TestPeakShutdownRegisteredOnce(t *testing.T) {
 	registerShutdown = func(cb func()) { registered = append(registered, cb) }
 	t.Cleanup(func() { registerShutdown = prev })
 
-	sc, ha := charging(t)
+	sc, ha := charging(t, batteryTypeMarstek)
 	sc.site.restorePeakSettings()
 	sc.site.restorePeakSettings()
 
@@ -101,7 +101,7 @@ func TestPeakShutdownDoesNotBlock(t *testing.T) {
 	shutdownBudget(t, 100*time.Millisecond)
 
 	t.Run("no answer", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		h := hangHA(sc)
 		sc.site.peak().conn.Client.Timeout = time.Second // longer than the budget
 		h.hang.Store(true)
@@ -113,7 +113,7 @@ func TestPeakShutdownDoesNotBlock(t *testing.T) {
 	})
 
 	t.Run("without a charge power entity", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		require.NoError(t, sc.site.SetPeakShavingChargeEntity(""))
 		sc.cycle(20, 1000, 0)
 		ha.set(haProtLimit, "6700")
@@ -124,7 +124,7 @@ func TestPeakShutdownDoesNotBlock(t *testing.T) {
 	})
 
 	t.Run("the last 0 did not land", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		ha.fail["number/set_value"] = http.StatusBadRequest
 		sc.cycle(90, 1000, 0)
 		require.Equal(t, "4000", ha.get(haChargeNum))
@@ -136,7 +136,7 @@ func TestPeakShutdownDoesNotBlock(t *testing.T) {
 	})
 
 	t.Run("refused", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		ha.set(haProtLimit, "6700")
 		ha.fail["number/set_value"] = http.StatusBadRequest
 
@@ -173,7 +173,7 @@ func timedOut(t *testing.T, sc *scenario) {
 // function runs beside the cycle, which ends the refusals only at its end.
 func TestPeakReleasedAfterTimeout(t *testing.T) {
 	t.Run("marstek", func(t *testing.T) {
-		sc, ha := charging(t)
+		sc, ha := charging(t, batteryTypeMarstek)
 		timedOut(t, sc)
 
 		sc.site.releasePeakOnShutdown()
@@ -181,7 +181,7 @@ func TestPeakReleasedAfterTimeout(t *testing.T) {
 	})
 
 	t.Run("byd", func(t *testing.T) {
-		sc, ha := bydCharging(t)
+		sc, ha := charging(t, batteryTypeBYD)
 
 		timedOut(t, sc)
 

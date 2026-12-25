@@ -1,14 +1,12 @@
 package core
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/benbjohnson/clock"
+	"github.com/cenkalti/backoff/v4"
 	"github.com/evcc-io/evcc/api"
 	"github.com/evcc-io/evcc/core/peak"
 	"github.com/evcc-io/evcc/util"
@@ -18,91 +16,23 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-// readingsFunc returns the declaration of a method of Site in one of evcc's files
-func readingsFunc(t *testing.T, file, name string) *ast.FuncDecl {
-	t.Helper()
-
-	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", filepath.FromSlash(file)), nil, 0)
-	require.NoError(t, err)
-
-	for _, d := range f.Decls {
-		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == name && fd.Recv != nil && fd.Body != nil {
-			return fd
-		}
-	}
-
-	require.Failf(t, "function not found", "%s in %s", name, file)
-	return nil
-}
-
-// TestPeakGridHookReportsRead pins the hook in updateGridMeter: peak shaving gets
-// the grid power as read only if the power was read, which is set where evcc
-// takes the value over. Without it evcc keeps the old value for a meter that is
+// TestPeakGridHookReportsRead verifies the hook in updateGridMeter: peak shaving
+// learns whether the grid power was read. evcc keeps the old value for a meter that is
 // not available, and peak shaving would count it as a reading.
 func TestPeakGridHookReportsRead(t *testing.T) {
-	fd := readingsFunc(t, "core/site.go", "updateGridMeter")
+	var err error
+	m := api.NewMockMeter(gomock.NewController(t))
+	m.EXPECT().CurrentPower().DoAndReturn(func() (float64, error) { return 1000, err }).AnyTimes()
 
-	var (
-		hook     *ast.CallExpr
-		declared bool
-		assigned []*ast.AssignStmt
-		success  *ast.IfStmt // the branch taking the power over
-	)
+	site := &Site{
+		log:       util.NewLogger("test"),
+		gridMeter: config.NewStaticDevice(config.Named{Name: "grid"}, api.Meter(m)),
+	}
 
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.CallExpr:
-			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "setPeakGridEnergy" {
-				hook = n
-			}
-
-		case *ast.ValueSpec:
-			for _, id := range n.Names {
-				declared = declared || id.Name == "powerRead"
-			}
-
-		case *ast.AssignStmt:
-			for _, l := range n.Lhs {
-				if id, ok := l.(*ast.Ident); ok && id.Name == "powerRead" {
-					assigned = append(assigned, n)
-				}
-			}
-
-		case *ast.IfStmt:
-			// if res, err := ...CurrentPower...; err == nil {
-			if cond, ok := n.Cond.(*ast.BinaryExpr); ok && cond.Op == token.EQL && n.Init != nil {
-				if x, ok := cond.X.(*ast.Ident); ok && x.Name == "err" {
-					ast.Inspect(n.Init, func(m ast.Node) bool {
-						if id, ok := m.(*ast.Ident); ok && id.Name == "CurrentPower" {
-							success = n
-						}
-						return true
-					})
-				}
-			}
-		}
-
-		return true
-	})
-
-	require.NotNil(t, hook, "updateGridMeter no longer calls setPeakGridEnergy")
-	require.Len(t, hook.Args, 2, "setPeakGridEnergy takes the counter and whether the power was read")
-
-	arg, ok := hook.Args[1].(*ast.Ident)
-	require.True(t, ok && arg.Name == "powerRead", "the hook is not given powerRead")
-	assert.True(t, declared, "powerRead is not declared")
-
-	require.NotNil(t, success, "the branch reading the grid power moved")
-	require.Len(t, assigned, 1, "powerRead is set in one place only")
-
-	// set to true, and inside the branch taking the power over
-	rhs, ok := assigned[0].Rhs[0].(*ast.Ident)
-	assert.True(t, ok && rhs.Name == "true", "powerRead is not set to true")
-	assert.True(t, assigned[0].Pos() > success.Body.Pos() && assigned[0].End() < success.Body.End(),
-		"powerRead is set outside the branch that takes the power over")
-
-	// reported after the branch, not before it ran
-	assert.Greater(t, hook.Pos(), success.End(), "the hook runs before the power is read")
+	for _, err = range []error{nil, api.ErrNotAvailable, nil} {
+		require.NoError(t, site.updateGridMeter())
+		assert.Equal(t, err != nil, site.peak().read.gridUnread, "read error: %v", err)
+	}
 }
 
 // peakOutageSite sets up a scenario below the reserve on a mock clock, and
@@ -265,73 +195,6 @@ func readError(ok bool) error {
 	return api.ErrNotAvailable
 }
 
-// TestPeakMeterHookReportsRead pins the hook in collectMeters: it is given the
-// result of the power read right where evcc has it, before evcc turns a failed
-// read into 0 W without a mark, and for every meter.
-func TestPeakMeterHookReportsRead(t *testing.T) {
-	fd := readingsFunc(t, "core/site.go", "collectMeters")
-
-	// the read is in the function run for each meter
-	var body *ast.BlockStmt
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		if fl, ok := n.(*ast.FuncLit); ok && body == nil {
-			body = fl.Body
-		}
-		return body == nil
-	})
-	require.NotNil(t, body, "collectMeters no longer reads each meter in a function of its own")
-
-	callee := func(s ast.Stmt) string {
-		var e ast.Expr
-		switch s := s.(type) {
-		case *ast.ExprStmt:
-			e = s.X
-		case *ast.AssignStmt:
-			e = s.Rhs[0]
-		default:
-			return ""
-		}
-
-		if c, ok := e.(*ast.CallExpr); ok {
-			switch f := c.Fun.(type) {
-			case *ast.SelectorExpr:
-				return f.Sel.Name
-			case *ast.IndexListExpr:
-				if sel, ok := f.X.(*ast.SelectorExpr); ok {
-					return sel.Sel.Name
-				}
-			}
-		}
-		return ""
-	}
-
-	for i, s := range body.List {
-		if callee(s) != "RetryWithData" {
-			continue
-		}
-
-		// power, err := backoff.RetryWithData(meter.CurrentPower, ...)
-		read := s.(*ast.AssignStmt)
-		require.Len(t, read.Lhs, 2)
-		errName := read.Lhs[1].(*ast.Ident).Name
-
-		require.Less(t, i+1, len(body.List))
-		hook, ok := body.List[i+1].(*ast.ExprStmt)
-		require.True(t, ok && callee(hook) == "setPeakMeterRead", "setPeakMeterRead does not directly follow the power read")
-
-		args := hook.X.(*ast.CallExpr).Args
-		require.Len(t, args, 3)
-		for j, want := range []string{"key", "i", errName} {
-			id, ok := args[j].(*ast.Ident)
-			assert.True(t, ok && id.Name == want, "argument %d of setPeakMeterRead is not %s", j+1, want)
-		}
-
-		return
-	}
-
-	require.Fail(t, "the power read in collectMeters moved")
-}
-
 // TestPeakMeterHookRecordsBatteryReads: collectMeters tells peak shaving which
 // battery meters could not be read, and only those
 func TestPeakMeterHookRecordsBatteryReads(t *testing.T) {
@@ -344,15 +207,16 @@ func TestPeakMeterHookRecordsBatteryReads(t *testing.T) {
 	}
 
 	good, bad := meter(nil), meter(api.ErrNotAvailable)
+	failed := meter(backoff.Permanent(errors.New("timeout")))
 	site := &Site{log: util.NewLogger("test")}
 	s := site.peak()
 
-	site.collectMeters("battery", []config.Device[api.Meter]{good, bad})
-	assert.Equal(t, map[int]bool{0: false, 1: true}, s.read.batteryFailed)
+	site.collectMeters("battery", []config.Device[api.Meter]{good, bad, failed})
+	assert.Equal(t, map[int]bool{0: false, 1: true, 2: true}, s.read.batteryFailed)
 
-	// the next cycle reads both
-	site.collectMeters("battery", []config.Device[api.Meter]{good, good})
-	assert.Equal(t, map[int]bool{0: false, 1: false}, s.read.batteryFailed)
+	// the next cycle reads all
+	site.collectMeters("battery", []config.Device[api.Meter]{good, good, good})
+	assert.Equal(t, map[int]bool{0: false, 1: false, 2: false}, s.read.batteryFailed)
 
 	// other meters are not peak shaving's business
 	s.read.batteryFailed = nil

@@ -36,23 +36,18 @@ func drawAbove(sc *scenario) {
 // TestPeakWindowEvccWritesAllowed verifies the default: evcc measures the window
 // and writes the power still allowed in it, for both battery types
 func TestPeakWindowEvccWritesAllowed(t *testing.T) {
-	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
-		t.Run(typ, func(t *testing.T) {
-			sc, ha := newOmni(t)
-			if typ == batteryTypeBYD {
-				sc, ha = newByd(t)
-			}
-			assert.Equal(t, peakWindowEvcc, sc.site.GetPeakShavingWindowSource())
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := newBattery(t, typ)
+		assert.Equal(t, peakWindowEvcc, sc.site.GetPeakShavingWindowSource())
 
-			drawAbove(sc)
+		drawAbove(sc)
 
-			allowed := sc.site.peak().window.Allowed
-			require.Less(t, allowed, 4900.0)
-			limit, err := strconv.ParseFloat(ha.get(haProtLimit), 64)
-			require.NoError(t, err)
-			assert.Less(t, limit, 4900.0, "the allowed power of evcc's window")
-		})
-	}
+		allowed := sc.site.peak().window.Allowed
+		require.Less(t, allowed, 4900.0)
+		limit, err := strconv.ParseFloat(ha.get(haProtLimit), 64)
+		require.NoError(t, err)
+		assert.Less(t, limit, 4900.0, "the allowed power of evcc's window")
+	})
 }
 
 // TestPeakWindowHAWritesPeakLimit verifies that with the window measured in Home
@@ -60,28 +55,23 @@ func TestPeakWindowEvccWritesAllowed(t *testing.T) {
 // controller turns it into the allowed power itself, a second window would count
 // twice. evcc's own window goes on for everything else.
 func TestPeakWindowHAWritesPeakLimit(t *testing.T) {
-	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
-		t.Run(typ, func(t *testing.T) {
-			sc, ha := newOmni(t)
-			if typ == batteryTypeBYD {
-				sc, ha = newByd(t)
-			}
-			require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowHA))
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := newBattery(t, typ)
+		require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowHA))
 
-			drawAbove(sc)
+		drawAbove(sc)
 
-			assert.Equal(t, "5000", ha.get(haProtLimit))
-			assert.Equal(t, "on", ha.get(haProtSwitch))
-			assert.Less(t, sc.site.peak().window.Allowed, 4900.0, "evcc's window goes on")
+		assert.Equal(t, "5000", ha.get(haProtLimit))
+		assert.Equal(t, "on", ha.get(haProtSwitch))
+		assert.Less(t, sc.site.peak().window.Allowed, 4900.0, "evcc's window goes on")
 
-			// back to evcc: the allowed power again, written right away as it is lower
-			require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowEvcc))
-			sc.cycle(25, 8000, 0)
-			limit, err := strconv.ParseFloat(ha.get(haProtLimit), 64)
-			require.NoError(t, err)
-			assert.Less(t, limit, 4900.0)
-		})
-	}
+		// back to evcc: the allowed power again, written right away as it is lower
+		require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowEvcc))
+		sc.cycle(25, 8000, 0)
+		limit, err := strconv.ParseFloat(ha.get(haProtLimit), 64)
+		require.NoError(t, err)
+		assert.Less(t, limit, 4900.0)
+	})
 }
 
 // TestPeakWindowHAKeepAlive verifies that the sign of life of the battery type BYD
@@ -200,27 +190,22 @@ func TestPeakWindowSettings(t *testing.T) {
 // the peak limit is written exactly, also a small rise without demand, for both battery
 // types; evcc's own window keeps the rule
 func TestPeakWindowHAWritesExactly(t *testing.T) {
-	for _, typ := range []string{batteryTypeMarstek, batteryTypeBYD} {
-		t.Run(typ, func(t *testing.T) {
-			sc, ha := newOmni(t)
-			if typ == batteryTypeBYD {
-				sc, ha = newByd(t)
-			}
-			sc.site.lms().socChargeEnabled = false
-			require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowHA))
+	forBatteryTypes(t, func(t *testing.T, typ string) {
+		sc, ha := newBattery(t, typ)
+		sc.site.lms().socChargeEnabled = false
+		require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowHA))
 
-			sc.cycle(50, 1000, 0)
-			ha.take()
+		sc.cycle(50, 1000, 0)
+		ha.take()
 
-			ha.set(haProtLimit, "4900")
-			sc.cycle(50, 1000, 0)
-			assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+		ha.set(haProtLimit, "4900")
+		sc.cycle(50, 1000, 0)
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
 
-			// evcc's window: the small rise without demand stays unwritten
-			require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowEvcc))
-			ha.set(haProtLimit, "4900")
-			sc.cycle(50, 1000, 0)
-			assert.Empty(t, ha.take())
-		})
-	}
+		// evcc's window: the small rise without demand stays unwritten
+		require.NoError(t, sc.site.SetPeakShavingWindowSource(peakWindowEvcc))
+		ha.set(haProtLimit, "4900")
+		sc.cycle(50, 1000, 0)
+		assert.Empty(t, ha.take())
+	})
 }
