@@ -160,6 +160,8 @@ switch. The limit is the power the running clock-aligned window still allows, or
 the controller measures the window itself (*15-min-Messung*).
 
 - The peak limit is evcc's *Netzbezugsspitze*; once the month has a higher peak, the battery's limit is that.
+- A vehicle in fast mode lifts evcc's limit for the whole house, a heater does not. The loadpoint says so
+  while the mode is set, also when nothing charges (`FastPeakHint.vue`).
 - The limit is written at least once per quarter hour, also with peak shaving off: it is the sign of life
   for the controller.
 - evcc only hands back what it held (`peakShavingProtOwned`, stored at once), also when it stops.
@@ -173,7 +175,7 @@ The peak status dialog only displays (`peakStatus`).
 Files: `core/peak/` (window and setpoint, knows nothing about the site), `core/site_peakshaving.go`,
 `core/site_peak_*.go`, `core/site_ha_guard.go`, `core/metrics/grid_peak_custom.go`,
 `core/metrics/peak_completed_custom.go`, `core/metrics/peak_reset_custom.go`, `PeakShavingConfig.vue`,
-`PeakStatusModal.vue`, `peakStatus.ts`.
+`PeakStatusModal.vue`, `peakStatus.ts`, `FastPeakHint.vue`.
 
 ## 12. Battery profiles
 
@@ -382,7 +384,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `assets/js/views/Config.vue` | lm details, `LmConfigModals`, `EegCard`, *Debug* button | [8](#8-loads-and-events-in-the-dialog), [15](#15-energy-community-eeg), [21](#21-debug) |
 | `assets/js/components/BottomTabs/MoreMenu.vue` | `LoadManagement/MoreMenuItems.vue` | [1](#1-load-management-priorities) |
 | `assets/js/components/Config/LoadpointModal.vue` | `PhaseSwitchFields`, 3-phase labels, `chargerIsStages` | [4](#4-heater-in-stages), [9](#9-phase-switching-1p-currents-and-delays) |
-| `assets/js/components/Loadpoints/Loadpoint.vue`, `Mode.vue` | `chargerStages`, `fmtPowerEstimate` | [4](#4-heater-in-stages) |
+| `assets/js/components/Loadpoints/Loadpoint.vue`, `Mode.vue` | `chargerStages`, `fmtPowerEstimate`, `FastPeakHint` | [4](#4-heater-in-stages), [11](#11-peak-shaving) |
 | `assets/js/components/Site/Site.vue` | `measuredLoadpoints` | [4](#4-heater-in-stages) |
 | `assets/js/components/Config/DeviceTags.vue` | tag `stages` | [4](#4-heater-in-stages) |
 | `assets/js/components/Config/TariffModal.vue` | planner price hint, `fixed-netz`, `defaultPriceTemplate`, `priceTemplatesFor`, `lmGridFee` (`TestGridFeeTemplateChoice`) | [20](#20-split-grid-tariff), [23](#23-charge-planner-power) |

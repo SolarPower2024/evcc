@@ -2113,6 +2113,7 @@
       "storageLost": "Storage not reachable",
       "throttled": "{load} throttled {requested} → {allowed}"
     },
+    "fastPeakHint": "No peak limit: the month's peak may rise above {limit}.",
     "loads": "Loads · throttled from the bottom up",
     "protected": "Shed guard",
     "state": {

@@ -1,7 +1,8 @@
 package core
 
 // Custom extension: fast mode lifts evcc's grid import peak target only for a vehicle,
-// not for a heater or other integrated device (updateGridPeak).
+// not for a heater or other integrated device (updateGridPeak). The loadpoint shows a
+// hint by the same rule, see assets/js/components/Loadpoints/FastPeakHint.vue.
 
 import "github.com/evcc-io/evcc/api"
 

@@ -37,6 +37,9 @@
 			</div>
 		</div>
 
+		<!-- custom: fast mode lifts the peak limit -->
+		<FastPeakHint :mode="mode" :heating="heating" :integratedDevice="integratedDevice" />
+
 		<div
 			v-if="remoteDisabled"
 			class="alert alert-warning my-4 py-2"
@@ -114,6 +117,7 @@ import "@h2d2/shopicons/es/regular/lightning";
 import "@h2d2/shopicons/es/regular/adjust";
 import api from "@/api";
 import Mode from "./Mode.vue";
+import FastPeakHint from "./FastPeakHint.vue"; // custom
 import VehicleComponent from "../Vehicles/Vehicle.vue";
 import Phases from "./Phases.vue";
 import LabelAndValue from "../Helper/LabelAndValue.vue";
@@ -152,6 +156,7 @@ export default defineComponent({
 		LoadpointSettingsButton: SettingsButton,
 		LoadpointSessionInfo: SessionInfo,
 		VehicleIcon,
+		FastPeakHint, // custom
 	},
 	mixins: [formatter, collector],
 	props: {

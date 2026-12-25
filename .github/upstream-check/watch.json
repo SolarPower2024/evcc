@@ -41,7 +41,9 @@
         "core/peak/",
         "core/site_peakshaving.go",
         "core/site_peak_limit.go",
-        "core/site_peak_stats.go"
+        "core/site_peak_stats.go",
+        "core/site_peak_fast.go",
+        "assets/js/components/Loadpoints/FastPeakHint.vue"
       ],
       "keywords": [
         "peakShaving",

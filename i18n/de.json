@@ -2113,6 +2113,7 @@
       "storageLost": "Speicher nicht erreichbar",
       "throttled": "{load} gedrosselt {requested} → {allowed}"
     },
+    "fastPeakHint": "Ohne Spitzengrenze: Die Monatsspitze kann über {limit} steigen.",
     "loads": "Verbraucher · drosseln von unten nach oben",
     "protected": "Abwurfschutz",
     "state": {
