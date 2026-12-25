@@ -236,9 +236,10 @@ func (lp *Loadpoint) plannerActive() (active bool) {
 
 	goal, isSocBased := lp.GetPlanGoal()
 	maxPower := lp.PlanMaxPower()
+	planPower, _ := lp.PlanPower(maxPower) // custom: plan power, see core/loadpoint_planpower.go
 
 	lp.RLock()
-	estimatedDuration := lp.estimatedPlanDuration(goal, maxPower)
+	estimatedDuration := lp.estimatedPlanDuration(goal, planPower)
 	lp.RUnlock()
 	margin := planMargin(estimatedDuration)
 	requiredDuration := estimatedDuration + margin

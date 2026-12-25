@@ -66,6 +66,7 @@ var forkHooks = []struct {
 	{"core/loadpoint_effective.go", "Loadpoint.EffectiveMinPower", []string{"effectiveMinCurrentFor"}},
 	{"core/loadpoint_optimizer.go", "Loadpoint.optimizerSetpoint", []string{"effectiveMinCurrentFor"}},
 	{"core/loadpoint_plan.go", "Loadpoint.GetPlanRequiredDuration", []string{"PlanPower"}},
+	{"core/loadpoint_plan.go", "Loadpoint.plannerActive", []string{"PlanPower"}},
 	{"server/http_loadpoint_handler.go", "planHandler", []string{"planPowerOf", "planWithReason"}},
 	{"server/http_loadpoint_handler.go", "staticPlanPreviewHandler", []string{"planPowerOf", "planPreviewWithReason"}},
 	{"core/loadpoint_effective.go", "Loadpoint.effectiveMaxPower", []string{"effectiveMaxCurrentFor"}},
