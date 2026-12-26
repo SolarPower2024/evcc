@@ -62,6 +62,9 @@
 			<strong>{{ $t("config.gridcharge.chargePowerEffective") }}</strong>
 			{{ effectiveText }}
 		</p>
+		<p v-if="chargeTooLow" class="mb-1 text-danger" data-testid="gridcharge-power-low">
+			{{ $t("config.gridcharge.chargePowerLow", { min: minPowerText }) }}
+		</p>
 		<p class="small text-muted" data-testid="gridcharge-power-hint">
 			{{ $t("config.gridcharge.chargePowerHint") }}
 		</p>
@@ -80,7 +83,12 @@ import SaveFooter from "./SaveFooter.vue";
 import store from "@/store";
 import api from "@/api";
 import formatter from "@/mixins/formatter";
-import { gridChargeMode, gridChargeModeOptions } from "@/utils/gridChargeMode";
+import {
+	MIN_GRID_CHARGE_POWER,
+	chargePowerTooLow,
+	gridChargeMode,
+	gridChargeModeOptions,
+} from "@/utils/gridChargeMode";
 import { priceLimitIgnored } from "@/utils/optimizerAutomatic";
 
 // How the home battery charges from the grid: with a charge power entity evcc
@@ -125,6 +133,15 @@ export default {
 		},
 		chargeUnknown() {
 			return (store.state?.peakShavingChargePowerEffective ?? 0) <= 0;
+		},
+		chargeTooLow() {
+			return chargePowerTooLow(
+				this.dynamic,
+				store.state?.peakShavingChargePowerEffective ?? 0
+			);
+		},
+		minPowerText() {
+			return this.fmtW(MIN_GRID_CHARGE_POWER, this.POWER_UNIT.W);
 		},
 		effectiveText() {
 			if (this.chargeUnknown) {

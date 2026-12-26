@@ -394,7 +394,7 @@ func (site *Site) releaseGridCharge() {
 }
 
 // minGridChargePower is the smallest grid charge setpoint worth switching the
-// battery into charge mode for
+// battery into charge mode for, the ui has the same (gridChargeMode.ts)
 const minGridChargePower = 500.0
 
 // peakChargeMargin keeps the trimmed setpoint below the peak limit, as evcc's circuit

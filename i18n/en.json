@@ -662,6 +662,7 @@
     "gridcharge": {
       "chargePowerEffective": "Expected grid charge power:",
       "chargePowerHint": "Set it in the battery: “Grid charge power” (if offered), otherwise maximum charge and discharge power (both). The value must fit the main circuit (with meter) completely when charging starts and is the cap of the setpoint with an entity. Without a value, grid charging stays off with an entity or a meter on the main circuit.",
+      "chargePowerLow": "Below {min}, the battery never charges from the grid with an entity. Please set a higher value.",
       "chargePowerUnknown": "unknown",
       "description": "With a charge power entity, evcc keeps adjusting it below the peak limit, without one charging is only switched on and off. On a full main circuit the battery waits.",
       "entityHelp": "Receives the allowed charge power in W, 0 = don't charge, fitted to the entity's min, max and step. Empty = on/off.",

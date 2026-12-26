@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  chargePowerTooLow,
   gridChargeBlockedKey,
   gridChargeMode,
   gridChargeModeOptions,
@@ -79,6 +80,18 @@ describe("cards on the battery page", () => {
     expect(socStopAboveReserve(false, true, 10, 30)).toBe(false);
     expect(socStopAboveReserve(true, false, 10, 30)).toBe(false);
     expect(socStopAboveReserve(true, true, 0, 30)).toBe(false);
+  });
+});
+
+describe("chargePowerTooLow", () => {
+  test("below the smallest setpoint evcc writes to the entity", () => {
+    expect(chargePowerTooLow(true, 499)).toBe(true);
+    expect(chargePowerTooLow(true, 500)).toBe(false);
+    expect(chargePowerTooLow(true, 4000)).toBe(false);
+  });
+  test("without an entity any power charges, an unknown one has a text of its own", () => {
+    expect(chargePowerTooLow(false, 300)).toBe(false);
+    expect(chargePowerTooLow(true, 0)).toBe(false);
   });
 });
 

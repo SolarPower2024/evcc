@@ -145,7 +145,8 @@ On the battery page: *Netzladen nach SoC* charges from a start to a stop soc, *E
 a soc, right away or by a time in the cheapest slots before it. *Netzladen nach* (`both`, `soc`, `price`)
 chooses which cards show; choosing one ends the other. Every request passes the same gate: a running peak
 pauses it, then evcc's circuit check decides; the cards say why charging waits. Nothing acts before the
-first soc read, and a soc older than 5 minutes pauses soc-based and one-time charging.
+first soc read, and a soc older than 5 minutes pauses soc-based and one-time charging. With a charge power
+entity a grid charge power below 500 W never charges; the setting says so.
 
 Files: `core/site_lm.go`, `core/site_lm_once.go`, `core/site_lm_grid_mode.go`,
 `core/site_lm_grid_blocked.go`, `core/site_lm_soc_age.go`, `assets/js/utils/gridChargeMode.ts`,

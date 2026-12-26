@@ -54,6 +54,15 @@ export function socStopAboveReserve(
   return socEnabled && peakShaving && reserve > 0 && stop > reserve;
 }
 
+// the smallest grid charge setpoint in W, minGridChargePower in core/site_lm.go
+export const MIN_GRID_CHARGE_POWER = 500;
+
+// With a charge power entity evcc writes no setpoint below the minimum: a battery set to
+// charge with less never charges from the grid, the setting shows a note.
+export function chargePowerTooLow(entitySet: boolean, power: number): boolean {
+  return entitySet && power > 0 && power < MIN_GRID_CHARGE_POWER;
+}
+
 // Why grid charging is asked for and does not run, see core/site_lm_grid_blocked.go
 export type GridChargeBlockReason = "optimizer" | "soc" | "meter" | "peak" | "setup" | "circuit";
 
