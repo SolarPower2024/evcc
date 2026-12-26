@@ -58,6 +58,18 @@ func TestBydHoldRaisesThreshold(t *testing.T) {
 	assert.Zero(t, heldSoc(t))
 }
 
+// A threshold that cannot be read when the hold begins is not raised, the limit is written
+// all the same.
+func TestBydHoldThresholdUnreadableKeepsLimit(t *testing.T) {
+	sc, ha := bydHold(t)
+	ha.set(haProtSoc, "unavailable")
+
+	sc.cycle(50, 3000, 0)
+	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+	assert.Zero(t, heldSoc(t))
+	assert.Contains(t, sc.site.peak().writeErr, "peak shaving soc threshold")
+}
+
 // A changed reserve during the hold is what the end of the hold writes, as every
 // cycle with peak shaving on does.
 func TestBydHoldEndsWithCurrentReserve(t *testing.T) {

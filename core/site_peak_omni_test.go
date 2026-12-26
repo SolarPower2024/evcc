@@ -224,8 +224,8 @@ func mockClock(sc *scenario) *clock.Mock {
 // protOn are the calls turning Omnibattery's peak shaving on
 func protOn(soc, limit string) []string {
 	return []string{
-		"set_value " + haProtSoc + " " + soc,
 		"set_value " + haProtLimit + " " + limit,
+		"set_value " + haProtSoc + " " + soc,
 		"turn_on " + haProtSwitch,
 	}
 }
@@ -550,15 +550,15 @@ func TestOmniProtectionThreshold(t *testing.T) {
 	}
 }
 
-// TestOmniProtectionOrder verifies that threshold and limit are written before
-// the switch, each only after the one before landed
+// TestOmniProtectionOrder verifies that limit and threshold are written before the
+// switch, which waits until both landed
 func TestOmniProtectionOrder(t *testing.T) {
 	sc, ha := newOmni(t)
 
-	// the threshold fails: nothing else
+	// both fail: no switch
 	ha.fail["number/set_value"] = http.StatusInternalServerError
 	sc.cycle(25, 8000, 0)
-	assert.Equal(t, []string{"set_value " + haProtSoc + " 30"}, ha.take())
+	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000", "set_value " + haProtSoc + " 30"}, ha.take())
 	assert.False(t, sc.site.peak().protOwned)
 
 	// the next cycle starts again
@@ -572,6 +572,47 @@ func TestOmniProtectionOrder(t *testing.T) {
 	ha.fail["number/set_value"] = http.StatusInternalServerError
 	sc.cycle(25, 8000, 0)
 	assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+}
+
+// TestOmniThresholdFailureKeepsLimit verifies that a soc threshold entity that fails does not
+// keep the limit from the controller: it is the sign of life, without it the controller stops
+// covering peaks. The failure stays visible, and the switch is not turned on with an old threshold.
+func TestOmniThresholdFailureKeepsLimit(t *testing.T) {
+	failures := map[string]func(sc *scenario, ha *fakeHA){
+		"unavailable": func(_ *scenario, ha *fakeHA) { ha.set(haProtSoc, "unavailable") },
+		"no answer": func(sc *scenario, _ *fakeHA) {
+			h := hangHA(sc)
+			h.entity = haProtSoc
+			h.hang.Store(true)
+		},
+	}
+
+	for name, lose := range failures {
+		t.Run(name, func(t *testing.T) {
+			forBatteryTypes(t, func(t *testing.T, typ string) {
+				// running: the limit is written every quarter hour all the same
+				sc, ha := protecting(t, typ)
+				lose(sc, ha)
+
+				for range 3 {
+					mockClock(sc).Add(peak.Window)
+					sc.cycle(25, 5000, 0)
+					assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+				}
+				assert.Contains(t, sc.site.peak().writeErr, "peak shaving soc threshold")
+				assert.False(t, sc.site.peakStatusNow().StorageOk, "shown in the status")
+				assert.True(t, sc.site.peak().protOwned)
+
+				// starting: the switch waits for the threshold
+				sc, ha = newBattery(t, typ)
+				lose(sc, ha)
+
+				sc.cycle(25, 8000, 0)
+				assert.Equal(t, []string{"set_value " + haProtLimit + " 5000"}, ha.take())
+				assert.False(t, sc.site.peak().protOwned)
+			})
+		})
+	}
 }
 
 // TestOmniBelowReserveStaysAutomatic is the regression test for the failure of
@@ -778,7 +819,7 @@ func TestOmniProtectionLeavesSwitchWhenNotOwned(t *testing.T) {
 		ha.set(haProtSwitch, "on")
 
 		sc.cycle(25, 8000, 0)
-		assert.Equal(t, []string{"set_value " + haProtSoc + " 30", "set_value " + haProtLimit + " 5000"}, ha.take(), "no turn_on")
+		assert.Equal(t, []string{"set_value " + haProtLimit + " 5000", "set_value " + haProtSoc + " 30"}, ha.take(), "no turn_on")
 		assert.True(t, sc.site.peak().protOwned, "evcc drives it now")
 
 		require.NoError(t, sc.site.SetPeakShaving(false))

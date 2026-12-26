@@ -99,9 +99,9 @@ func TestPeakWindowSwitch(t *testing.T) {
 
 	sc.cycle(25, 8000, 0)
 	assert.Equal(t, []string{
-		"set_value " + haProtSoc + " 30",
 		"turn_on " + haWindowSwitch,
 		"set_value " + haProtLimit + " 5000",
+		"set_value " + haProtSoc + " 30",
 		"turn_on " + haProtSwitch,
 	}, ha.take())
 

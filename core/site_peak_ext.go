@@ -97,27 +97,17 @@ func (site *Site) applyOmniProtection() {
 		return
 	}
 
-	// the maximum while the optimizer holds, see site_peak_omni_hold.go
-	threshold, hold, ok := site.omniThreshold(threshold)
-	if !ok {
-		return
-	}
-
-	// threshold and limit first, so the peak shaving never starts with old values
-	set, _ := site.numberSetter(socEntity, true) // the connection is there, see entitiesSet
-	if !site.writeOutput("peak shaving soc threshold", "%", set, threshold) {
-		return
-	}
-	if !hold {
-		site.setHoldSoc(0)
-	}
 	conn, err := site.haConnection()
 	if !site.logWrite("peak shaving connect", "connect", err) {
 		return
 	}
 
+	// limit and threshold first, so the peak shaving never starts with old values. Neither waits
+	// for the other: the limit is the sign of life. It goes first, as a threshold that times out
+	// ends the calls of the cycle, see site_ha_guard.go
 	limit, basis, exact := site.extLimit(conn, peakLimit, allowed, running)
-	if !site.omniWriteLimit(conn, limitEntity, limit, basis, true, exact) {
+	limitOk := site.omniWriteLimit(conn, limitEntity, limit, basis, true, exact)
+	if !site.omniWriteThreshold(socEntity, threshold) || !limitOk {
 		return
 	}
 
@@ -136,6 +126,26 @@ func (site *Site) applyOmniProtection() {
 	// from here evcc drives it with its values, also a switch turned on by hand,
 	// so it turns it off afterwards rather than leaving its last limit in place
 	site.setProtOwned(true)
+}
+
+// omniWriteThreshold writes the soc threshold, the reserve or the maximum while the optimizer
+// holds (see site_peak_omni_hold.go), and reports whether it landed. Called with s.out held.
+func (site *Site) omniWriteThreshold(entity string, reserve float64) bool {
+	threshold, hold, ok := site.omniThreshold(reserve)
+	if !ok {
+		return false
+	}
+
+	set, _ := site.numberSetter(entity, true) // the connection is there, see entitiesSet
+	if !site.writeOutput("peak shaving soc threshold", "%", set, threshold) {
+		return false
+	}
+
+	if !hold {
+		site.setHoldSoc(0)
+	}
+
+	return true
 }
 
 // minOmniLimitRise is how much the allowed power has to rise above the limit in the entity

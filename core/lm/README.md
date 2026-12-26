@@ -162,8 +162,8 @@ the controller measures the window itself (*15-min-Messung*).
 - The peak limit is evcc's *Netzbezugsspitze*; once the month has a higher peak, the battery's limit is that.
 - A vehicle in fast mode lifts evcc's limit for the whole house, a heater does not. The loadpoint says so
   while the mode is set, also when nothing charges (`FastPeakHint.vue`).
-- The limit is written at least once per quarter hour, also with peak shaving off: it is the sign of life
-  for the controller.
+- The limit is written at least once per quarter hour, also with peak shaving off or a failing soc
+  threshold: it is the sign of life for the controller.
 - evcc only hands back what it held (`peakShavingProtOwned`, stored at once), also when it stops.
 - Below the reserve the battery stays in normal mode, else it would not even charge from pv.
 - Unreadable meters (missing, or standing still) for 2 minutes end the reserve and pause grid charging.

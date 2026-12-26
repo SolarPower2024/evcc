@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,13 +21,14 @@ import (
 type hangingHA struct {
 	base     http.RoundTripper
 	hang     atomic.Bool
+	entity   string // only reading this entity hangs, empty = every call
 	requests atomic.Int32
 }
 
 func (h *hangingHA) RoundTrip(req *http.Request) (*http.Response, error) {
 	h.requests.Add(1)
 
-	if h.hang.Load() {
+	if h.hang.Load() && (h.entity == "" || strings.HasSuffix(req.URL.Path, "/"+h.entity)) {
 		<-req.Context().Done()
 		return nil, req.Context().Err()
 	}
