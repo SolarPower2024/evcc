@@ -336,6 +336,18 @@ type noRatesTariff struct{ err error }
 func (t noRatesTariff) Rates() (api.Rates, error) { return nil, t.err }
 func (noRatesTariff) Type() api.TariffType        { return api.TariffTypePriceDynamic }
 
+// outdatedTariff is a price tariff whose rates still reach for a while after an outage
+type outdatedTariff struct {
+	price float64
+	reach time.Duration
+}
+
+func (t outdatedTariff) Rates() (api.Rates, error) {
+	now := time.Now()
+	return api.Rates{{Start: now.Add(-time.Minute), End: now.Add(t.reach), Value: t.price}}, api.ErrOutdated
+}
+func (outdatedTariff) Type() api.TariffType { return api.TariffTypePriceForecast }
+
 // A price tariff set as planner tariff is the optimizer's grid price, anything
 // else leaves the grid tariff.
 func TestLmOptimizerGridTariff(t *testing.T) {
@@ -364,6 +376,15 @@ func TestLmOptimizerGridTariff(t *testing.T) {
 		site.tariffs.Planner = noRatesTariff{err}
 		assert.Equal(t, 0.10, price(site), "planner without rates: grid")
 	}
+
+	site.tariffs.Planner = outdatedTariff{0.12, time.Hour}
+	assert.Equal(t, 0.10, price(site), "outdated planner rates end before the grid's: grid")
+
+	site.tariffs.Grid = outdatedTariff{0.10, 30 * time.Minute}
+	assert.Equal(t, 0.12, price(site), "outdated planner rates reach further than the grid's: planner")
+
+	site.tariffs.Grid = nil
+	assert.Equal(t, 0.12, price(site), "outdated planner rates without grid tariff: planner")
 
 	assert.Nil(t, (&Site{}).optimizerGridTariff())
 }
