@@ -198,8 +198,6 @@ export interface LmState {
   snowAutoOff?: boolean;
   /** An Open-Meteo solar forecast gives the location for the detection. */
   snowAutoAvailable?: boolean;
-  /** The gap after a restart is filled automatically, default on, see core/site_gapfill.go. */
-  gapFillAuto?: boolean;
   /** Soc-based grid charging of the home battery is enabled. */
   batterySocGridCharge?: boolean;
   /** Soc in % at or below which soc-based grid charging starts. */
@@ -331,24 +329,6 @@ export interface LogFileState {
   list: LogFileEntry[];
   /** Why the file is off, empty = none. */
   error?: string;
-}
-
-/** The energy of a group spread over a gap, see Konfiguration → System → Debug. */
-export interface GapEnergy {
-  group: string;
-  /** kWh, draw or production */
-  energy: number;
-  /** kWh, feed-in or discharge */
-  returnEnergy: number;
-}
-
-/** A gap of the statistics: missing quarter hours from start on, up to the catch-up slot. */
-export interface Gap {
-  /** RFC 3339 */
-  start: string;
-  /** Missing quarter hours. */
-  slots: number;
-  groups: GapEnergy[];
 }
 
 // Absences and trips of a vehicle, see core/lm/README.md (absences and trips)

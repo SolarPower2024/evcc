@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/benbjohnson/clock"
-	"github.com/evcc-io/evcc/core/keys"
 	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db"
 	"github.com/evcc-io/evcc/util"
@@ -45,14 +44,11 @@ func gapFillSite(t *testing.T) (*Site, *clock.Mock, *metrics.Collector) {
 	require.NoError(t, err)
 	require.True(t, col.Recovering())
 
-	site := &Site{
+	return &Site{
 		log:        util.NewLogger("test"),
 		valueChan:  make(chan util.Param, 16),
 		collectors: map[string]*metrics.Collector{"grid": col},
-	}
-	site.restoreGapFill()
-
-	return site, clk, col
+	}, clk, col
 }
 
 func gapFillCount(t *testing.T) (n int64) {
@@ -72,7 +68,6 @@ func gapFillRead(t *testing.T, col *metrics.Collector, draw float64) {
 // for the downtime before it, and not again
 func TestGapFillAfterRestart(t *testing.T) {
 	site, clk, col := gapFillSite(t)
-	assert.True(t, site.GetGapFillAuto(), "on by default")
 
 	// the first slot after the start is not complete: nothing is checked
 	gapFillRead(t, col, 8)
@@ -112,12 +107,12 @@ func TestGapFillAfterRestart(t *testing.T) {
 }
 
 // TestGapFillWaitsAtMostTwoSlots: a counter that does not write its slot holds the
-// fill back for one slot, then it runs with what is there
+// fill back for one slot, then it runs with what is there. The gap of the late
+// counter is filled once it has written.
 func TestGapFillWaitsAtMostTwoSlots(t *testing.T) {
 	site, clk, col := gapFillSite(t)
 	require.True(t, col.Recovering())
-	gapFillRead(t, col, 8)
-	site.updateGapFill(clk.Now()) // the first cycle
+	site.updateGapFill(clk.Now()) // the first cycle, the counter does not answer
 
 	clk.Set(gapFillTime(10, 15, 5))
 	site.updateGapFill(clk.Now())
@@ -125,46 +120,38 @@ func TestGapFillWaitsAtMostTwoSlots(t *testing.T) {
 
 	clk.Set(gapFillTime(10, 30, 5))
 	site.updateGapFill(clk.Now())
-	assert.True(t, site.gapFill().done, "two slots after the start it runs without the counter")
+	assert.True(t, site.gapFill().partial, "two slots after the start it runs without the counter")
+	assert.False(t, site.gapFill().done)
 	assert.EqualValues(t, 6, gapFillCount(t))
+
+	// the counter answers an hour after the start and writes the slot of 11:00
+	clk.Set(gapFillTime(11, 5, 0))
+	gapFillRead(t, col, 8)
+	site.updateGapFill(clk.Now())
+	assert.EqualValues(t, 6, gapFillCount(t))
+	clk.Set(gapFillTime(11, 15, 5))
+	gapFillRead(t, col, 9)
+	require.False(t, col.Recovering())
+	clk.Set(gapFillTime(11, 15, 35))
+	site.updateGapFill(clk.Now())
+	assert.True(t, site.gapFill().done)
+	assert.EqualValues(t, 6+1+8, gapFillCount(t), "09:00 to 10:45 are filled")
 }
 
-// TestGapFillSwitchOff: with the switch off nothing is written, the check is
-// still done
-func TestGapFillSwitchOff(t *testing.T) {
+// TestGapFillNextRestart: a gap that stayed open is filled after a later restart
+func TestGapFillNextRestart(t *testing.T) {
 	site, clk, col := gapFillSite(t)
-	require.NoError(t, site.SetGapFillAuto(false))
-	assert.False(t, site.GetGapFillAuto())
-
 	gapFillRead(t, col, 8)
 	clk.Set(gapFillTime(10, 15, 5))
 	gapFillRead(t, col, 9)
-	clk.Set(gapFillTime(10, 30, 5))
-	site.updateGapFill(clk.Now())
-	clk.Add(15 * time.Minute)
-	site.updateGapFill(clk.Now())
-	assert.EqualValues(t, 7, gapFillCount(t))
-}
+	require.EqualValues(t, 7, gapFillCount(t), "the catch-up slot, nothing filled")
 
-// TestGapFillRestore: the switch is on without a setting, a saved value comes back
-// and is published
-func TestGapFillRestore(t *testing.T) {
-	keepSettings(t)
-	noSettingsDB(t)
-
-	pub := make(chan util.Param, 4)
-	a := &Site{log: util.NewLogger("test"), valueChan: pub}
-	a.restoreGapFill()
-	assert.True(t, a.GetGapFillAuto())
-	assert.Equal(t, util.Param{Key: keys.GapFillAuto, Val: true}, <-pub)
-
-	require.NoError(t, a.SetGapFillAuto(false))
-	assert.Equal(t, util.Param{Key: keys.GapFillAuto, Val: false}, <-pub)
-
-	b := &Site{log: util.NewLogger("test"), valueChan: pub}
-	b.restoreGapFill()
-	assert.False(t, b.GetGapFillAuto())
-	assert.Equal(t, util.Param{Key: keys.GapFillAuto, Val: false}, <-pub)
+	next := &Site{log: site.log, valueChan: site.valueChan}
+	at := gapFillTime(10, 7, 0).AddDate(0, 0, 6)
+	next.updateGapFill(at)
+	next.updateGapFill(at.Add(15 * time.Minute))
+	assert.True(t, next.gapFill().done)
+	assert.EqualValues(t, 11, gapFillCount(t))
 }
 
 // TestGapFillRetries: a failing fill is tried again in the next slot, three times at

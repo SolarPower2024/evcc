@@ -146,7 +146,6 @@ func TestGapFillNoShapeNoNight(t *testing.T) {
 			plan, err := planGapFill(gapTime(10, 0, 0), gapTime(11, 0, 0))
 			require.NoError(t, err)
 			assert.Empty(t, plan.parts)
-			assert.Empty(t, plan.gaps)
 
 			written, err := FillGaps(gapTime(10, 0, 0), gapTime(11, 0, 0))
 			require.NoError(t, err)
@@ -389,14 +388,6 @@ func TestGapFillHome(t *testing.T) {
 	assert.InDelta(t, want, got[gapTime(10, 8, 45).Unix()], 1e-12)
 	assert.NotContains(t, got, gapTime(10, 8, 30).Unix())
 
-	require.Len(t, plan.gaps, 1)
-	groups := map[string]GapEnergy{}
-	for _, g := range plan.gaps[0].Groups {
-		groups[g.Group] = g
-	}
-	assert.InDelta(t, 3.0, groups[Grid].Energy, 1e-12)
-	assert.InDelta(t, 3*want, groups[Home].Energy, 1e-12)
-
 	written, err := FillGaps(gapTime(10, 0, 0), gapTime(11, 0, 0))
 	require.NoError(t, err)
 	assert.EqualValues(t, 4*3+3, written, "3 slots of 4 counters and 3 home slots")
@@ -446,9 +437,9 @@ func TestGapFillHomeNeedsAllCounters(t *testing.T) {
 	assert.Len(t, plan.home, 2)
 }
 
-// TestGapFillPreviewInternalCounters: the peak counter, forecast and temperature are
-// neither spread nor shown, nor are EEG counters without their parent
-func TestGapFillPreviewInternalCounters(t *testing.T) {
+// TestGapFillInternalCounters: the peak counter, forecast and temperature are not
+// spread, nor are EEG counters without their parent
+func TestGapFillInternalCounters(t *testing.T) {
 	gapDB(t)
 
 	for _, e := range [][3]string{{GridPeak, GridPeakName, ""}, {Meter, FeedInEeg, ""}, {Meter, ImportEeg, ""}, {Forecast, Forecast, ""}, {Temperature, Temperature, ""}} {
@@ -462,17 +453,16 @@ func TestGapFillPreviewInternalCounters(t *testing.T) {
 	require.NoError(t, persist(other, gapTime(10, 7, 45), 1, 0, nil, false))
 	require.NoError(t, persist(other, gapTime(10, 10, 0), 4, 0, nil, true))
 
-	sums, err := GapFillSummary(gapTime(10, 0, 0), gapTime(11, 0, 0))
+	plan, err := planGapFill(gapTime(10, 0, 0), gapTime(11, 0, 0))
 	require.NoError(t, err)
-	require.Len(t, sums, 1)
-	require.Len(t, sums[0].Groups, 1)
-	assert.Equal(t, Meter, sums[0].Groups[0].Group)
-	assert.InDelta(t, 4.0, sums[0].Groups[0].Energy, 1e-12, "only the heat pump counts")
+	assert.Empty(t, plan.eeg)
+	require.Len(t, plan.parts, 1, "only the heat pump counts")
+	assert.Equal(t, other.Id, plan.parts[0].meter)
 }
 
-// TestGapFillSummaryHomePerGap: two restarts are two gaps, each with its own home;
-// counters of one restart with different starts are one gap from the earliest start
-func TestGapFillSummaryHomePerGap(t *testing.T) {
+// TestGapFillHomePerGap: two restarts in one run each get their home, also where the
+// counters of one restart have different starts
+func TestGapFillHomePerGap(t *testing.T) {
 	gapDB(t)
 
 	grid, err := createEntity(Grid, Grid, Grid)
@@ -499,25 +489,18 @@ func TestGapFillSummaryHomePerGap(t *testing.T) {
 	require.NoError(t, persist(grid, gapTime(10, 12, 15), 2, 0, nil, true))
 	require.NoError(t, persist(pv, gapTime(10, 12, 15), 2, 0, nil, true))
 
-	sums, err := GapFillSummary(gapTime(10, 0, 0), gapTime(11, 0, 0))
+	plan, err := planGapFill(gapTime(10, 0, 0), gapTime(11, 0, 0))
 	require.NoError(t, err)
-	require.Len(t, sums, 2)
 
-	home := func(g Gap) float64 {
-		for _, e := range g.Groups {
-			if e.Group == Home {
-				return e.Energy
-			}
-		}
-		return -1
+	got := map[int64]float64{}
+	for _, h := range plan.home {
+		got[h.ts] = h.energy
 	}
-	assert.True(t, sums[0].Start.Equal(gapTime(10, 8, 0)))
-	assert.Equal(t, 2, sums[0].Slots, "from the earliest start of its counters")
-	assert.True(t, sums[1].Start.Equal(gapTime(10, 12, 0)))
-	assert.Equal(t, 1, sums[1].Slots)
-	// 3 slots of draw 1 and pv 1 each, 2 slots of draw 1 and pv 1 each
-	assert.InDelta(t, 6.0, home(sums[0]), 1e-12)
-	assert.InDelta(t, 4.0, home(sums[1]), 1e-12)
+	// every slot has draw 1 and pv 1
+	assert.Len(t, got, 5, "3 slots of the first restart, 2 of the second")
+	for _, ts := range []time.Time{gapTime(10, 8, 0), gapTime(10, 8, 15), gapTime(10, 8, 30), gapTime(10, 12, 0), gapTime(10, 12, 15)} {
+		assert.InDelta(t, 2.0, got[ts.Unix()], 1e-12, ts)
+	}
 }
 
 // TestGapFillHomeFloor: a negative balance is 0, and without draw or production
@@ -562,21 +545,6 @@ func TestGapFillApply(t *testing.T) {
 	require.NoError(t, db.Instance.Create(&flowDay{Day: gapTime(10, 0, 0).Unix(), Data: "{}"}).Error)
 	require.NoError(t, db.Instance.Create(&energySum{Start: gapTime(9, 0, 0).Unix(), Meter: grid.Id, Energy: 9}).Error)
 
-	sums, err := GapFillSummary(gapTime(10, 0, 0), gapTime(11, 0, 0))
-	require.NoError(t, err)
-	require.Len(t, sums, 1)
-	assert.True(t, sums[0].Start.Equal(gapTime(10, 8, 0)))
-	assert.Equal(t, 8, sums[0].Slots)
-	require.Len(t, sums[0].Groups, 1)
-	assert.Equal(t, Grid, sums[0].Groups[0].Group)
-	assert.InDelta(t, 4.0, sums[0].Groups[0].Energy, 1e-12)
-
-	// the summary changes nothing
-	assert.Len(t, gapSlotsOf(t, grid, gapTime(10, 0, 0), gapTime(11, 0, 0)), 2)
-	var n int64
-	require.NoError(t, db.Instance.Model(new(energySum)).Count(&n).Error)
-	assert.EqualValues(t, 2, n)
-
 	written, err := FillGaps(gapTime(10, 0, 0), gapTime(11, 0, 0))
 	require.NoError(t, err)
 	assert.EqualValues(t, 8, written)
@@ -595,27 +563,6 @@ func TestGapFillApply(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, written, "the gap is closed")
 	assert.Equal(t, before, gapSlotsOf(t, grid, gapTime(10, 0, 0), gapTime(11, 0, 0)))
-
-	sums, err = GapFillSummary(gapTime(10, 0, 0), gapTime(11, 0, 0))
-	require.NoError(t, err)
-	assert.Empty(t, sums)
-}
-
-// TestGapFillRange: an invalid range is an error
-func TestGapFillRange(t *testing.T) {
-	gapDB(t)
-
-	for name, r := range map[string][2]time.Time{
-		"zero":     {},
-		"reversed": {gapTime(11, 0, 0), gapTime(10, 0, 0)},
-		"empty":    {gapTime(10, 0, 0), gapTime(10, 0, 0)},
-		"too long": {gapTime(1, 0, 0), gapTime(1, 0, 0).AddDate(0, 0, 400)},
-	} {
-		_, err := GapFillSummary(r[0], r[1])
-		assert.ErrorIs(t, err, ErrGapRange, name)
-		_, err = FillGaps(r[0], r[1])
-		assert.ErrorIs(t, err, ErrGapRange, name)
-	}
 }
 
 // TestGapFillNotInProfileAndPeak: the load profile and the monthly peak do not see

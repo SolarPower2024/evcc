@@ -135,29 +135,6 @@ func TestGapFillEegKeepsPrice(t *testing.T) {
 	assert.Nil(t, row.Battery)
 }
 
-// TestGapFillEegPreview: a gap of the EEG counters alone is in the preview, the page
-// offers to fill only what it shows
-func TestGapFillEegPreview(t *testing.T) {
-	eegGap(t)
-	from, to := gapTime(10, 0, 0), gapTime(11, 0, 0)
-
-	plan, err := planGapFill(from, to)
-	require.NoError(t, err)
-	plan.eeg = nil
-	_, err = plan.apply()
-	require.NoError(t, err)
-
-	gaps, err := GapFillSummary(from, to)
-	require.NoError(t, err)
-	require.Len(t, gaps, 1)
-	assert.Equal(t, 8, gaps[0].Slots)
-	require.Len(t, gaps[0].Groups, 1)
-	g := gaps[0].Groups[0]
-	assert.Equal(t, gapGroupEeg, g.Group)
-	assert.InDelta(t, 3, g.Energy, 1e-9)
-	assert.InDelta(t, 6, g.ReturnEnergy, 1e-9)
-}
-
 // TestGapFillEegWaitsForAllPV: the import waits for every pv counter that had values
 // before the gap, half the pv would give it a wrong shape for good
 func TestGapFillEegWaitsForAllPV(t *testing.T) {

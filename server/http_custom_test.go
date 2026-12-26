@@ -164,7 +164,6 @@ var customRouteSamples = map[string]string{
 	"logfiledownload":               "/logfile/files/evcc-2026-10-05.log",
 	"snowcover":                     "/snowcover/true",
 	"snowauto":                      "/snowauto/false",
-	"gapfillauto":                   "/gapfillauto/true",
 	"peakshaving":                   "/peakshaving/false",
 	"peakshavinglimit":              "/peakshavinglimit/7000",
 	"peakshavingreserve":            "/peakshavingreserve/40",
@@ -241,7 +240,6 @@ func TestCustomRoutesMatch(t *testing.T) {
 	// the detection is on by default: the route turned it off
 	// (the snow switch is not checked, see core: TestSnowAutoHandOff)
 	assert.False(t, site.GetSnowAuto())
-	assert.True(t, site.GetGapFillAuto())
 }
 
 // TestPeakMarstekRoutes: the battery type takes byd and marstek only, the entities
@@ -291,9 +289,9 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-// TestCustomRoutesAuth sends every route of the fork through evcc's real router: the
-// routes below api/db need the admin password, those of openCustomRoutes nothing, all
-// others a login or the api key. Without authentication set, only the open ones pass.
+// TestCustomRoutesAuth sends every route of the fork through evcc's real router: those
+// of openCustomRoutes need nothing, all others a login or the api key. Without
+// authentication set, only the open ones pass.
 func TestCustomRoutesAuth(t *testing.T) {
 	// a name left in the list would let a later route of that name pass unnoticed
 	assert.ElementsMatch(t, openCustomRoutes, slices.Collect(maps.Keys(customOperateRoutes(core.NewSite()))))
@@ -310,19 +308,18 @@ func TestCustomRoutesAuth(t *testing.T) {
 	t.Cleanup(func() { customAuth.Store(nil) })
 
 	for _, tc := range []struct {
-		name             string
-		auth             auth.Auth
-		header           http.Header
-		config, database bool // passes
+		name   string
+		auth   auth.Auth
+		header http.Header
+		config bool // passes
 	}{
-		{"without login", enabled, nil, false, false},
-		{"wrong key", enabled, http.Header{"Authorization": {"Bearer wrong"}}, false, false},
-		{"session", enabled, http.Header{"Cookie": {session}}, true, false},
-		{"session and password", enabled, http.Header{"Cookie": {session}, "X-Admin-Password": {pw}}, true, true},
-		{"api key", enabled, http.Header{"Authorization": {"Bearer " + key}}, true, true},
-		{"authentication disabled", fakeAuth{mode: auth.Disabled}, nil, true, true},
-		{"locked", fakeAuth{mode: auth.Locked, apiKey: key}, http.Header{"Authorization": {"Bearer " + key}}, false, false},
-		{"no authentication set", nil, http.Header{"Authorization": {"Bearer " + key}}, false, false},
+		{"without login", enabled, nil, false},
+		{"wrong key", enabled, http.Header{"Authorization": {"Bearer wrong"}}, false},
+		{"session", enabled, http.Header{"Cookie": {session}}, true},
+		{"api key", enabled, http.Header{"Authorization": {"Bearer " + key}}, true},
+		{"authentication disabled", fakeAuth{mode: auth.Disabled}, nil, true},
+		{"locked", fakeAuth{mode: auth.Locked, apiKey: key}, http.Header{"Authorization": {"Bearer " + key}}, false},
+		{"no authentication set", nil, http.Header{"Authorization": {"Bearer " + key}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			site := core.NewSite()
@@ -344,12 +341,6 @@ func TestCustomRoutesAuth(t *testing.T) {
 			for name, rt := range customSiteRoutes(t, site) {
 				open := slices.Contains(openCustomRoutes, name)
 				assert.Equal(t, open || tc.config, passes(rt.Method, customRouteSamples[name]), name)
-			}
-
-			if tc.auth != nil {
-				for name, rt := range customDbRoutes() {
-					assert.Equal(t, tc.database, passes(rt.Method, "/db"+rt.Pattern), name)
-				}
 			}
 		})
 	}

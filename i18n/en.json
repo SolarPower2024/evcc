@@ -766,26 +766,6 @@
       "confirm": "Really do this?",
       "description": "Corrections for faulty readings and tests.",
       "done": "Done.",
-      "gapFill": {
-        "action": "Calculate",
-        "auto": "Automatically after a restart",
-        "check": "Check",
-        "description": "Spreads the energy a restart booked into one quarter hour over the missing quarter hours before it; home from the balance. Cannot be undone. Download a backup first.",
-        "from": "From",
-        "group": {
-          "battery": "Battery (charge / discharge)",
-          "consumer": "Consumers",
-          "eeg": "Energy community (draw / feed-in)",
-          "grid": "Grid (draw / feed-in)",
-          "home": "Home",
-          "loadpoint": "Loadpoints",
-          "meter": "Meters",
-          "pv": "PV"
-        },
-        "none": "No gaps in this range.",
-        "title": "Calculate gaps",
-        "to": "To"
-      },
       "peakReset": {
         "action": "Reset",
         "description": "Past quarter hours no longer count, the limit is back at {limit}. The grid operator still bills the real peak.",

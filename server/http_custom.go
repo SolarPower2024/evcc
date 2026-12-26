@@ -167,9 +167,6 @@ func customConfigRoutes(site site.API) map[string]route {
 		"logfileset":      {"POST", "/logfile", bodyHandler(4<<10, setLogFile)},
 		"logfiledownload": {"GET", "/logfile/files/{name}", logFileDownloadHandler},
 
-		// statistics gap after a restart, see core/site_gapfill.go
-		"gapfillauto": {"POST", "/gapfillauto/{value:[01truefalse]+}", boolHandler(site.SetGapFillAuto, site.GetGapFillAuto)},
-
 		// peak shaving, see core/site_peakshaving.go
 		"peakshavinglimit":              {"POST", "/peakshavinglimit/{value:[0-9.]+}", floatHandler(site.SetPeakShavingLimit, site.GetPeakShavingLimit)},
 		"peakshavingbatterytype":        {"POST", "/peakshavingbatterytype/{value:byd|marstek}", stringHandler(site.SetPeakShavingBatteryType, site.GetPeakShavingBatteryType)},

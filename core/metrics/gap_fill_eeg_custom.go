@@ -13,10 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// gapGroupEeg is the group of the EEG counters in the preview: import, and export as
-// the return energy
-const gapGroupEeg = "eeg"
-
 // eegFromParent plans the gaps of the EEG counters with the shape of their parent
 // after its own spread: the export, or the pv energy that was not exported. A gap
 // the parent has no value for in some slot stays.

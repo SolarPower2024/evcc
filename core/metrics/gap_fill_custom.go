@@ -5,7 +5,7 @@ package metrics
 // first slot (recovered, see collector.go) and leaves the slots before it empty.
 // Here that energy is spread over the missing slots by the shape of the day
 // before, and the home consumption of the gap is worked out from the balance.
-// Runs once after a restart (core/site_gapfill.go) and from the debug page.
+// Runs once after a restart (core/site_gapfill.go).
 // Only missing slots are written, a second run changes nothing.
 // Why: wiki fork/gap-fill.md, „Statistik-Lücken auffüllen“.
 
@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/evcc-io/evcc/db"
@@ -23,8 +22,6 @@ import (
 const (
 	// gapMaxDays is the longest gap that is filled
 	gapMaxDays = 7
-	// gapMaxRange is the longest range of one call
-	gapMaxRange = 366 * 24 * time.Hour
 	// gapRefDays is how many days further back a missing slot of the shape is looked for
 	gapRefDays = 7
 	// gapBalanceDays is how many days before a gap a counter counts as one that has values
@@ -36,29 +33,11 @@ const (
 // gapMaxSlots is the longest gap that is filled, in slots
 var gapMaxSlots = gapMaxDays * daySeconds / slotSeconds
 
-// gapInternal are the groups that are no counters of the user's: not spread, not shown
+// gapInternal are the groups that are no counters of the user's: not spread
 var gapInternal = []string{Temperature, Forecast, Home, GridPeak}
-
-// ErrGapRange is returned for a range that cannot be taken
-var ErrGapRange = errors.New("invalid range")
 
 // ErrGapChanged is returned when a slot of a gap was written between plan and write
 var ErrGapChanged = errors.New("statistics changed meanwhile, try again")
-
-// GapEnergy is the energy of a group spread over a gap, in kWh
-type GapEnergy struct {
-	Group        string  `json:"group"`
-	Energy       float64 `json:"energy"`
-	ReturnEnergy float64 `json:"returnEnergy"`
-}
-
-// Gap is a gap of the statistics: Slots missing slots from Start on, up to the
-// catch-up slot
-type Gap struct {
-	Start  time.Time   `json:"start"`
-	Slots  int         `json:"slots"`
-	Groups []GapEnergy `json:"groups"`
-}
 
 // gapFound is the gap of one counter before its catch-up slot
 type gapFound struct {
@@ -90,23 +69,8 @@ type gapHome struct {
 type gapPlan struct {
 	parts   []gapPart
 	home    []gapHome
-	eeg     []gapPart // the EEG counters, see gap_fill_eeg_custom.go
-	gaps    []Gap
+	eeg     []gapPart      // the EEG counters, see gap_fill_eeg_custom.go
 	skipped map[int64]bool // slots of the gaps left out, the catch-up slot included
-}
-
-// gapRange checks the range of the gap functions
-func gapRange(from, to time.Time) error {
-	if from.IsZero() || to.IsZero() {
-		return fmt.Errorf("%w: missing from/to", ErrGapRange)
-	}
-	if !to.After(from) {
-		return fmt.Errorf("%w: 'to' must be after 'from'", ErrGapRange)
-	}
-	if to.Sub(from) > gapMaxRange {
-		return fmt.Errorf("%w: at most 366 days", ErrGapRange)
-	}
-	return nil
 }
 
 // gapRow is a stored slot of a group
@@ -286,8 +250,6 @@ func planGapFill(from, to time.Time) (gapPlan, error) {
 		return plan, err
 	}
 
-	plan.summarize()
-
 	return plan, nil
 }
 
@@ -425,93 +387,9 @@ func (p *gapPlan) homeFromBalance() error {
 	return nil
 }
 
-// summarize lists the gaps with the energy of each group: one per catch-up slot,
-// from the earliest start of its counters
-func (p *gapPlan) summarize() {
-	idx := make(map[int64]int)
-	end := make(map[int]int64)
-
-	for _, part := range slices.Concat(p.parts, p.eeg) {
-		i, ok := idx[part.recovered]
-		if !ok {
-			i = len(p.gaps)
-			idx[part.recovered] = i
-			end[i] = part.recovered
-			p.gaps = append(p.gaps, Gap{Start: time.Unix(part.start, 0), Slots: part.slots})
-		}
-		if g := &p.gaps[i]; part.start < g.Start.Unix() {
-			g.Start, g.Slots = time.Unix(part.start, 0), int((part.recovered-part.start)/slotSeconds)
-		}
-
-		var e, re float64
-		for j := range part.energy {
-			e += part.energy[j]
-			re += part.returnE[j]
-		}
-		switch part.name {
-		case ImportEeg:
-			p.gaps[i].addGroup(gapGroupEeg, e, 0)
-		case FeedInEeg:
-			p.gaps[i].addGroup(gapGroupEeg, 0, e)
-		default:
-			p.gaps[i].addGroup(part.group, e, re)
-		}
-	}
-
-	// the home belongs to the gap of the next catch-up slot at or after its slot
-	for _, h := range p.home {
-		best := -1
-		for i, g := range p.gaps {
-			if h.ts >= g.Start.Unix() && h.ts <= end[i] && (best < 0 || end[i] < end[best]) {
-				best = i
-			}
-		}
-		if best >= 0 {
-			p.gaps[best].addGroup(Home, h.energy, 0)
-		}
-	}
-
-	slices.SortFunc(p.gaps, func(a, b Gap) int { return a.Start.Compare(b.Start) })
-	for i := range p.gaps {
-		slices.SortFunc(p.gaps[i].Groups, func(a, b GapEnergy) int { return strings.Compare(a.Group, b.Group) })
-	}
-}
-
-func (g *Gap) addGroup(group string, energy, returnEnergy float64) {
-	for i := range g.Groups {
-		if g.Groups[i].Group == group {
-			g.Groups[i].Energy += energy
-			g.Groups[i].ReturnEnergy += returnEnergy
-			return
-		}
-	}
-	g.Groups = append(g.Groups, GapEnergy{group, energy, returnEnergy})
-}
-
-// GapFillSummary returns the gaps before the catch-up slots in [from,to) with the
-// energy spread over each. Nothing changes.
-func GapFillSummary(from, to time.Time) ([]Gap, error) {
-	if err := gapRange(from, to); err != nil {
-		return nil, err
-	}
-
-	plan, err := planGapFill(from, to)
-	if err != nil {
-		return nil, err
-	}
-	if plan.gaps == nil {
-		return []Gap{}, nil
-	}
-	return plan.gaps, nil
-}
-
 // FillGaps fills the gaps before the catch-up slots in [from,to). It returns the
 // number of slots written.
 func FillGaps(from, to time.Time) (int64, error) {
-	if err := gapRange(from, to); err != nil {
-		return 0, err
-	}
-
 	plan, err := planGapFill(from, to)
 	if err != nil {
 		return 0, err

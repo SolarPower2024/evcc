@@ -766,26 +766,6 @@
       "confirm": "Wirklich ausführen?",
       "description": "Korrekturen für Fehlmessungen und Tests.",
       "done": "Erledigt.",
-      "gapFill": {
-        "action": "Berechnen",
-        "auto": "Nach Neustart automatisch",
-        "check": "Prüfen",
-        "description": "Verteilt die Energie, die ein Neustart in eine Viertelstunde gebucht hat, auf die fehlenden Viertelstunden davor; Haus aus der Bilanz. Nicht umkehrbar. Vorher eine Sicherung herunterladen.",
-        "from": "Von",
-        "group": {
-          "battery": "Batterie (Laden / Entladen)",
-          "consumer": "Verbraucher",
-          "eeg": "EEG (Bezug / Einspeisung)",
-          "grid": "Netz (Bezug / Einspeisung)",
-          "home": "Haus",
-          "loadpoint": "Ladepunkte",
-          "meter": "Zähler",
-          "pv": "PV"
-        },
-        "none": "Keine Lücken im Zeitraum.",
-        "title": "Lücken berechnen",
-        "to": "Bis"
-      },
       "peakReset": {
         "action": "Zurücksetzen",
         "description": "Bisherige Viertelstunden zählen nicht mehr, das Limit gilt wieder ab {limit}. Der Netzbetreiber verrechnet die echte Spitze.",

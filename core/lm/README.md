@@ -279,10 +279,9 @@ Files: `templates/definition/tariff/fixed-netz.yaml`, `assets/js/utils/lmGridTar
 
 ## 21. Debug
 
-*Konfiguration → System → Debug* holds corrections for faulty readings: reset the month's peak, fill gaps
-([24](#24-statistics-gaps)), snow by hand ([19](#19-snow-on-pv)). Resetting the peak only moves the start of the
-peak search; measurements and statistics stay, and the grid operator still bills the real peak. Two evcc
-warnings are left out where they do not apply (`core/loadpoint_pollwarn.go`, [4](#4-heater-in-stages)).
+*Konfiguration → System → Debug* holds corrections for faulty readings: reset the month's peak, snow by hand
+([19](#19-snow-on-pv)). Resetting the peak only moves the start of the peak search; measurements and statistics
+stay, and the grid operator still bills the real peak. Two evcc warnings are left out where they do not apply (`core/loadpoint_pollwarn.go`, [4](#4-heater-in-stages)).
 
 Files: `DebugModal.vue`, `core/site_peak_reset.go`, `core/loadpoint_pollwarn.go`.
 
@@ -302,10 +301,11 @@ Files: `core/site_planpower.go`, `core/loadpoint_planpower.go`, `server/http_loa
 After an outage evcc writes the energy of the whole downtime into the first slot after it. The fork spreads it
 over the missing slots (up to 7 days) in the shape of the day before; the sum stays the same. The slots stay
 marked `recovered`, so load profile, battery identification and monthly peak ignore them. Only missing slots
-are written, a second run changes nothing. It runs once after a restart (`gapFillAuto`) and by hand under *Debug*.
+are written, a second run changes nothing. It runs after every restart, without a setting, once
+more for a counter that answers late, and also takes gaps of the last 7 days that are still open.
 
 Files: `core/site_gapfill.go`, `core/metrics/gap_fill_custom.go`, `core/metrics/gap_fill_eeg_custom.go`,
-`core/metrics/collector_gap_custom.go`, `server/http_custom_db.go`, `assets/js/utils/debugGapFill.ts`.
+`core/metrics/collector_gap_custom.go`.
 
 ## 25. Absences and trips
 
@@ -376,7 +376,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | `cmd/root.go` | `logfile.Flush()` in `runRoot`, `forkUpdateCheck()` | [18](#18-log-file) |
 | `templates/definition/charger/homeassistant-switch.yaml` | `ratedpower` parameter | [3](#3-switch-devices) |
 | `server/http_config_helper.go` | `customTestResults` in `testInstance` | [4](#4-heater-in-stages) |
-| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth`, `addCustomDbRoutes` (`TestLogFileRoutes`, `TestGapFillRoutes`) | [Rules](#rules), [18](#18-log-file), [24](#24-statistics-gaps) |
+| `server/http.go` | `addCustomSiteRoutes`, `noCompressLogFiles`, `setCustomAuth` (`TestLogFileRoutes`) | [Rules](#rules), [18](#18-log-file) |
 | `assets/js/views/App.vue` | `LoadManagement/GlobalModals.vue` | [8](#8-loads-and-events-in-the-dialog) |
 | `assets/js/views/Battery.vue` | battery cards, profile selection, `priceCardVisible`, `socCardShown`, `chargeSupported` (`gridChargeMode.test.ts`) | [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [12](#12-battery-profiles) |
 | `assets/js/views/Log.vue` | `LogFile/LogFile.vue` | [18](#18-log-file) |

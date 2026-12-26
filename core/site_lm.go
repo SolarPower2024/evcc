@@ -111,7 +111,6 @@ func (site *Site) restoreCustom() {
 	site.restoreBatteryPrice()
 	logfile.Restore()
 	site.restoreSnowCover()
-	site.restoreGapFill()
 	site.restoreChartColors()
 	site.restoreTrips()
 }

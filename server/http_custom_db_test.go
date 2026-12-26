@@ -1,100 +1,14 @@
 package server
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
-	"time"
 
-	"github.com/evcc-io/evcc/core/metrics"
 	"github.com/evcc-io/evcc/db"
-	"github.com/evcc-io/evcc/util/auth"
-	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// TestAddCustomDbRoutesInPlace: the hook sits in the same block as ensureDbAuth,
-// so the routes are behind the protected group
-func TestAddCustomDbRoutesInPlace(t *testing.T) {
-	f, err := parser.ParseFile(token.NewFileSet(), "http.go", nil, 0)
-	require.NoError(t, err)
-
-	calls := func(b *ast.BlockStmt, name string) bool {
-		var found bool
-		for _, st := range b.List {
-			ast.Inspect(st, func(n ast.Node) bool {
-				if _, ok := n.(*ast.BlockStmt); ok {
-					return false
-				}
-				if id, ok := n.(*ast.Ident); ok && id.Name == name {
-					found = true
-				}
-				return true
-			})
-		}
-		return found
-	}
-
-	var guarded, hooked int
-	ast.Inspect(f, func(n ast.Node) bool {
-		if b, ok := n.(*ast.BlockStmt); ok && calls(b, "addCustomDbRoutes") {
-			hooked++
-			if calls(b, "ensureDbAuth") {
-				guarded++
-			}
-		}
-		return true
-	})
-
-	assert.Equal(t, 1, hooked, "addCustomDbRoutes must be called once")
-	assert.Equal(t, 1, guarded, "addCustomDbRoutes must sit in the block of ensureDbAuth")
-}
-
-// TestCustomDbRoutesNoCollision: the routes are added, none is left out
-func TestCustomDbRoutesNoCollision(t *testing.T) {
-	routes := map[string]route{
-		"deletetariffs": {"DELETE", "/metrics/tariffs", deleteTariffsHandler},
-	}
-	addCustomDbRoutes(routes)
-
-	for name := range customDbRoutes() {
-		assert.Contains(t, routes, name)
-	}
-	assert.Len(t, routes, 1+len(customDbRoutes()))
-}
-
-// TestGapFillRoutesDatabaseError: a failing database is a 500, an invalid range a 400
-func TestGapFillRoutesDatabaseError(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, metrics.SetupSchema())
-
-	r := mux.NewRouter()
-	for _, rt := range customDbRoutes() {
-		r.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
-
-	base := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
-	call := func(method string, from, to time.Time) int {
-		q := url.Values{"from": {from.Format(time.RFC3339)}, "to": {to.Format(time.RFC3339)}}
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(method, "/metrics/gapfill?"+q.Encode(), nil))
-		return w.Code
-	}
-
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		assert.Equal(t, http.StatusBadRequest, call(method, base.Add(time.Hour), base), method+" invalid range")
-	}
-
-	require.NoError(t, db.Instance.Migrator().DropTable("meters"))
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		assert.Equal(t, http.StatusInternalServerError, call(method, base, base.AddDate(0, 0, 1)), method+" database error")
-	}
-}
 
 // a failing query of the summary is a 500, a bad parameter a 400
 func TestEegSummaryRouteStatus(t *testing.T) {
@@ -129,79 +43,4 @@ func TestGridChargeRouteStatus(t *testing.T) {
 	// no energy tables: the query fails
 	require.NoError(t, db.Instance.Exec("DROP TABLE IF EXISTS meters").Error)
 	assert.Equal(t, http.StatusInternalServerError, get("aggregate=day"))
-}
-
-// TestGapFillRoutes: the preview lists the gap and its energy without changing
-// anything, the POST fills it, both need the admin password, a range that cannot
-// be taken is a 400
-func TestGapFillRoutes(t *testing.T) {
-	require.NoError(t, db.NewInstance("sqlite", ":memory:"))
-	require.NoError(t, metrics.SetupSchema())
-
-	_, err := metrics.NewCollector(metrics.Grid, "grid", "grid")
-	require.NoError(t, err)
-
-	// down for one slot: 08:00 is missing, 08:15 holds the energy of both slots
-	base := time.Date(2026, 9, 10, 7, 45, 0, 0, time.UTC)
-	require.NoError(t, db.Instance.Exec(`INSERT INTO meters (meter, ts, energy, return_energy, recovered)
-		SELECT id, ?, 1, 0, 0 FROM entities WHERE "group" = 'grid'`, base.Unix()).Error)
-	require.NoError(t, db.Instance.Exec(`INSERT INTO meters (meter, ts, energy, return_energy, recovered)
-		SELECT id, ?, 4, 0, 1 FROM entities WHERE "group" = 'grid'`, base.Add(30*time.Minute).Unix()).Error)
-
-	// the day before gives the shape
-	for _, d := range []time.Duration{15 * time.Minute, 30 * time.Minute} {
-		require.NoError(t, db.Instance.Exec(`INSERT INTO meters (meter, ts, energy, return_energy, recovered)
-			SELECT id, ?, 1, 0, 0 FROM entities WHERE "group" = 'grid'`, base.Add(d-24*time.Hour).Unix()).Error)
-	}
-
-	const pw = "secret"
-	r := mux.NewRouter()
-	sub := r.PathPrefix("/db").Subrouter()
-	sub.Use(ensureDbAuth(fakeAuth{mode: auth.Enabled, password: pw}))
-	for _, rt := range customDbRoutes() {
-		sub.Methods(rt.Method).Path(rt.Pattern).Handler(rt.HandlerFunc)
-	}
-
-	call := func(method, password string, from, to time.Time) (int, string) {
-		q := url.Values{"from": {from.Format(time.RFC3339)}, "to": {to.Format(time.RFC3339)}}
-		req := httptest.NewRequest(method, "/db/metrics/gapfill?"+q.Encode(), nil)
-		if password != "" {
-			req.Header.Set("X-Admin-Password", password)
-		}
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		return w.Code, w.Body.String()
-	}
-	day, next := base.Add(-12*time.Hour), base.Add(12*time.Hour)
-
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		code, _ := call(method, "", day, next)
-		assert.Equal(t, http.StatusUnauthorized, code, method)
-	}
-
-	code, body := call(http.MethodGet, pw, day, next)
-	assert.Equal(t, http.StatusOK, code)
-	assert.JSONEq(t, `{"gaps":[{"start":"`+base.Add(15*time.Minute).In(time.Local).Format(time.RFC3339)+
-		`","slots":1,"groups":[{"group":"grid","energy":4,"returnEnergy":0}]}]}`, body)
-
-	var rows int64
-	require.NoError(t, db.Instance.Raw(`SELECT COUNT(*) FROM meters`).Scan(&rows).Error)
-	assert.EqualValues(t, 4, rows, "the preview changes nothing")
-
-	code, body = call(http.MethodPost, pw, day, next)
-	assert.Equal(t, http.StatusOK, code)
-	assert.JSONEq(t, `{"written":1}`, body)
-	require.NoError(t, db.Instance.Raw(`SELECT COUNT(*) FROM meters`).Scan(&rows).Error)
-	assert.EqualValues(t, 5, rows)
-
-	code, body = call(http.MethodGet, pw, day, next)
-	assert.Equal(t, http.StatusOK, code)
-	assert.JSONEq(t, `{"gaps":[]}`, body, "the gap is closed")
-
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		code, _ = call(method, pw, next, day)
-		assert.Equal(t, http.StatusBadRequest, code, method+" invalid range")
-		code, _ = call(method, pw, day, day.AddDate(2, 0, 0))
-		assert.Equal(t, http.StatusBadRequest, code, method+" too long")
-	}
 }
