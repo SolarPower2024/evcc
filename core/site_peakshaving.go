@@ -383,6 +383,7 @@ func (site *Site) updatePeakShaving(state siteState) {
 
 	// with the circuit meter as source its power, see site_peak_circuit.go; read before
 	// the window takes the counter
+	site.dropFrozenPeakCircuit(state.battery.Power)
 	gridPower := site.peakGridPower(state.gridPower)
 
 	// a changed limit counts for this cycle's window already; the second call below takes

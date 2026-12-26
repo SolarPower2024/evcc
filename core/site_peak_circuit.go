@@ -9,6 +9,7 @@ package core
 
 import (
 	"errors"
+	"math"
 	"sync"
 
 	"github.com/benbjohnson/clock"
@@ -29,6 +30,9 @@ type peakCircuitState struct {
 	reading   *float64           // counter read this cycle, valid until peakEnergy takes it
 	power     *float64           // the meter's power of the same cycle, see peakGridPower
 	failing   bool               // a failing read was logged
+	still     standstill         // of the meter's power, see dropFrozenPeakCircuit
+	stillFrom float64            // the counter when the standstill began
+	frozen    bool               // the standstill was logged
 	clock     clock.Clock        // for tests, nil = real time
 }
 
@@ -89,6 +93,7 @@ func (site *Site) updatePeakCircuit() {
 		if prev != "" {
 			s.mu.Lock()
 			s.ref, s.collector, s.failing = "", nil, false
+			s.still, s.frozen = standstill{}, false
 			s.mu.Unlock()
 		}
 		return
@@ -148,6 +153,7 @@ func (site *Site) applyPeakCircuit(ref, prev string) (*metrics.Collector, error)
 	// the meter is taken note of whatever follows, so a failure does not repeat
 	s.mu.Lock()
 	s.ref, s.collector, s.failing = ref, nil, false
+	s.still, s.frozen = standstill{}, false
 	s.mu.Unlock()
 
 	var c *metrics.Collector
@@ -194,6 +200,67 @@ func (site *Site) peakCircuitEnergy() (float64, bool) {
 		return 0, false
 	}
 	return *v, true
+}
+
+// peakCircuitTolerance is how far in kWh the counter may be from what a constant power adds up
+// to and still confirm it, for a counter that is late or coarse
+const peakCircuitTolerance = 0.02
+
+// dropFrozenPeakCircuit drops the circuit meter's reading of the cycle if its power stands
+// still while the battery power moves, by the same rule as for the grid power (outage). The
+// grid meter takes over, as for a circuit meter that cannot be read. A constant power the
+// counter confirms is a reading, e.g. the 0W of an unused circuit.
+func (site *Site) dropFrozenPeakCircuit(batteryPower float64) {
+	p := site.peak()
+
+	p.mu.Lock()
+	now, active := p.clock.Now(), p.enabled && p.configured()
+	p.mu.Unlock()
+
+	s := site.peakCircuit()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// peak shaving off: nothing to report, the window is metered as before
+	if !active {
+		s.still, s.frozen = standstill{}, false
+		return
+	}
+
+	if s.reading == nil || s.power == nil {
+		return
+	}
+
+	power, energy := *s.power, *s.reading
+
+	// the counter started over: count afresh
+	if energy < s.stillFrom {
+		s.still = standstill{}
+	}
+
+	moved, frozen := s.still.frozen(now, power, batteryPower)
+	if s.still.since.Equal(now) {
+		s.stillFrom = energy
+	}
+
+	// an import counter tells nothing about an export
+	if frozen && power >= 0 {
+		expected := power / 1e3 * now.Sub(s.still.since).Hours()
+		frozen = math.Abs(energy-s.stillFrom-expected) > peakCircuitTolerance
+	}
+
+	if frozen {
+		s.reading, s.power = nil, nil
+	}
+
+	switch {
+	case frozen && !s.frozen:
+		site.log.WARN.Printf("peak circuit: the power of meter %s stands still while the battery power moves%s, using the grid meter until it moves again", s.ref, standstillDetail(power, s.still.since, moved))
+	case !frozen && s.frozen:
+		site.log.INFO.Printf("peak circuit: the power of meter %s moves again", s.ref)
+	}
+	s.frozen = frozen
 }
 
 // peakGridPower is the grid power the peak window and the setpoint calculate with: the

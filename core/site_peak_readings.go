@@ -3,7 +3,8 @@ package core
 // Custom extension: peak shaving and meter values evcc does not report as a failure: a grid
 // meter without power (setPeakGridEnergy), a grid power that stands still while the battery
 // moves, an unreadable battery power (setPeakMeterRead). All count as a meter outage: the
-// cycle keeps the setpoint and after peak.MaxGap peakCheckMeters ends the reserve.
+// cycle keeps the setpoint and after peak.MaxGap peakCheckMeters ends the reserve. The main
+// circuit's meter has the grid meter to fall back on, see dropFrozenPeakCircuit.
 // Why: wiki fork/peak-shaving.md, Messausfälle ohne Fehler.
 
 import (
@@ -30,12 +31,31 @@ type peakReadings struct {
 	gridUnread    bool         // the grid meter had no power this cycle, set by setPeakGridEnergy
 	batteryFailed map[int]bool // by battery meter: its power could not be read, set by setPeakMeterRead
 
-	gridBits   uint64    // the grid power the standstill is counted for
-	gridSince  time.Time // it has had this value since
-	batteryMin float64   // the range of the battery power since
-	batteryMax float64
+	grid standstill // of the grid power
 
 	lost string // why the values were not used in the last cycle, empty = they were
+}
+
+// standstill is how long a power has had the same value and what the battery did meanwhile
+type standstill struct {
+	bits       uint64    // the power the standstill is counted for
+	since      time.Time // it has had this value since
+	batteryMin float64   // the range of the battery power since
+	batteryMax float64
+}
+
+// frozen takes the power of a cycle and reports whether it is no reading: it has stood still
+// for over peak.MaxGap while the battery power moved, by how much is returned as well
+func (s *standstill) frozen(now time.Time, power, batteryPower float64) (moved float64, frozen bool) {
+	if bits := math.Float64bits(power); s.since.IsZero() || bits != s.bits {
+		*s = standstill{bits, now, batteryPower, batteryPower}
+		return 0, false
+	}
+
+	s.batteryMin, s.batteryMax = min(s.batteryMin, batteryPower), max(s.batteryMax, batteryPower)
+	moved = s.batteryMax - s.batteryMin
+
+	return moved, now.Sub(s.since) > peak.MaxGap && moved > peakFrozenBatteryDelta
 }
 
 // outage returns why this cycle's meter values must not be used, empty if they can, and a
@@ -53,23 +73,20 @@ func (s *peakState) outage(now time.Time, gridPower, batteryPower float64) (caus
 		}
 	}
 
-	if bits := math.Float64bits(gridPower); r.gridSince.IsZero() || bits != r.gridBits {
-		r.gridBits, r.gridSince = bits, now
-		r.batteryMin, r.batteryMax = batteryPower, batteryPower
-		return "", ""
-	}
-
-	r.batteryMin, r.batteryMax = min(r.batteryMin, batteryPower), max(r.batteryMax, batteryPower)
-
-	if moved := r.batteryMax - r.batteryMin; now.Sub(r.gridSince) > peak.MaxGap && moved > peakFrozenBatteryDelta {
-		if s.updated.IsZero() || r.gridSince.Before(s.updated) {
-			s.updated = r.gridSince
+	if moved, frozen := r.grid.frozen(now, gridPower, batteryPower); frozen {
+		if s.updated.IsZero() || r.grid.since.Before(s.updated) {
+			s.updated = r.grid.since
 		}
 
-		return outageGridFrozen, fmt.Sprintf(" (%.0fW since %s, the battery moved by %.0fW)", gridPower, r.gridSince.Format("15:04:05"), moved)
+		return outageGridFrozen, standstillDetail(gridPower, r.grid.since, moved)
 	}
 
 	return "", ""
+}
+
+// standstillDetail describes a standstill in the log
+func standstillDetail(power float64, since time.Time, moved float64) string {
+	return fmt.Sprintf(" (%.0fW since %s, the battery moved by %.0fW)", power, since.Format("15:04:05"), moved)
 }
 
 // peakReadingsOk checks the meter values of the cycle before peak shaving works with them.

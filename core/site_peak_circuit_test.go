@@ -466,3 +466,108 @@ func TestGridPeakReadsCircuitMeter(t *testing.T) {
 	site.updateGridPeak()
 	assert.InDelta(t, 6000, site.GetGridPeakTarget(), 1e-6, "with one the circuit meter")
 }
+
+// frozenCircuit sets up peak shaving below the reserve with the main circuit's meter m, and
+// returns the log and a step of 30s as a cycle runs it. The house draws demand, the battery
+// covers some of it: the grid meter follows both.
+func frozenCircuit(t *testing.T, m *circuitMeter) (sc *scenario, buf *bytes.Buffer, step func(demand, battery float64)) {
+	t.Helper()
+
+	sc = newScenario(t)
+	sc.site.lms().socChargeEnabled = false
+	circuitSetup(t, "shelly", m)
+
+	buf = new(bytes.Buffer)
+	sc.site.log = testLogger(buf)
+
+	clk := mockClock(sc)
+	step = func(demand, battery float64) {
+		clk.Add(30 * time.Second)
+		sc.site.updatePeakCircuit()
+		sc.site.setPeakGridEnergy(nil, true)
+		sc.site.setPeakMeterRead("battery", 0, nil)
+		sc.cycle(20, demand-battery, battery)
+	}
+
+	return sc, buf, step
+}
+
+// A circuit meter whose power stands still while the battery moves is no reading, as for
+// the grid meter (TestPeakGridFrozenIsAnOutage). The grid meter takes over, as for a
+// circuit meter that cannot be read, and peak shaving goes on.
+func TestPeakCircuitFrozenFallsBackToGrid(t *testing.T) {
+	m := &circuitMeter{energy: 100, power: 3000}
+	sc, buf, step := frozenCircuit(t, m)
+	s := sc.site.peak()
+
+	// the meter froze at 3000W, the house draws 8000W: nothing to cover, it seems
+	for i := range 5 {
+		step(8000, float64(i)*200)
+		assert.Equal(t, peak.SourceCircuit, s.window.Source, "trusted for now")
+	}
+	assert.Zero(t, strings.Count(buf.String(), "stands still"), buf.String())
+
+	// over peak.MaxGap the grid meter counts: the real demand
+	for range 3 {
+		step(8000, 1000)
+		assert.Equal(t, peak.SourcePower, s.window.Source)
+		assert.Equal(t, 8000.0, s.demand)
+		assert.Positive(t, val(sc.peak), "the peak is covered")
+	}
+	assert.True(t, sc.site.peakShavingActive())
+	assert.False(t, s.metersLost, "the grid meter works")
+	assert.Equal(t, 1, strings.Count(buf.String(), "stands still"), buf.String())
+
+	// moving again it is the source again
+	m.power = 7100
+	step(8000, 1000)
+	assert.Equal(t, 8100.0, s.demand)
+	assert.Equal(t, peak.SourceCircuit, s.window.Source)
+	assert.Equal(t, 1, strings.Count(buf.String(), "shelly moves again"), buf.String())
+}
+
+// A power that honestly stays the same is a reading, however much the battery moves: the
+// counter confirms it. An unused circuit neither warns nor pauses grid charging.
+func TestPeakCircuitConstantIsNoOutage(t *testing.T) {
+	for name, power := range map[string]float64{"unused": 0, "standby": 5} {
+		t.Run(name, func(t *testing.T) {
+			m := &circuitMeter{energy: 100, power: power}
+			sc, buf, step := frozenCircuit(t, m)
+			s := sc.site.peak()
+
+			run := func(cycles int) {
+				for i := range cycles {
+					m.energy += power / 120 / 1e3
+					step(3000, float64(i%5)*500)
+					require.Equal(t, peak.SourceCircuit, s.window.Source)
+				}
+			}
+
+			run(240) // two hours
+			assert.Zero(t, strings.Count(buf.String(), "WARN"), buf.String())
+			assert.False(t, s.metersLost)
+			assert.True(t, sc.site.peakShavingActive())
+			assert.False(t, sc.site.peakPausesGridCharge())
+
+			// a counter starting over, e.g. every day, does not contradict it
+			m.energy = 0.001
+			run(20)
+			assert.Zero(t, strings.Count(buf.String(), "stands still"), buf.String())
+		})
+	}
+}
+
+// A power of 0 while the counter runs on is no reading: a template sensor showing 0 when
+// its source is gone
+func TestPeakCircuitZeroAgainstCounterIsFrozen(t *testing.T) {
+	m := &circuitMeter{energy: 100}
+	sc, buf, step := frozenCircuit(t, m)
+
+	for i := range 8 {
+		m.energy += 0.05 // 6 kW
+		step(6000, float64(i)*200)
+	}
+
+	assert.Equal(t, 1, strings.Count(buf.String(), "stands still"), buf.String())
+	assert.Equal(t, 6000.0, sc.site.peak().demand)
+}

@@ -168,7 +168,8 @@ the controller measures the window itself (*15-min-Messung*).
 - Below the reserve the battery stays in normal mode, else it would not even charge from pv.
 - Unreadable meters (missing, or standing still) for 2 minutes end the reserve and pause grid charging.
   After the first timeout of Home Assistant the other calls of that cycle are refused.
-- Energy comes from the main circuit's meter if it has a counter, else from the grid meter.
+- Energy comes from the main circuit's meter if it has a counter, else from the grid meter. If its power
+  stands still while the battery moves and its counter does not confirm that, the grid meter takes over.
 
 The peak status dialog only displays (`peakStatus`).
 
