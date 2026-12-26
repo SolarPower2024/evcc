@@ -44,6 +44,7 @@ func optimizerPriority(prio int) int {
 
 // optimizerGridTariff returns the tariff the optimizer plans the grid price with:
 // a price tariff set as planner tariff that has rates, else the grid tariff.
+// Outdated planner rates count only as long as they reach as far as the grid's.
 func (site *Site) optimizerGridTariff() api.Tariff {
 	site.RLock()
 	defer site.RUnlock()
@@ -52,18 +53,27 @@ func (site *Site) optimizerGridTariff() api.Tariff {
 		return nil
 	}
 
+	gridTariff := site.tariffs.Get(api.TariffUsageGrid)
+
 	if t := site.tariffs.Planner; t != nil {
 		switch t.Type() {
 		case api.TariffTypePriceStatic, api.TariffTypePriceDynamic, api.TariffTypePriceForecast:
 			// without rates the optimizer would fail on too few slots
-			if len(currentRates(t)) > 0 {
-				return t
+			if rates := currentRates(t); len(rates) > 0 {
+				if _, err := t.Rates(); err == nil || !ratesEndBefore(rates, currentRates(gridTariff)) {
+					return t
+				}
 			}
-			site.log.DEBUG.Println("optimizer: planner tariff has no rates, using the grid tariff")
+			site.log.DEBUG.Println("optimizer: planner tariff has no or outdated rates, using the grid tariff")
 		}
 	}
 
-	return site.tariffs.Get(api.TariffUsageGrid)
+	return gridTariff
+}
+
+// ratesEndBefore reports whether a ends earlier than b
+func ratesEndBefore(a, b api.Rates) bool {
+	return len(b) > 0 && (len(a) == 0 || a[len(a)-1].End.Before(b[len(b)-1].End))
 }
 
 // applyLmOptimizerInputs adds the fork's settings to the optimizer request
