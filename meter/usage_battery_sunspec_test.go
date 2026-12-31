@@ -51,8 +51,9 @@ func serveSunspec(t *testing.T) (*sunspecHandler, string) {
 	h := &sunspecHandler{slab: slab}
 	srv, err := mbserver.New(h)
 	require.NoError(t, err)
-	require.NoError(t, srv.Start(l))
-	t.Cleanup(func() { _ = srv.Stop() })
+	idle := &idleListener{Listener: l} // custom: no crash on Stop, see mbserver_custom_test.go
+	require.NoError(t, srv.Start(idle))
+	t.Cleanup(func() { idle.waitIdle(t); _ = srv.Stop() })
 
 	return h, l.Addr().String()
 }
