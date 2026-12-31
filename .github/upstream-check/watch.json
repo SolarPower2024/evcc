@@ -19,14 +19,14 @@
     {
       "name": "Lastmanagement-Prioritäten (Abwurf nach Priorität)",
       "files": ["core/lm/lm.go", "core/loadpoint_lm.go", "core/site_lm.go"],
-      "prs": [37350, 37483],
+      "prs": [37350],
       "keywords": ["shed", "Shed", "pending", "ramp", "reserved"],
       "paths": ["core/circuit/", "core/loadpoint.go", "core/site_circuits.go"]
     },
     {
       "name": "Batterie-Netzladen am Stromkreis (Eingaben für evccs Prüfung)",
       "files": ["core/site_lm.go"],
-      "prs": [37466, 37468],
+      "prs": [37512],
       "keywords": ["batteryChargeExceedsCircuit", "batteryChargeHeadroom", "batteryGridChargePower", "BatteryGridChargeLimiter", "batteryCircuitManaged"],
       "paths": ["core/circuit/", "core/site_battery.go"]
     },
@@ -157,7 +157,7 @@
     {
       "name": "Schnee auf PV (Schalter, Optimizer ohne PV-Ertrag, Erkennung aus dem Wetter)",
       "files": ["core/site_snow.go", "core/site_snow_auto.go", "assets/js/components/Forecast/SnowCoverSwitch.vue", "assets/js/components/Config/DebugSnow.vue"],
-      "prs": [36667, 36875, 37050],
+      "prs": [36667],
       "keywords": ["Schnee", "snowCover", "snowfall"],
       "paths": ["core/site_tariffs.go", "core/site_optimizer.go", "core/site_optimizer_request.go", "core/site_optimizer_result.go", "assets/js/views/Forecast.vue"]
     },
@@ -272,7 +272,7 @@
     {
       "name": "Erweiterte Einstellungen (Lastmanagement-Details → Erweitert)",
       "files": ["core/site_lm_advanced.go", "assets/js/components/Config/LmAdvancedModal.vue"],
-      "keywords": ["holdOff", "peakFreeze", "gridChargeWindow", "advanced settings", "lmadvanced"]
+      "keywords": ["holdOff", "peakFreeze", "gridChargeWindow", "lmadvanced"]
     },
     {
       "name": "Grundlagen, auf denen der Fork aufbaut",
