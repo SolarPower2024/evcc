@@ -121,3 +121,36 @@ func TestCircuitHoldsMarstek(t *testing.T) {
 	assert.Equal(t, api.BatteryHoldDischarge, sc.mode())
 	assert.Equal(t, "0", ha.get(haChargeNum))
 }
+
+// While the battery covers the house, evcc's check adds that load, the circuit takes it over.
+// The setpoint leaves room for it already, so a battery with an entity still starts.
+func TestSetpointFitsCircuitWhileDischarging(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		entity   bool
+		mode     api.BatteryMode
+		setpoint float64
+	}{
+		{"entity: trimmed to 5000 - 3000 W", true, api.BatteryCharge, 2000},
+		{"mode only: 6250 W do not fit", false, api.BatteryHoldDischarge, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := circuit.New(util.NewLogger("test"), "main", 0, 5000, &currentMeter{}, 0)
+			require.NoError(t, err)
+			require.NoError(t, c.Update(nil))
+
+			sc := newScenario(t)
+			sc.site.circuit = c
+			sc.site.lms().socChargeEnabled = true
+			if tc.entity {
+				sc.withDynamicCharge()
+			}
+
+			sc.cycle(20, 0, 3000)
+			assert.Equal(t, tc.mode, sc.mode())
+			if tc.entity {
+				assert.Equal(t, tc.setpoint, sc.charge())
+			}
+		})
+	}
+}
