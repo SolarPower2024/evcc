@@ -77,3 +77,30 @@ func TestNoGridPriority(t *testing.T) {
 	assert.True(t, s.low.enabled)
 	assert.Equal(t, 11.0, s.low.offeredCurrent, "%.0f W are kept for the higher one", grid.CurrentToPower(6, 3))
 }
+
+// waitingCharger has a car connected that does not charge
+type waitingCharger struct{ fakeCharger }
+
+func (c *waitingCharger) Status() (api.ChargeStatus, error) { return api.StatusB, nil }
+
+// TestNoGridOffKeepsNothing: a loadpoint that is off is not started without grid power, so
+// a higher priority refused before does not take the power from a running one (hook in Update).
+func TestNoGridOffKeepsNothing(t *testing.T) {
+	s := newIdleSetup(t, 14000, 2000)
+	s.high.charger = &waitingCharger{}
+	s.visit(s.high)
+	require.False(t, s.high.enabled, "refused, its demand is recorded")
+
+	s.meter.power = s.base + s.low.chargePower
+	require.NoError(t, s.circuit.Update(nil))
+
+	charger := s.low.charger.(*fakeCharger)
+	charger.enabled, charger.current = true, 16
+	for _, lp := range []*Loadpoint{s.high, s.low} {
+		prepareNoGrid(t, lp)
+		noGridUpdate(lp)
+	}
+
+	assert.False(t, s.high.enabled, "not started")
+	assert.Equal(t, 16.0, s.low.offeredCurrent, "keeps running")
+}

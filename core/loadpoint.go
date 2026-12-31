@@ -2815,6 +2815,8 @@ NO_DIM:
 			if err := lp.setLimit(current); err != nil {
 				lp.log.ERROR.Println(err)
 			}
+		} else {
+			lp.lmm().Forget(lp) // custom: not started, its demand must not hold running loads down
 		}
 
 		// the connect event is not repeated, postpone a welcome charge that is not running
