@@ -201,7 +201,7 @@ func TestSnowCoverNeedsMeterAndForecast(t *testing.T) {
 	assert.True(t, site.snow().slot.IsZero())
 }
 
-// Contract of the hook in solarDetails: the collector stores 0 while the switch
+// Contract of the hook in collectSolarForecast: the collector stores 0 while the switch
 // is on and the forecast otherwise, evcc's collector keeps what was set last in
 // the slot, and the rating still sees the real forecast.
 func TestSnowForecastEnergyStored(t *testing.T) {

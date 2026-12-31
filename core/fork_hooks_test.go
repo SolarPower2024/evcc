@@ -41,7 +41,7 @@ var forkHooks = []struct {
 	{"core/metrics/db_flow.go", "batStock.charge", []string{"eegCharge"}},
 	{"core/metrics/db_flow.go", "batStock.discharge", []string{"batEntity"}},
 	{"core/metrics/db_flow.go", "flowAcc.merge", []string{"Eeg"}},
-	{"core/site_tariffs.go", "Site.solarDetails", []string{"snowSolarForecast"}},
+	{"core/site_tariffs.go", "Site.collectSolarForecast", []string{"snowSolarForecast"}},
 	{"core/site_optimizer_request.go", "Site.optimizerRequest", []string{"optimizerGridTariff", "applyLmOptimizerInputs", "eegFeedInRates"}},
 	{"core/site_optimizer.go", "Site.optimizerUpdate", []string{"lmOptimizerResult"}},
 	{"core/site_optimizer_result.go", "Site.addBatteryForecastTotals", []string{"lmForecastLowest"}},

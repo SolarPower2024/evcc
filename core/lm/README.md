@@ -358,7 +358,7 @@ Every change in an evcc file, one row per file. The calls and texts a file has t
 | --- | --- | --- |
 | `core/site.go` | `restoreCustom` (deferred), `updateCustom` in the else block of the meter read, `setPeakGridEnergy` (`powerRead`), `setPeakMeterRead`, `trackBatterySoc` in `updateBatteryMeters`, `batteryGridChargeRequested`, `updateBatteryModePeakAware`, `meteredPower`, `eegEffectivePrice` in `updatePower` (`TestEegEffectivePriceHookInUpdatePower`) | [1](#1-load-management-priorities), [10](#10-battery-grid-charging-by-soc-and-one-time), [11](#11-peak-shaving), [15](#15-energy-community-eeg) |
 | `core/site_battery.go` | `lmGateBatteryMode` in `updateBatteryMode`, `batteryGiveWay` in `batteryChargeExceedsCircuit`, `batteryStartPower` and `lmBatteryPhases` in `batteryChargeHeadroom` | [2](#2-battery-in-load-management), [16](#16-optimizer-inputs) |
-| `core/site_tariffs.go` | `snowSolarForecast` in `solarDetails` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
+| `core/site_tariffs.go` | `snowSolarForecast` in `collectSolarForecast` (`TestSnowForecastEnergyStored`) | [19](#19-snow-on-pv) |
 | `core/site_gridpeak.go` | `gridPeakCollector`, `gridPeakEnergy`, `fastLiftsPeak`, `peakResetInSlot` in `updateGridPeak` | [11](#11-peak-shaving) |
 | `core/metrics/stats.go` | `since` in `dailyPeakEnergy` (`DailyPeakEnergySince`, `TestDailyPeakEnergySince`, `watch.json`) | [11](#11-peak-shaving) |
 | `core/metrics/daily.go` | `eegFlowVersion` in `flowVersion` (`TestEegFlowVersion`, red when evcc raises its own number, `watch.json`) | [15](#15-energy-community-eeg) |

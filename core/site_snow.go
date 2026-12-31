@@ -197,7 +197,7 @@ func snowStep(count int, fcst float64, hit bool) (int, bool) {
 }
 
 // snowSolarForecast is the forecast energy of the running slot for the forecast
-// collector (hook in solarDetails), with one clock reading for slot and value.
+// collector (hook in collectSolarForecast), with one clock reading for slot and value.
 func (site *Site) snowSolarForecast(solar api.Rates) float64 {
 	now := time.Now()
 	return site.snowForecastEnergy(forecastSlotEnergy(solar, now), now)
