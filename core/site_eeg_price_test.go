@@ -131,7 +131,7 @@ type capturePrice struct {
 	seen  bool
 }
 
-func (c *capturePrice) Update(_, _ float64, _, _ api.Rates, _, _ bool, _ float64, effectivePrice, _ *float64, _ *dimState) {
+func (c *capturePrice) Update(_ *float64, _ float64, _, _ api.Rates, _, _ bool, _ float64, effectivePrice, _ *float64, _ *dimState) {
 	c.price, c.seen = effectivePrice, true
 }
 func (c *capturePrice) GetMode() api.ChargeMode             { return api.ModeNow }

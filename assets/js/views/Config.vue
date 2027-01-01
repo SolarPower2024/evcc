@@ -55,6 +55,7 @@
 							:name="loadpoint.name"
 							:editable="!!loadpoint.id"
 							:error="loadpointError(loadpoint)"
+							:badge="loadpointDeprecated(loadpoint)"
 							:disabled="!!loadpoint.disable"
 							data-testid="loadpoint"
 							@edit="openModal('loadpoint', { id: loadpoint.id })"
@@ -90,6 +91,7 @@
 							:name="vehicle.name"
 							:editable="vehicle.id >= 0"
 							:error="hasDeviceError('vehicle', vehicle.name)"
+							:badge="!!vehicle.deprecated"
 							:disabled="!!vehicle.deviceDisable"
 							data-testid="vehicle"
 							@edit="openModal('vehicle', { id: vehicle.id })"
@@ -156,6 +158,7 @@
 							:title="curtailerTitle(curtailer)"
 							:editable="!!curtailer.id"
 							:error="hasDeviceError('curtailer', curtailer.name)"
+							:badge="!!curtailer.deprecated"
 							:banner="curtailmentBanner('curtailer', curtailer.name)"
 							data-testid="curtailer"
 							@edit="openModal('curtailer', { id: curtailer.id })"
@@ -767,6 +770,7 @@ import { defineComponent, markRaw, type PropType } from "vue";
 import type {
 	ConfigCharger,
 	ConfigVehicle,
+	Entity,
 	ConfigCircuit,
 	ConfigCurtailer,
 	ConfigTempSensor,
@@ -907,7 +911,6 @@ export default defineComponent({
 			meters: [] as ConfigMeter[],
 			tempSensors: [] as ConfigTempSensor[],
 			loadpoints: [] as ConfigLoadpoint[],
-			circuitAssignments: {} as Record<number, string | null>,
 			circuitAssignmentPending: false,
 			circuitAssignmentError: "",
 			circuitAssignmentRevision: 0,
@@ -960,10 +963,7 @@ export default defineComponent({
 				id: lp.id,
 				name: lp.name,
 				title: lp.title,
-				circuit:
-					lp.id !== undefined && lp.id in this.circuitAssignments
-						? this.circuitAssignments[lp.id]
-						: lp.circuit || null,
+				circuit: lp.circuit || null,
 				editable: lp.id !== undefined && !lp.disable,
 				heating: this.deviceValues.charger[lp.charger]?.heating?.value === true,
 			}));
@@ -983,7 +983,8 @@ export default defineComponent({
 		sectionEntries(): SectionEntry[] {
 			const meterError = (meters: ConfigMeter[]) =>
 				meters.some((m) => this.hasDeviceError("meter", m.name));
-			const meterDisabled = (meters: ConfigMeter[]) => meters.some((m) => m.deviceDisable);
+			const deviceWarning = (devices: Entity[]) =>
+				devices.some((d) => d.deviceDisable || d.deprecated);
 			const auxAndConsumer = [...this.consumerMeters, ...this.auxMeters];
 			const pvAndBattery = [...this.pvMeters, ...this.batteryMeters];
 			const configuredTariffCount =
@@ -1027,21 +1028,23 @@ export default defineComponent({
 					icon: markRaw(LoadpointIcon),
 					count: this.loadpoints.length,
 					error: this.loadpoints.some((lp) => this.loadpointError(lp)),
-					warning: this.loadpoints.some((lp) => lp.disable),
+					warning: this.loadpoints.some(
+						(lp) => lp.disable || this.loadpointDeprecated(lp)
+					),
 				},
 				{
 					slug: "vehicles",
 					icon: "shopicon-regular-car3",
 					count: this.vehicles.length,
 					error: this.vehicles.some((v) => this.hasDeviceError("vehicle", v.name)),
-					warning: this.vehicles.some((v) => v.deviceDisable),
+					warning: deviceWarning(this.vehicles),
 				},
 				{
 					slug: "consumers",
 					icon: markRaw(GenericIcon),
 					count: auxAndConsumer.length,
 					error: meterError(auxAndConsumer),
-					warning: meterDisabled(auxAndConsumer),
+					warning: deviceWarning(auxAndConsumer),
 				},
 				{
 					slug: "grid",
@@ -1050,16 +1053,18 @@ export default defineComponent({
 					error:
 						(!!this.gridMeter && this.hasDeviceError("meter", this.gridMeter.name)) ||
 						this.curtailerDevices.some((c) => this.hasDeviceError("curtailer", c.name)),
-					warning: this.curtailerDevices.some((c) =>
-						this.curtailmentBanner("curtailer", c.name)
-					),
+					warning:
+						!!this.gridMeter?.deprecated ||
+						this.curtailerDevices.some(
+							(c) => c.deprecated || this.curtailmentBanner("curtailer", c.name)
+						),
 				},
 				{
 					slug: "pv-battery",
 					icon: "shopicon-regular-sun",
 					count: pvAndBattery.length,
 					error: meterError(pvAndBattery),
-					warning: meterDisabled(pvAndBattery),
+					warning: deviceWarning(pvAndBattery),
 				},
 				// custom: load management details
 				{ slug: "peakshaving", icon: "shopicon-regular-lightning" },
@@ -1068,7 +1073,7 @@ export default defineComponent({
 					icon: markRaw(MeterIcon),
 					count: this.extMeters.length,
 					error: meterError(this.extMeters),
-					warning: meterDisabled(this.extMeters),
+					warning: deviceWarning(this.extMeters),
 				},
 				{
 					slug: "tariffs",
@@ -1077,6 +1082,7 @@ export default defineComponent({
 					error:
 						this.hasClassError("tariff") ||
 						this.tariffs.some((t) => this.hasDeviceError("tariff", t.name)),
+					warning: this.tariffs.some((t) => t.deprecated),
 				},
 				{
 					slug: "integrations",
@@ -1584,8 +1590,7 @@ export default defineComponent({
 			try {
 				const { data } = await api.get(`config/loadpoints/${id}`);
 				await api.put(`config/loadpoints/${id}`, { ...data, circuit: circuit ?? "" });
-				// Live static references remain unchanged until restart
-				this.circuitAssignments[id] = circuit;
+				await this.loadLoadpoints();
 				this.circuitAssignmentFlash = circuit === null ? undefined : id;
 				this.circuitAssignmentRevision++;
 				await this.loadDirty();
@@ -1971,6 +1976,15 @@ export default defineComponent({
 				this.hasDeviceError("meter", loadpoint.meter) ||
 				this.hasDeviceError("tempsensor", loadpoint.tempSensor) ||
 				this.loadpointCircuitInvalid(loadpoint)
+			);
+		},
+		loadpointDeprecated({ charger, meter, tempSensor }: ConfigLoadpoint): boolean {
+			const uses = (devices: Omit<Entity, "type">[], name: string) =>
+				devices.some((d) => d.deprecated && d.name === name);
+			return (
+				uses(this.chargers, charger) ||
+				uses(this.meters, meter) ||
+				uses(this.tempSensors, tempSensor)
 			);
 		},
 		loadpointCircuitInvalid(loadpoint: ConfigLoadpoint): boolean {
